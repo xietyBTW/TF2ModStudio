@@ -1,0 +1,2000 @@
+<!doctype html>
+<html lang="ru" data-theme="light" data-panels="float">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TF2 Mod Studio</title>
+<link rel="stylesheet" href="base.css">
+<!-- Тема и анимации до первого кадра, иначе тёмная тема мигает светлым, пока
+     настройки едут из Python. Свежее всего - эта же сессия (страницу подняли
+     заново после смены языка), затем адрес: его собирает app.py из конфига.
+     После смены языка заставка - только занавес (splash: quick, settings.js) -->
+<script>(function(){var d=document.documentElement,q=new URLSearchParams(location.search);function pick(k){try{var v=sessionStorage.getItem(k);if(v!==null)return v}catch(e){}return q.get(k)}var t=pick('theme');if(t)d.dataset.theme=t;if(pick('motion')==='off')d.dataset.motion='off';if(q.get('frame')==='custom')d.dataset.frame='custom';try{if(sessionStorage.getItem('splash')==='quick'){d.dataset.splash='quick';sessionStorage.removeItem('splash')}}catch(e){}d.classList.add('is-splash')})()</script>
+<!-- Стили страницы по областям, порядок - порядок каскада, менять нельзя -->
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style-album.css">
+<link rel="stylesheet" href="style-catalog.css">
+<link rel="stylesheet" href="style-particles.css">
+<link rel="stylesheet" href="style-parts.css">
+<link rel="stylesheet" href="style-viewport.css">
+<link rel="stylesheet" href="style-warpaint.css">
+<link rel="stylesheet" href="style-dock.css">
+<link rel="stylesheet" href="style-vmt.css">
+<link rel="stylesheet" href="style-settings.css">
+<link rel="stylesheet" href="style-place.css">
+<link rel="stylesheet" href="style-overlays.css">
+<link rel="stylesheet" href="style-sounds.css">
+<link rel="stylesheet" href="style-motion.css">
+<link rel="stylesheet" href="style-sound-rows.css">
+<link rel="stylesheet" href="style-intro.css">
+<link rel="stylesheet" href="style-welcome.css">
+<link rel="stylesheet" href="style-sheen.css">
+</head>
+<body>
+
+<!-- Заставка
+     Первый кадр запуска, пока грузятся модули, настройки и каталог. Буквы
+     встают по одной, под ними сходятся полосы командных цветов, линия ниже
+     идёт по настоящим шагам загрузки. На выходе знак улетает на своё место в
+     шапке (splash.js). Буквы - отдельными span ради задержки по --i -->
+<div class="splash" id="splash" aria-hidden="true">
+  <div class="splash__mark">
+    <span class="splash__word" id="splash-word"><span style="--i:0">T</span><span style="--i:1">F</span><span style="--i:2">2</span><span style="--i:3">&nbsp;</span><span style="--i:4">M</span><span style="--i:5">o</span><span style="--i:6">d</span><span style="--i:7">&nbsp;</span><span style="--i:8">S</span><span style="--i:9">t</span><span style="--i:10">u</span><span style="--i:11">d</span><span style="--i:12">i</span><span style="--i:13">o</span></span>
+    <i class="splash__swash splash__swash--red"></i>
+    <i class="splash__swash splash__swash--blu"></i>
+  </div>
+  <div class="splash__bar"><i id="splash-fill"></i></div>
+</div>
+
+<!-- Шапка -->
+<header class="chrome">
+  <div class="chrome__mark">TF2&nbsp;Mod&nbsp;Studio</div>
+  <!-- data-section - ключ раздела для кода: подпись переводится, и искать
+       раздел по ней нельзя -->
+  <nav class="chrome__nav">
+    <button class="underlined is-active" data-section="weapons">Оружие</button>
+    <button class="underlined" data-section="hats">Шапки</button>
+    <button class="underlined" data-section="particles">Частицы</button>
+    <button class="underlined" data-section="sounds">Звуки</button>
+    <button class="underlined" data-section="diagnostics">Диагностика</button>
+  </nav>
+  <div class="chrome__actions">
+    <button class="iconbtn" id="opencfg">Настройки</button>
+    <!-- Кнопки окна - только в окне приложения со своим заголовком
+         (titlebar.js). В браузере окном управляет браузер -->
+    <div class="winctl" id="winctl" hidden>
+      <button class="winctl__btn" data-win="minimize" title="Свернуть окно" aria-label="Свернуть окно"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
+      <button class="winctl__btn" data-win="maximize" title="Развернуть окно" aria-label="Развернуть окно"><svg viewBox="0 0 10 10" aria-hidden="true"><rect class="winctl__max" x=".5" y=".5" width="9" height="9"/><path class="winctl__restore" d="M2.5 2.5v-2h7v7h-2M.5 2.5h7v7h-7z"/></svg></button>
+      <button class="winctl__btn winctl__btn--close" data-win="close" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<!-- Заголовок: предмет как название вещи -->
+<div class="title">
+  <button class="title__item" id="opencat">
+    <!-- Заголовок называет ВЫБРАННОЕ, а на старте не выбрано ничего: раздел
+         оружия открывается без pickSection, и заглушка «Scattergun» висела
+         над пустым кадром - предмет выглядел выбранным, хотя не был. Тот же
+         текст, что ставит смена раздела -->
+    <span class="title__name">Выберите предмет</span>
+    <span class="title__meta"></span>
+    <span class="title__hint">Сменить предмет</span>
+  </button>
+
+  <div class="title__side">
+    <!-- Инструменты - операции над ПРЕДМЕТОМ, не параметры сборки -->
+    <div class="menu">
+      <button class="textbtn" id="opentools">Инструменты</button>
+      <div class="menu__list" id="tools" hidden>
+        <button class="menu__item" data-for="model" data-tool="model">Извлечь модель (SMD)</button>
+        <button class="menu__item" data-for="model" data-tool="uv">Экспорт UV-шаблона (PNG)</button>
+        <button class="menu__item" data-for="model" data-tool="texture">Экспортировать оригинальную текстуру</button>
+        <button class="menu__item" data-for="model" data-tool="merge">Собрать несколько VPK в один</button>
+        <!-- Работа с самим файлом эффекта. Справочник нужен, чтобы собрать
+             набор параметров снаружи и вставить его кнопкой «Вставить» -->
+        <button class="menu__item" data-for="particles" data-tool="open">Открыть PCF с диска…</button>
+        <button class="menu__item" data-for="particles" data-tool="save" data-need="pcf">Сохранить PCF…</button>
+        <button class="menu__item" data-for="particles" data-tool="ref">Справочник параметров (JSON)…</button>
+        <button class="menu__item" data-for="particles" data-tool="ref-ai">Справочник для ИИ (с заданием)…</button>
+        <!-- В любом разделе: мод собрался, а где он лежит на диске, путь из
+             настроек («export») не говорит -->
+        <button class="menu__item" data-for="any" data-tool="folder">Открыть папку экспорта</button>
+      </div>
+    </div>
+
+    <!-- Только РАСКЛАДКА: что занимает стол. Что показано в кадре, выбирают
+         у самого кадра (см. .half__bar--scenes) - это другой вопрос, и пока
+         оба стояли одним рядом, «Вместе» с насмешкой было недостижимо, а
+         выход из сцены был побочным действием выбора раскладки -->
+    <div class="modes">
+      <button class="underlined is-active" data-view="both">Вместе</button>
+      <button class="underlined" data-view="flat">Текстура</button>
+      <button class="underlined" data-view="model">Модель</button>
+    </div>
+
+    <div class="teams">
+      <button class="tag is-active" hidden>RED</button>
+      <button class="tag" hidden>BLU</button>
+      <button class="tag" data-cond="aus">Australium</button>
+      <!-- Краска из игры: как шапка выглядит покрашенной. Только показ -
+           в мод краска не идёт, её накладывает игра по маске текстуры -->
+      <button class="tag paint" id="paint" data-cond="hat_paints" title="Как выглядит с краской из игры">
+        <i class="paint__dot" hidden></i><span>Краска</span>
+      </button>
+    </div>
+    <div class="paints" id="paints" popover="manual"></div>
+  </div>
+</div>
+
+<!-- Сцена
+     Три блока в одной разметке. Настройка «панели» решает только, прибиты
+     каталог и сборка к краям или вызываются поверх -->
+<main class="stage">
+
+  <!-- Каталог предметов -->
+  <aside class="catalog" id="catalog">
+    <div class="catalog__head">
+      <input class="input catalog__search" type="search" placeholder="Название или файл">
+      <button class="iconbtn" id="closecat">Закрыть</button>
+    </div>
+
+    <!-- Всё ниже приходит из src/app/api.py: категории, классы, типы и сами
+         предметы. Разметка только описывает места.
+         Вкладки - что это за вещь (категория оружия, куда надевается шапка,
+         чем вызывается эффект). Ниже фильтры - для кого и какая: текст с
+         выпадающим списком (catalog-fold.js), справа сколько нашлось -->
+    <nav class="catalog__tabs" id="ctabs">
+      <div class="catalog__filters" id="f-cat" hidden>
+        <span class="label label--inline">Категория</span>
+        <div class="catalog__opts"></div>
+      </div>
+      <!-- Куда надевается косметика: голова, лицо, тело… Список приходит из
+           Python вместе с предметами - только группы, что есть под запросом -->
+      <div class="catalog__filters" id="f-region" hidden>
+        <span class="label label--inline">Куда</span>
+        <div class="catalog__opts"></div>
+      </div>
+      <!-- Чем вызывается эффект: оружие, постройки, игрок, анюжуалы… Список
+           приходит из Python вместе с эффектами - только те виды, что есть -->
+      <div class="catalog__filters" id="f-source" hidden>
+        <span class="label label--inline">Источник</span>
+        <div class="catalog__opts"></div>
+      </div>
+    </nav>
+
+    <div class="catalog__fbox" id="fbox">
+      <!-- У частиц - файл PCF: «все эффекты игры» или один файл. Как и
+           коллекция, select скрыт и только хранит значение, а показан тот же
+           список, что у остальных фильтров: у родного ширина раскрытого
+           списка шла от ширины поля и резала названия -->
+      <div class="field catalog__filters catalog__cat" hidden>
+        <label class="field__label" for="cat" id="catlabel">Файл</label>
+        <div class="select"><select id="cat"></select></div>
+        <div class="catalog__opts"></div>
+      </div>
+
+      <div class="catalog__filters" id="f-class" hidden>
+        <span class="label label--inline">Класс</span>
+        <div class="catalog__opts"></div>
+      </div>
+
+      <div class="catalog__filters" id="f-type" hidden>
+        <span class="label label--inline">Тип</span>
+        <div class="catalog__opts"></div>
+      </div>
+
+      <!-- Коллекция игры (кейсы с 2015 года), числа под текущим запросом -->
+      <div class="catalog__filters" id="f-collection" hidden>
+        <label class="label label--inline" for="collection">Коллекция</label>
+        <div class="select"><select id="collection"></select></div>
+        <div class="catalog__opts"></div>
+      </div>
+
+      <!-- Разделы необычных: косметика, насмешки, оружие… -->
+      <div class="catalog__filters" id="f-fxcat" hidden>
+        <span class="label label--inline">Раздел</span>
+        <div class="catalog__opts"></div>
+      </div>
+
+      <!-- Фильтр категорий косметики: те же три, что в панели шапок приложения.
+           Значение хранится в общем конфиге, поэтому окно и веб показывают
+           одинаковый список -->
+      <div class="catalog__filters" id="f-hat" hidden>
+        <span class="label label--inline">Скрыть</span>
+        <div class="catalog__opts"></div>
+      </div>
+
+      <!-- Сколько нашлось. У косметики список из 1822 позиций, и без числа
+           непонятно, сузил фильтр выборку или нет -->
+      <p class="catalog__count mono" id="cat-count" hidden></p>
+    </div>
+
+    <p class="catalog__empty" id="cat-note" hidden></p>
+
+    <div class="catalog__grid" id="grid"></div>
+  </aside>
+
+  <!-- Работа: текстуры и модель -->
+  <div class="work" data-view="both" data-scene="item">
+
+    <section class="half half--flat">
+      <!-- War Paint: панель на месте альбома, а не окно поверх всего - модель
+           справа остаётся видна, и выбранная раскраска сразу ложится на неё
+           предпросмотром. Скрыта, пока её не открыли -->
+      <aside class="wpanel" id="warpaintpanel" hidden aria-label="War Paint">
+        <header class="wpanel__head">
+          <div>
+            <p class="label">War Paint</p>
+            <p class="wpanel__sub"></p>
+          </div>
+          <button class="textbtn textbtn--sm wpanel__close" type="button" title="Закрыть без изменений">Закрыть</button>
+        </header>
+        <div class="wpanel__panes">
+        <div class="wpanel__pane wpanel__pane--main">
+        <div class="wpanel__generic" hidden>
+          <p>У этого оружия в игре War Paint нет. Узоры разложены по деталям модели.</p>
+        </div>
+        <input class="input wpanel__search" type="search" placeholder="Поиск раскраски">
+        <div class="wpanel__list" role="listbox" aria-label="Раскраски"></div>
+        <div class="wpanel__controls">
+          <div class="wpanel__look">
+          <div class="wpanel__field">
+            <span class="label label--inline wpanel__key">Износ</span>
+            <div class="wpanel__wears" role="radiogroup" aria-label="Износ"></div>
+            <span class="wpanel__wearname"></span>
+          </div>
+          <div class="wpanel__field wpanel__teamfield" hidden>
+            <span class="label label--inline wpanel__key">Команда</span>
+            <div class="wpanel__wears wpanel__teams" role="radiogroup" aria-label="Команда"></div>
+            <span class="wpanel__wearname wpanel__teamnote"></span>
+            <button class="textbtn textbtn--sm wpanel__maketeam" type="button" hidden
+                    title="Тогда синий узор тоже попадёт в мод">Сделать командным</button>
+          </div>
+          <div class="wpanel__field">
+            <span class="label label--inline wpanel__key">Сид</span>
+            <input class="input input--tiny wpanel__seed" inputmode="numeric" value="0"
+                   title="От сида зависит, как узор ляжет на оружие: поворот, сдвиг, где износ. Колесо или стрелки - соседний сид">
+            <button class="ptools__btn wpanel__dice" type="button"
+                    title="Случайный сид" aria-label="Случайный сид">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="2.5" y="2.5" width="11" height="11" rx="2"/>
+                <circle class="ptools__pip" cx="5.6" cy="5.6" r="1"/><circle class="ptools__pip" cx="8" cy="8" r="1"/><circle class="ptools__pip" cx="10.4" cy="10.4" r="1"/>
+              </svg>
+            </button>
+          </div>
+          </div>
+          <div class="wpanel__field wpanel__parts" hidden>
+            <span class="label label--inline wpanel__key">Детали</span>
+            <button class="textbtn textbtn--sm wpanel__shuffle" type="button"
+                    title="Раздать узоры деталям по-другому">Перемешать</button>
+            <button class="textbtn textbtn--sm wpanel__tune" type="button"
+                    title="Выбрать узор для каждой детали самому">Настроить</button>
+          </div>
+          <!-- У каждого материала своя развёртка: узор собирается под каждый
+               отмеченный. Чипы строит warpaint.js: миниатюра - текстура
+               материала, у отмеченного - его предпросмотр War Paint -->
+          <div class="wpanel__field wpanel__mats" hidden>
+            <span class="label label--inline wpanel__key">Материалы</span>
+            <div class="wpanel__matlist" role="group" aria-label="Материалы"></div>
+          </div>
+          <p class="wpanel__matnote" hidden>В игре War Paint на эти материалы не ложится: узор на них разложен по деталям, как в универсальном режиме.</p>
+          <p class="wpanel__status" aria-live="polite"></p>
+        </div>
+        </div>
+
+        <!-- Раскладка по деталям: какой узор на какой детали. Плитки узоров -
+             кисть и цели перетаскивания, строки деталей - что перетаскивают -->
+        <div class="wpanel__pane wpanel__pane--layout wlay" hidden>
+          <div class="wlay__head">
+            <button class="textbtn textbtn--sm wlay__back" type="button"
+                    title="Вернуться к выбору раскраски (Esc)">К раскраскам</button>
+            <span class="wlay__kit"></span>
+          </div>
+          <!-- Чьи детали раскладываются: у каждого материала своя развёртка
+               и своя раскладка. Чипы строит warpaint-layout.js -->
+          <div class="wpanel__field wpanel__mats wlay__mats" hidden>
+            <span class="label label--inline wpanel__key">Материал</span>
+            <div class="wpanel__matlist" role="radiogroup" aria-label="Материал"></div>
+          </div>
+          <p class="wlay__hint"></p>
+          <div class="wlay__layers" role="radiogroup" aria-label="Узоры"></div>
+          <div class="wlay__tools">
+            <button class="ptools__btn wlay__tidy" type="button"
+                    title="Мелкие - в основу: детали меньше двух процентов развёртки" aria-label="Мелкие - в основу">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="2.5" y="2.5" width="7" height="7"/><rect x="11" y="11" width="2.5" height="2.5"/>
+                <path d="M11 11 7 7M7 9.5V7h2.5"/>
+              </svg>
+            </button>
+            <button class="ptools__btn wlay__mix" type="button"
+                    title="Перемешать: крупные детали получат разные узоры" aria-label="Перемешать">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 4.5h2c3.5 0 4.5 7 8 7h2M2 11.5h2c3.5 0 4.5-7 8-7h2"/><path d="M12.5 2.5l2 2-2 2M12.5 9.5l2 2-2 2"/>
+              </svg>
+            </button>
+            <button class="ptools__btn wlay__undo" type="button" disabled
+                    title="Отменить (Ctrl+Z)" aria-label="Отменить">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5H10a3.5 3.5 0 0 1 0 7H7"/>
+              </svg>
+            </button>
+            <button class="ptools__btn wlay__reset" type="button" disabled
+                    title="Сбросить: раскладка, какую сделал автомат" aria-label="Сбросить">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M4.5 1.5v3h3"/>
+              </svg>
+            </button>
+            <button class="ptools__btn wlay__cut" type="button" hidden
+                    title="Разрезать деталь в «Частях модели» - здесь появятся новые" aria-label="Разрезать деталь">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M6 10 12.5 2.5M10 10 3.5 2.5"/>
+              </svg>
+            </button>
+          </div>
+          <div class="wlay__units" role="listbox" aria-multiselectable="true" aria-label="Детали"></div>
+          <p class="wlay__status" aria-live="polite"></p>
+        </div>
+        </div>
+        <div class="ask__acts">
+          <!-- Удерживать: на модели то, что было до War Paint -->
+          <button class="ptools__btn wpanel__peek" type="button" hidden
+                  title="Удерживайте, чтобы увидеть модель без War Paint" aria-label="Без War Paint">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.5"/><path class="ptools__pip" d="M8 2.5a5.5 5.5 0 0 0 0 11z"/>
+            </svg>
+          </button>
+          <button class="textbtn wpanel__cancel" type="button">Отмена</button>
+          <button class="btn--primary wpanel__apply" type="button" disabled>Нанести</button>
+        </div>
+      </aside>
+      <div class="half__bar">
+        <div class="mattabs"></div>
+      </div>
+
+      <div class="album__box">
+        <button class="album__step album__step--prev" aria-label="Назад">‹</button>
+        <div class="album">
+        </div>
+        <button class="album__step album__step--next" aria-label="Вперёд">›</button>
+      </div>
+
+      <!-- Полоса вариантного стиля: он переопределяет базу выборочно, и
+           пустой альбом здесь означает «стиль пока наследует всё» -->
+      <div class="stylebar" id="stylebar" hidden>
+        <span class="label" id="style-note"></span>
+        <button class="textbtn textbtn--sm" type="button" id="style-add">Добавить материал</button>
+      </div>
+
+      <div class="half__foot">
+        <span class="album__count"><b></b></span>
+        <div class="acts">
+          <button class="textbtn textbtn--sm" id="keep" hidden
+                  title="Положить работу в раздел «Кастомный мод»">Сохранить работу</button>
+          <button class="textbtn textbtn--sm" id="restore" hidden
+                  title="У предмета остались отложенные правки">Вернуть правки</button>
+          <button class="textbtn textbtn--sm" id="forget" hidden
+                  title="Удалить сохранённые правки этого предмета">Забыть правки</button>
+          <button class="textbtn textbtn--sm" id="warpaint" data-cond="warpaint" hidden
+                  title="Раскраска из игры: собирается в текстуру, которую можно дорисовать">War Paint</button>
+          <button class="textbtn textbtn--sm" data-cond="maps">Карты материала</button>
+          <button class="textbtn textbtn--sm" id="vmt" data-cond="vmt">VMT</button>
+          <button class="textbtn textbtn--sm" id="misc" data-cond="misc">Прочее</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="half half--model">
+
+      <!-- Что показывать в кадре. Ряд стоит там же, где у половины с текстурой
+           стоят вкладки материалов: слева выбирают, КАКУЮ текстуру смотреть,
+           справа - в чём смотреть модель. Вид от первого лица и насмешка - не
+           ракурсы, а собранные сцены, и «Модель» это выход из них: пока выход
+           был побочным действием смены раскладки, насмешку нельзя было
+           выключить вовсе
+
+           Ряда нет, когда выбирать не из чего: у скайбокса и тела
+           класса сцены не бывает, и переключатель обещал бы выбор, которого
+           нет (правило в style.css, чтобы держаться за data-cond, а не за
+           второй список режимов). На «Текстуре» ряд уходит вместе с этой
+           половиной - и правильно: сцена это свойство кадра, а его там нет -->
+      <div class="half__bar half__bar--scenes">
+        <button class="mattab is-active" data-scene="item">Модель</button>
+        <button class="mattab" data-scene="fp" data-cond="firstperson">От первого лица</button>
+        <button class="mattab" data-scene="taunt" data-cond="taunt">Насмешка</button>
+        <!-- Предмет на персонаже в игровой стойке: шапка, надетое оружие
+             или оружие в руках - так его и видят в игре -->
+        <button class="mattab" data-scene="wear" data-cond="wear">На персонаже</button>
+      </div>
+
+      <div class="viewport">
+        <!-- Тот же viewer3d.html, что работает в окне приложения: сервер
+             отдаёт его из src/static, второй копии нет -->
+        <!-- pointer-lock: подгонка (G/R/S) захватывает курсор, как Blender -->
+        <iframe class="viewport__frame" id="viewer" title="Модель"
+                allow="pointer-lock" src="/viewer/viewer3d.html"></iframe>
+        <!-- Частицы рисует свой движок (particles3d.html) - тот же, что в
+             приложении. Адрес ставится при первом входе в раздел: грузить
+             второй three.js ради неоткрытой вкладки незачем -->
+        <iframe class="viewport__frame" id="particles" title="Частицы" hidden></iframe>
+        <!-- Кадр эффекта: в углу - что видно (точки, фон), снизу по центру -
+             пульт проигрывания, как у видео. Было строкой из восьми слов под
+             кадром вперемешку с отменой правок, которая ушла к параметрам.
+             Только в разделе частиц (style-particles.css) -->
+        <div class="vdock vcorner pdock">
+          <button class="ptools__btn vcorner__btn" type="button" id="pcpbtn" aria-pressed="false"
+                  title="Контрольные точки: откуда эффект растёт и куда движется" aria-label="Точки">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></svg>
+          </button>
+          <button class="ptools__btn vcorner__btn" type="button" id="pbg"
+                  title="Тёмный, серый или светлый фон кадра: полупрозрачные слои эффекта видны только на светлом" aria-label="Фон">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path class="ptools__pip" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/></svg>
+          </button>
+        </div>
+        <div class="vdock pdock pdock--pult" id="ppult">
+          <button class="ptools__btn" type="button" id="prestart" title="Заново (R)" aria-label="Заново">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M3 2.5v3h3"/></svg>
+          </button>
+          <!-- Тот же круг с перетекающим треугольником, что у плеера звуков -->
+          <button class="player__play is-playing" type="button" id="ppause"
+                  title="Пауза (пробел)" aria-label="Пауза"></button>
+          <button class="ptools__btn is-active" type="button" id="ploop" aria-pressed="true"
+                  title="Повтор: эффект начинается заново, когда закончится" aria-label="Повтор">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7V6a2 2 0 0 1 2-2h8"/><path d="m10.5 2 2 2-2 2"/><path d="M13.5 9v1a2 2 0 0 1-2 2h-8"/><path d="m5.5 14-2-2 2-2"/></svg>
+          </button>
+          <!-- Замедление: крит длится полсекунды, и без него в кадре не
+               разобрать, что и когда происходит -->
+          <button class="pdock__speed mono" type="button" id="pspeed"
+                  title="Скорость времени (S)">100%</button>
+        </div>
+        <!-- Пустой кадр подписывает вьювер под своим кубиком, здесь - стадии
+             работы -->
+        <span class="viewport__hint" id="stagehint" hidden></span>
+        <!-- Уведомление о сделанном, подсказка или ошибка. В левом нижнем углу,
+             а не по центру: там оно закрывало модель -->
+        <div class="viewport__toast" id="stagetoast" role="status" aria-live="polite">
+          <span class="viewport__toast-text"></span>
+        </div>
+        <!-- Каркас сборки: пока собирается сцена, в кадре остаётся прошлая
+             модель, и одной подписи мало. Рёбра кубика рисуются по одному -->
+        <div class="viewport__build" id="stagebuild" hidden>
+          <svg viewBox="0 0 60 60" aria-hidden="true">
+            <path d="M15 22 30 14 45 22"/><path d="M45 22v18"/>
+            <path d="M45 40 30 48 15 40"/><path d="M15 40V22"/>
+            <path d="M15 22 30 30 45 22"/><path d="M30 30v18"/>
+          </svg>
+        </div>
+        <!-- Что показано в кадре, кнопками в самом кадре: под ним ряды копились
+             до семи строк. Сверху справа - что видно (версия с гирляндой),
+             слева - чем подгоняют в 3D, снизу - анимация от первого лица -->
+        <!-- Праздничная версия: гирлянда, которую игра вешает на ЭТО оружие
+             (праздничный предмет или фестивайзер). Кнопки по ответу Python:
+             у каждого оружия свой набор -->
+        <!-- Правый верхний угол: версия и инспектор (inspect.js: наведение -
+             материал под курсором, щелчок - его карточка в альбоме). Инспектор
+             нужен всегда, пока есть модель, - в колонке подгонки он висел один
+             посреди края -->
+        <!-- Одной панелью: высота общая, и рядом не стоят две рамки разного
+             размера. Разделитель - только когда видны обе половины -->
+        <div class="vdock vcorner">
+          <!-- Модельные стили шапки: у каждого своя геометрия. Список приходит
+               из каталога вместе с предметом -->
+          <div class="vcorner__group" id="hatstyles" hidden title="Стиль шапки"></div>
+          <!-- Стили оружия (skin_info) приходят от воркера: у каждой модели
+               свой набор. Пусто до события -->
+          <div class="vcorner__group" id="skinbar" data-cond="styles" hidden title="Стиль"></div>
+          <!-- Состояния модели ($bodygroup): целая и разбитая бутылка, кабер до
+               и после взрыва. Игра переключает их сама, здесь - только
+               посмотреть. Группы строит applyView по ответу Python -->
+          <div class="vcorner__group" id="bodybar" hidden
+               title="Состояние модели: игра переключает его сама, здесь можно посмотреть каждое"></div>
+          <div class="vcorner__group" id="festivebar" hidden
+               title="Гирлянда, которую игра вешает на это оружие. Её правки уходят в мод отдельной моделью и не задевают другие оружия"></div>
+          <!-- Лупа, а не пипетка: пипетка в режиме частей берёт цвет -->
+          <button class="ptools__btn vcorner__btn" type="button" id="inspectbtn" hidden
+                  title="Инспектор материалов: наведите на модель, щелчок откроет карточку"
+                  aria-label="Инспектор материалов">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="6.8" cy="6.8" r="4.3"/><path d="M10 10l4 4"/>
+            </svg>
+          </button>
+        </div>
+        <!-- Подгонка в 3D: своей модели по призраку оригинала и гирлянды под
+             свою модель. Включённая открывает палитру справа (fitpanel) -->
+        <div class="vdock vdock--tools" id="vtools">
+          <button class="ptools__btn" type="button" id="fitbtn" hidden
+                  title="Подогнать модель: размер, поворот и положение по призраку оригинала"
+                  aria-label="Подогнать модель">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 2.5 13 5v6l-5 2.5L3 11V5z"/><path d="M3 5l5 2.5L13 5M8 7.5v6"/>
+            </svg>
+          </button>
+          <button class="ptools__btn" type="button" id="decorfit" hidden
+                  title="Подогнать гирлянду под свою модель (G/R/S)"
+                  aria-label="Подогнать гирлянду">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M1.5 4.5c3.5 3.5 9.5 3.5 13 0"/>
+              <path d="M5 7.2v1.3M8 7.9v1.3M11 7.2v1.3"/>
+              <circle cx="5" cy="10" r="1.3"/><circle cx="8" cy="10.7" r="1.3"/><circle cx="11" cy="10" r="1.3"/>
+            </svg>
+            <!-- На своей модели гирлянда висит как на стоковой, пока её не
+                 подогнали: так её и повесит игра, огоньки мимо -->
+            <span class="vtools__dot" id="decorfit-dot" hidden></span>
+          </button>
+        </div>
+        <!-- Анимации от первого лица. Список приходит от воркера, кнопки -
+             группами (fp-groups.js): перезарядка и осмотр играются цепочкой -->
+        <div class="vdock vdock--bottom" id="fpbar" hidden></div>
+        <!-- «На персонаже» и насмешка: слот оружия (от него и стойка, и что в
+             руках - кнопки по классу) и класс. Классов до девяти, кнопками
+             они растянули бы полосу на весь кадр - поэтому один выбор списком -->
+        <div class="vdock vdock--bottom vscene" id="scenebar">
+          <div class="vcorner__group" id="wearbar" hidden></div>
+          <span class="vdock__sep" aria-hidden="true"></span>
+          <div class="vcorner__group" id="tauntbar" hidden>
+            <button class="tag" type="button" id="classpick" title="Класс"></button>
+          </div>
+        </div>
+        <!-- Части модели
+             Инструменты стоят ПОВЕРХ кадра, у правого края и по центру, как
+             палитра в редакторе изображений. В подвале под кадром они были
+             двумя бедами сразу: инструмент оторван от того, по чему им
+             работают (щёлкают-то по самой модели), а в развёрнутом кадре
+             (F11) подвала нет вовсе - режим частей там пропадал целиком
+
+             В колонке только значки: это РЕЖИМ, в нём сидят подолгу, и три
+             слова под кадром стоили строки экрана. Что настраивает выбранный
+             значок, показывает панель слева от колонки
+
+             Колонка сворачивается: модель разглядывают в том числе и издали,
+             а палитра при этом занимает свою полосу кадра -->
+        <div class="parts ptools" id="partspaint" hidden>
+          <div class="ptools__bar">
+            <!-- Сворачивание - первым: единственная кнопка, которая остаётся
+                 видна, когда всё остальное убрано -->
+            <button class="ptools__btn ptools__fold" type="button" id="parts-fold"
+                    title="Свернуть палитру" aria-label="Свернуть палитру">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3 11 8l-5 5"/>
+              </svg>
+            </button>
+
+            <!-- Сперва чем работают, потом чем красят, потом что сделать со
+                 всей работой. Между ними черты: «Убрать всё» необратимо, и
+                 стоять вплотную к кисти ему не место -->
+            <div class="ptools__body">
+              <!-- Курсор - «положить картинку». Свой значок ей нужен затем,
+                   что раньше это было ОТСУТСТВИЕ выбранного цвета: щелчок по
+                   части то красил, то открывал выбор файла, и понять, что
+                   сейчас будет, было неоткуда -->
+              <button class="ptools__btn" type="button" data-tool="image"
+                      title="Картинка на часть (I)" aria-label="Картинка">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2.5 3.5h11v9h-11z"/><path d="M2.5 11 6 7.5l3 3 2-2 2.5 2.5"/>
+                  <circle cx="10.5" cy="6" r="1"/>
+                </svg>
+              </button>
+              <button class="ptools__btn" type="button" data-tool="brush"
+                      title="Кисть: красить части цветом (B)" aria-label="Кисть">
+                <!-- Ручка, обойма и пучок щетины: черта с треугольником
+                     читается пером или иглой. Только контуром: этот же
+                     рисунок стоит значком у курсора, а там заливки нет -->
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M9.6 6.4 14 2"/>
+                  <path d="M7.2 6.8 8.4 5.6 10.4 7.6 9.2 8.8"/>
+                  <path d="M7.2 6.8C5 7 3.8 8.4 3.8 10.4c0 1.4-.6 2.6-1.8 3.6 1.8.3 4.2-.1 5.6-1.4 1.3-1.2 1.8-2.6 1.6-3.8Z"/>
+                </svg>
+              </button>
+              <!-- Ножницы - сам режим: пока они выбраны, щелчок по модели
+                   режет. Отдельной кнопки «Резать» при них не нужно, два
+                   выключателя у одного режима расходятся, и один из них молча
+                   проигрывает -->
+              <button class="ptools__btn" type="button" data-tool="cut"
+                      title="Ножницы: дробить куски мельче (C)"
+                      aria-label="Нарезка">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <circle cx="4" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/>
+                  <path d="M4.9 10.6 11 2.5"/><path d="M11.1 10.6 5 2.5"/>
+                </svg>
+              </button>
+              <!-- Свой материал части: в игре это отдельный материал модели со
+                   своим VMT. Значок - шар с бликом, как образец материала в
+                   редакторах -->
+              <button class="ptools__btn" type="button" data-tool="material"
+                      title="Материал: свой VMT, карты и флаги для частей (M)"
+                      aria-label="Материал">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5.5"/>
+                  <path d="M5.2 7.2A3 3 0 0 1 7.6 5"/>
+                </svg>
+              </button>
+
+              <span class="ptools__sep"></span>
+
+              <!-- Чем красят - два квадрата внахлёст, как в редакторах
+                   изображений. Второй виден только при градиенте: без него он
+                   обещал бы цвет, которым ничего не красится. Щелчок открывает
+                   настройки кисти - там же и переключатель градиента -->
+              <button class="ptools__btn ptools__color picker-anchor" type="button"
+                      id="parts-swatch"
+                      title="Чем красить: цвет или переход" aria-label="Цвет кисти">
+                <i class="ptools__bg" id="parts-swatch-bg"></i>
+                <i class="ptools__fg" id="parts-swatch-fg"></i>
+              </button>
+
+
+              <span class="ptools__sep"></span>
+
+              <!-- Действия над всей работой - в меню: нажимают их редко, и
+                   снятие всей покраски не должно стоять вплотную к кисти -->
+              <button class="ptools__btn" type="button" id="parts-more" aria-haspopup="menu"
+                      title="Ещё" aria-label="Ещё">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <circle class="ptools__pip" cx="3.5" cy="8" r="1"/>
+                  <circle class="ptools__pip" cx="8" cy="8" r="1"/>
+                  <circle class="ptools__pip" cx="12.5" cy="8" r="1"/>
+                </svg>
+              </button>
+              <button class="ptools__btn" type="button" id="parts-done"
+                      title="Готово" aria-label="Готово">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3 8.5 6.5 12 13 4"/>
+                </svg>
+              </button>
+            </div>
+            <div class="pbar__menu" id="parts-menu" role="menu" hidden>
+              <button type="button" role="menuitem" id="parts-undo">Отменить<span class="mono">Ctrl+Z</span></button>
+              <button type="button" role="menuitem" id="parts-redo">Вернуть<span class="mono">Ctrl+Y</span></button>
+              <span class="pbar__menusep" aria-hidden="true"></span>
+              <button type="button" role="menuitem" id="parts-random">Случайные цвета</button>
+              <button type="button" role="menuitem" class="pbar__danger" id="parts-clear">Снять всю покраску</button>
+            </div>
+          </div>
+
+          <!-- Настройки выбранного значка. Видна ровно одна группа: человек в
+               момент времени либо красит, либо режет, либо обводит. У картинки
+               настроек нет - панель тогда не показывается вовсе -->
+          <div class="ptools__opts" id="parts-opts">
+            <span class="label ptools__title" id="parts-tool">Кисть</span>
+
+            <!-- Кисть -->
+            <div class="parts__group" data-group="brush">
+              <!-- Сам цвет задаётся в квадрате колонки: щелчок по нему
+                   открывает выбор, и переход - там же. Поля здесь только хранят
+                   значение и служат целью тому выбору, готовых образцов нет -
+                   палитра из пяти квадратиков занимала место, а цвет всё равно
+                   подбирают свой -->
+              <input class="parts__color" type="color" id="part-color" value="#7d6a58"
+                     title="Свой цвет" hidden>
+              <input class="parts__color" type="color" id="part-color2" value="#2a2a2a"
+                     title="Второй цвет градиента" hidden>
+              <label class="parts__strength">
+                Сила
+                <input type="range" id="part-tint" min="20" max="100" value="100">
+              </label>
+              <!-- Обычная тонировка считает цвет ОТ ЯРКОСТИ оригинала: на
+                   тёмном металле «#cc5522» выходит бурым, и в палитре одно, а
+                   на модели другое. С галкой цвет берётся как есть, а фактура
+                   возвращается относительной яркостью - тени и блики остаются,
+                   средний тон совпадает с выбранным -->
+              <label class="check">
+                <input type="checkbox" id="part-exact" checked><span>Точный цвет</span>
+              </label>
+              <!-- Окантовка едет вместе с мазком (paintSpec), поэтому она здесь,
+                   а не отдельным значком: щёлкать ею по модели нечего -->
+              <div class="parts__edge">
+                <div class="parts__edgerow">
+                  <button class="textbtn textbtn--sm" type="button" id="parts-edge"
+                          title="Обвести края покрашенных частей">Окантовка</button>
+                  <input class="parts__color" type="color" id="part-edge-color"
+                         value="#141210" title="Цвет окантовки" hidden>
+                </div>
+                <label class="parts__strength" id="part-edge-box" hidden>
+                  Толщина
+                  <input type="range" id="part-edge-width" min="1" max="30" value="6">
+                </label>
+              </div>
+            </div>
+
+            <!-- Нарезка -->
+            <div class="parts__group cut" data-group="cut" hidden>
+              <!-- Три блока сверху вниз: ЧЕМ выделять, выделенное и что с ним
+                   сделать, и отдельно - нарезать всё разом. Способ - видимым
+                   переключателем, не модификатором: жест Alt+колесо здесь уже
+                   проваливался -->
+              <div class="seg cut__modes" id="cut-modes">
+                <button type="button" class="is-active" data-cut="detail"
+                        title="Щелчок берёт гладкую поверхность до острых рёбер">Деталь</button>
+                <button type="button" data-cut="brush"
+                        title="Веди по модели - выделяется всё под кистью">Кисть</button>
+                <button type="button" data-cut="island"
+                        title="Щелчок берёт остров развёртки целиком">Остров</button>
+              </div>
+              <label class="parts__strength" id="cut-angle-box"
+                     title="Меньше - деталь дробится на грани, больше - берётся крупнее">
+                Острота рёбер
+                <input type="range" id="cut-angle" min="5" max="80" value="30">
+              </label>
+              <!-- Шкала логарифмическая (parts.js, brushRadius): у мелких
+                   размеров, где и нужна точность, ход ползунка длинный -->
+              <label class="parts__strength" id="cut-radius-box" hidden
+                     title="Кисть берёт целые треугольники модели: мельче одного треугольника она не выделит">
+                Размер кисти
+                <input type="range" id="cut-radius" min="0" max="100" value="69">
+              </label>
+              <label class="check" id="cut-erase-box" hidden>
+                <input type="checkbox" id="cut-erase"><span>Стирать</span>
+              </label>
+
+              <!-- Действия над выделением - только когда оно есть: две
+                   кнопки, которые нечего делать, обещали действие, которого
+                   нет -->
+              <div class="cut__sel" id="cut-sel" hidden>
+                <span class="label cut__count" id="cut-count"></span>
+                <div class="cut__acts">
+                  <button class="cut__apply" type="button" id="cut-apply"
+                          title="Выделенное - в отдельную часть (Enter)">Отделить</button>
+                  <button class="textbtn textbtn--sm" type="button" id="cut-reset"
+                          title="Снять выделение (Esc)">Сбросить</button>
+                </div>
+              </div>
+
+              <!-- Нарезка всего разом - не действие над выделением, поэтому
+                   отдельным блоком -->
+              <label class="parts__strength cut__auto"
+                     title="Разрезать все куски по островам развёртки разом">
+                Нарезать по островам
+                <input type="range" id="part-detail" min="0" max="100" value="0">
+              </label>
+            </div>
+
+            <!-- Материал -->
+            <!-- Куда уходит часть по щелчку: в новый материал или в один из
+                 уже заведённых. Номер у материала тот же, что метка на чипах -->
+            <div class="parts__group pmat" data-group="material" hidden>
+              <div class="pmat__list" id="pmat-list"></div>
+              <p class="pmat__note">Свой VMT, карты и флаги материала - на его карточке в альбоме</p>
+            </div>
+          </div>
+
+          <!-- Переход из первого цвета во второй. Дом у него здесь, а показан
+               он бывает ВНУТРИ поповера выбора цвета: решение «цвет или
+               переход» принимают там же, где подбирают сам цвет -->
+          <div class="parts__grad" id="parts-grad-box">
+            <!-- Ряд решений о кисти: чем красить - переходом или одним цветом,
+                 и откуда взять сам цвет. Пипетка стоит здесь потому, что
+                 подобрать цвет по образцу на модели - то же решение, что
+                 подобрать его в квадрате, и уходить за ним из открытого выбора
+                 незачем. В колонке её нет намеренно: там инструменты, которые
+                 что-то ДЕЛАЮТ с моделью, а пипетка только называет цвет для
+                 кисти. Быстрый путь к ней - Alt при кисти -->
+            <div class="parts__grad-row">
+              <button class="textbtn textbtn--sm" id="parts-grad"
+                      title="Красить переходом из первого цвета во второй">Градиент</button>
+              <button class="ptools__btn" type="button" id="parts-drop"
+                      data-tool="pick"
+                      title="Взять цвет с модели или с текстуры"
+                      aria-label="Пипетка">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2.5 13.5 3.4 10.8 10.2 4 12 5.8 5.2 12.6Z"/>
+                  <path d="M9.4 3.2 12.8 6.6"/>
+                </svg>
+              </button>
+            </div>
+            <div class="parts__grad-aim" id="parts-grad-aim" hidden>
+              <!-- Сам переход: полоса показывает, как он ляжет на деталь.
+                   Квадратики - края (за ними чистый цвет, и чем они ближе друг
+                   к другу, тем резче перелив), ромбик - середина, где цвета
+                   смешаны поровну. Щелчок по квадратику переводит на его цвет
+                   выбор наверху: два цвета и правятся здесь же -->
+              <div class="parts__ramp" id="parts-ramp">
+                <button class="parts__stop is-active" data-stop="start"
+                        title="Начало перехода: за ним первый цвет чистый"></button>
+                <button class="parts__stop parts__stop--mid" data-stop="mid"
+                        title="Середина: где цвета смешаны поровну"></button>
+                <button class="parts__stop" data-stop="end"
+                        title="Конец перехода: за ним второй цвет чистый"></button>
+              </div>
+              <!-- Направление задаётся ручкой: двух вариантов («сверху вниз» /
+                   «слева направо») не хватает - наклонный переход на детали и
+                   есть то, что читается как объём -->
+              <button class="parts__dial" id="parts-grad-dir"
+                      title="Направление перехода - потяни или стрелками">
+                <i class="parts__needle"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Список частей - у противоположного края: он про модель («из чего
+             она состоит»), а не про инструмент. Наведение на пункт подсвечивает
+             кусок в кадре между ними -->
+        <div class="parts parts__list" id="partsbar" hidden>
+          <div class="parts__head"
+               title="Тяни за заголовок - двигать, за уголок справа снизу - менять размер. Двойной щелчок - вернуть на место">
+            <span class="label">Части</span>
+            <span class="label parts__count" id="parts-count"></span>
+          </div>
+          <!-- Сеткой, а не столбцом: частей бывает под три десятка, и столбец
+               из одинаковых номеров уходил под подсказку и в прокрутку -->
+          <div class="parts__grid" id="parts-grid"></div>
+        </div>
+
+        <!-- Подгонка своей модели
+             Та же палитра поверх кадра, что у частей: подгоняют по самой
+             модели (гизмо в кадре), и место инструменту рядом с ней. Призрак
+             оригинала виден только в этом режиме. Режимы частей и подгонки
+             взаимоисключающие: у обоих свой захват мыши в кадре -->
+        <div class="parts ptools" id="fitpanel" hidden>
+          <div class="ptools__bar">
+            <div class="ptools__body">
+              <button class="ptools__btn" type="button" data-tool="translate"
+                      title="Двигать (G)" aria-label="Двигать">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M8 2v12M2 8h12"/><path d="M6 4 8 2l2 2M6 12l2 2 2-2M4 6 2 8l2 2M12 6l2 2-2 2"/>
+                </svg>
+              </button>
+              <button class="ptools__btn" type="button" data-tool="rotate"
+                      title="Вращать (R)" aria-label="Вращать">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M11.5 1.5v3h-3"/>
+                </svg>
+              </button>
+              <button class="ptools__btn is-active" type="button" data-tool="scale"
+                      title="Масштаб (S)" aria-label="Масштаб">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2.5 8.5v5h5"/><path d="M13.5 2.5 6 10"/><path d="M9.5 2.5h4v4"/>
+                </svg>
+              </button>
+              <!-- Гнуть - только у гирлянды: провод и лампочки тянутся мышью,
+                   колесо приближает, как везде, Shift+колесо - радиус захвата -->
+              <button class="ptools__btn" type="button" data-tool="bend" data-decor hidden
+                      title="Гнуть: тяните гирлянду мышью, Shift+колесо - радиус захвата" aria-label="Гнуть">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 12c3 0 3-8 6-8s3 8 6 8"/><circle cx="8" cy="4" r="1.5"/>
+                </svg>
+              </button>
+
+              <span class="ptools__sep"></span>
+
+              <!-- Автоподгонка: своя модель встаёт на место оригинала по
+                   размеру, повороту и положению - дальше правят руками -->
+              <button class="ptools__btn" type="button" id="fit-auto" data-model hidden
+                      title="Подогнать автоматически: на место оригинала" aria-label="Подогнать автоматически">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3"/>
+                  <path d="M8 5.5 9 7.4l2 .3-1.5 1.4.4 2L8 10.2l-1.9.9.4-2L5 7.7l2-.3z"/>
+                </svg>
+              </button>
+              <button class="ptools__btn" type="button" id="fit-reset"
+                      title="Сбросить подгонку" aria-label="Сбросить">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M4.5 1.5v3h3"/>
+                </svg>
+              </button>
+              <button class="ptools__btn" type="button" id="fit-straighten" data-decor hidden
+                      title="Выпрямить: убрать все изгибы гирлянды" aria-label="Выпрямить">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 8h12"/><path d="M4 5 2 8l2 3M12 5l2 3-2 3"/>
+                </svg>
+              </button>
+              <!-- Обтянуть - подгонка гирлянды автоматически: только на своей
+                   модели, на стоковой гирлянда и так на месте -->
+              <button class="ptools__btn" type="button" id="fit-wrap" data-decor="custom" hidden
+                      title="Обтянуть модель: посадить гирлянду на свою модель так, как она сидит на стоковой"
+                      aria-label="Обтянуть модель">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3 13V8a5 5 0 0 1 10 0v5"/><path d="M1.5 9.5c2-4 4.5-6 6.5-6s4.5 2 6.5 6"/>
+                </svg>
+              </button>
+              <button class="ptools__btn" type="button" id="fit-done"
+                      title="Готово" aria-label="Готово">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3 8.5 6.5 12 13 4"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Те же числа, что крутит гизмо: в осях оружия (Y вверх, Z вдоль
+               ствола). Правятся и руками - точные 90° мышью не поймать -->
+          <div class="ptools__opts">
+            <span class="label ptools__title">Подгонка</span>
+            <label class="parts__strength" id="fit-radius-box" hidden
+                   title="Радиус захвата: всё внутри тянется следом. Колесо мыши в кадре - тоже">
+              Радиус
+              <input class="input input--num" id="fit-radius" type="number" step="0.5" min="0.3" value="4">
+            </label>
+            <label class="parts__strength">
+              Масштаб
+              <input class="input input--num" id="fit-scale" type="number" step="0.1" min="0.001" value="1">
+            </label>
+            <div class="fit__group">
+              <span class="label">Поворот, °</span>
+              <div class="fit__row">
+                <input class="input input--num" id="fit-rx" type="number" step="15" value="0" title="Вокруг X">
+                <input class="input input--num" id="fit-ry" type="number" step="15" value="0" title="Вокруг Y (вверх)">
+                <input class="input input--num" id="fit-rz" type="number" step="15" value="0" title="Вокруг Z (вдоль ствола)">
+              </div>
+            </div>
+            <div class="fit__group">
+              <span class="label">Сдвиг</span>
+              <div class="fit__row">
+                <input class="input input--num" id="fit-x" type="number" step="1" value="0" title="X">
+                <input class="input input--num" id="fit-y" type="number" step="1" value="0" title="Y (вверх)">
+                <input class="input input--num" id="fit-z" type="number" step="1" value="0" title="Z (вдоль ствола)">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Подсказка - понизу кадра, вне колонки: она длинная, и в панели
+             шириной с ползунок из неё получался бы столбец из одного слова -->
+        <span class="parts__hint" id="parts-hint"></span>
+        <!-- Сюда приходят из раскладки War Paint резать детали: дорога назад
+             должна быть на виду, иначе раскладка выглядит потерянной -->
+        <button class="parts__return" id="parts-return" type="button" hidden
+                title="Вернуться к раскладке War Paint - там уже новые детали">Вернуться к War Paint</button>
+      </div>
+
+      <!-- Контрольные точки
+           В игре их выставляет код (где оружие, какого цвета килстрик), в
+           превью - человек. Точку можно посадить на реальную точку крепления
+           модели: в игре анюжуал висит именно на attachment -->
+      <div class="cp" id="cp" hidden>
+        <!-- Шапка: вкладки точек, которые эффекту нужны (подпись - зачем,
+             если это видно по модулю), и что двигает стрелка в кадре -->
+        <div class="cp__head">
+          <div class="cp__tabs" id="cp-index" role="tablist" aria-label="Контрольные точки"></div>
+          <div class="cp__headr">
+            <div class="cp__seg" id="cp-scope"
+                 title="Что двигает стрелка в кадре. Alt при перетаскивании - наоборот">
+              <button class="tag is-active" data-scope="effect">Весь эффект</button>
+              <button class="tag" data-scope="system">Эту систему</button>
+            </div>
+            <span class="cp__info" tabindex="0"
+                  title="Контрольные точки - места, к которым привязан эффект. В игре их ставит код, здесь - вы, только для просмотра: в мод они не идут">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.8v.4"/></svg>
+            </span>
+          </div>
+        </div>
+        <div class="cp__grid">
+          <span class="label">Где</span>
+          <div class="cp__row">
+            <div class="cp__xyz">
+              <label class="cp__ax cp__ax--x"><b>X</b><input class="input input--num" id="cp-x" type="number" step="1" value="0"></label>
+              <label class="cp__ax cp__ax--y"><b>Y</b><input class="input input--num" id="cp-y" type="number" step="1" value="0"></label>
+              <label class="cp__ax cp__ax--z"><b>Z</b><input class="input input--num" id="cp-z" type="number" step="1" value="0"></label>
+            </div>
+            <!-- Подпись с полями одной группой: в узком окне переносятся вместе -->
+            <span class="cp__more">
+            <span class="label cp__sub" title="Углы задают оси скорости и плоскость спрайтов">Углы</span>
+            <div class="cp__xyz">
+              <label class="cp__ax"><b>наклон</b><input class="input input--num" id="cp-p" type="number" step="5" value="0"></label>
+              <label class="cp__ax"><b>поворот</b><input class="input input--num" id="cp-yaw" type="number" step="5" value="0"></label>
+              <label class="cp__ax"><b>крен</b><input class="input input--num" id="cp-r" type="number" step="5" value="0"></label>
+            </div>
+            </span>
+            <button class="ptools__btn cp__reset" type="button" id="cp-reset"
+                    title="Вернуть точку на место" aria-label="Сбросить точку">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M3 2.5v3h3"/></svg>
+            </button>
+          </div>
+          <span class="label">Движение</span>
+          <div class="cp__row">
+            <div class="select"><select id="cp-motion">
+              <option value="none">Неподвижно</option>
+              <option value="bob">Покачивание вверх-вниз</option>
+              <option value="sway">Шаг вбок с подскоком</option>
+              <option value="orbit">По кругу</option>
+              <option value="spin">Разворот на месте</option>
+            </select></div>
+            <!-- Размах и период - только когда точка движется -->
+            <span class="cp__more" id="cp-motion-opts" hidden>
+              <label class="cp__ax"><b>размах</b><input class="input input--num" id="cp-amp" type="number" step="5" value="24"></label>
+              <label class="cp__ax"><b>период, с</b><input class="input input--num" id="cp-period" type="number" step="0.5" value="2"></label>
+            </span>
+          </div>
+          <span class="label">Крепление</span>
+          <div class="cp__row">
+            <div class="cp__seg" id="cp-scene">
+              <button class="tag is-active" data-scene="world">В мире</button>
+              <button class="tag" data-scene="model">На модели</button>
+            </div>
+            <!-- Модель и её точка крепления - только «на модели» -->
+            <span class="cp__more" id="cp-model-opts" hidden>
+              <button class="textbtn textbtn--sm" id="cp-model">Модель…</button>
+              <span class="mono" id="cp-model-name"></span>
+              <span class="label cp__sub">Точка крепления</span>
+              <div class="select"><select id="cp-attach" disabled></select></div>
+            </span>
+          </div>
+        </div>
+      </div>
+      <div class="half__foot half__foot--wrap">
+        <div class="acts" id="model-acts">
+          <!-- Своя модель - одним меню: три действия про одно, и два из них
+               есть только при своей модели. Кнопки остаются (их прячут
+               data-cond и applyView), меню собирается из видимых -->
+          <button class="textbtn textbtn--sm" id="modelmenu" type="button"
+                  title="Заменить модель, править её QC, вернуть игровую">Модель ▾</button>
+          <span id="modelmenu-items" hidden>
+            <button class="textbtn textbtn--sm" data-cond="replace"
+                    title="SMD из Blender или OBJ/GLB с сайта; MTL и текстуры выберите вместе с моделью">Заменить модель</button>
+            <button class="textbtn textbtn--sm" data-cond="qc">Редактировать QC</button>
+            <!-- Своя модель - не билет в один конец: вернуть игровую надо уметь
+                 не только сменой предмета -->
+            <button class="textbtn textbtn--sm" id="dropmodel" hidden
+                    title="Вернуть игровую модель вместо своей">Убрать свою модель</button>
+          </span>
+          <button class="textbtn textbtn--sm" id="maketeam" data-cond="team">Сделать командным</button>
+          <!-- Гирлянда праздничной версии - частью модели оружия: в игре она
+               видна у всех, а не только у владельца праздничного предмета -->
+          <button class="textbtn textbtn--sm" id="makefestive" hidden
+                  title="Вшить гирлянду в модель: в игре она будет на обычном оружии">Сделать праздничным</button>
+          <button class="textbtn textbtn--sm" id="parts" data-cond="parts">Разделить на части</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Звуки -->
+  <!-- Своя страница, а не вкладка предмета: звук привязан к СОБЫТИЮ, у одного
+       оружия их до восьми, и в карточку предмета они не помещаются. Модель и
+       текстуры здесь не при чём, поэтому раздел занимает стол целиком -->
+  <section class="sounds" id="sounds" hidden>
+    <!-- Раздел - главная ось: у оружия и реплик разные события и разные
+         говорящие. Поэтому он стоит заголовком, а остальные фильтры живут в
+         колонке слева и меняются вместе с ним -->
+    <div class="sounds__head">
+      <nav class="sounds__tabs" id="snd-section" aria-label="Раздел"></nav>
+      <input class="input sounds__search" id="snd-q" type="search"
+             placeholder="Название, предмет или файл">
+    </div>
+
+    <div class="sounds__body">
+      <!-- Фасеты со счётчиками: кто, событие, вариант, формат. Строит код по
+           ответу Python - какие значения есть в разделе, знает только он -->
+      <aside class="facets" id="snd-facets"></aside>
+
+      <div class="sounds__main">
+        <p class="catalog__count mono" id="snd-count"></p>
+
+        <!-- Кружок вместо списка, пока идёт чтение: разбор звуковых скриптов
+             занимает пару секунд, и пустой список за это время читается как
+             поломка. Тот же приём, что у вьювера моделей -->
+        <div class="loading" id="snd-loading" hidden>
+          <span class="loading__ring"></span>
+          <span class="loading__text label"></span>
+        </div>
+
+        <!-- tabindex: список берёт клавиатуру - стрелки, пробел, Enter -->
+        <div class="sounds__list" id="snd-list" tabindex="0"></div>
+      </div>
+    </div>
+
+    <!-- Плеер, как у музыкальных: слева что играет, по центру кнопки и полоса,
+         справа громкость и сборка. Движок - обычный <audio> без `controls`:
+         браузерный пульт выпадает из вида приложения. Полосы - <input
+         type=range>, перетаскивание и клавиатура у него уже свои -->
+    <div class="player is-idle">
+      <audio id="snd-audio" preload="none"></audio>
+      <!-- Итог скачивания: над пультом, а не в подвале - подпись в подвале
+           мелкая, и скачался ли звук, было не понять -->
+      <div class="snd-toast" id="snd-toast" role="status" aria-live="polite">
+        <span class="snd-toast__text" id="snd-toast-text"></span>
+        <button class="textbtn textbtn--sm" id="snd-toast-open" type="button" hidden>Показать в папке</button>
+      </div>
+
+      <div class="player__now">
+        <b class="player__title" id="snd-playing">Ничего не играет</b>
+        <span class="player__sub mono"><span id="snd-wave"></span><span class="player__src" id="snd-src"></span></span>
+      </div>
+
+      <div class="player__mid">
+        <div class="player__ctl">
+          <div class="player__side player__side--l">
+          <!-- Оригинал из игры вместо своего файла, с того же места: сравнить
+               «до и после». Тот же значок, что у строки списка. Есть только
+               у записей со своим файлом -->
+          <button class="player__ic" id="snd-orig" type="button" hidden
+                  aria-label="Прослушать оригинал" title="Прослушать оригинал" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4v4h4"/></svg>
+          </button>
+          <button class="player__ic" id="snd-prev" type="button" aria-label="Предыдущая запись">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14"/><path d="M18 6 9 12l9 6z" fill="currentColor"/></svg>
+          </button>
+          </div>
+          <button class="player__play" id="snd-play" type="button" aria-label="Играть"></button>
+          <div class="player__side">
+          <button class="player__ic" id="snd-next" type="button" aria-label="Следующая запись">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14"/><path d="m6 6 9 6-9 6z" fill="currentColor"/></svg>
+          </button>
+          <button class="player__ic" id="snd-loop" type="button" aria-label="Повтор" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9a3 3 0 0 1 3-3h12"/><path d="m16 3 3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H5"/><path d="m8 21-3-3 3-3"/></svg>
+          </button>
+          </div>
+        </div>
+        <div class="player__bar">
+          <span class="player__time mono" id="snd-time">0:00</span>
+          <input class="player__seek" id="snd-seek" type="range"
+                 min="0" max="1000" value="0" step="1" aria-label="Перемотка">
+          <span class="player__time mono" id="snd-dur">0:00</span>
+        </div>
+      </div>
+
+      <div class="player__right">
+        <!-- Громкость значком: ползунок всплывает по нажатию, колесо мыши
+             над значком тоже крутит громкость -->
+        <div class="player__vol">
+          <button class="player__ic" id="snd-volbtn" type="button" aria-label="Громкость" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6L8 10z" fill="currentColor"/><path class="player__wave1" d="M16 9.5a3.5 3.5 0 0 1 0 5"/><path class="player__wave2" d="M18.5 7a7 7 0 0 1 0 10"/><path class="player__mute" d="m16 10 4 4m0-4-4 4"/></svg>
+          </button>
+          <div class="player__volpop" id="snd-volpop" hidden>
+            <input class="player__level" id="snd-vol" type="range"
+                   min="0" max="100" value="100" step="1" aria-label="Громкость">
+            <span class="mono" id="snd-volpct">100%</span>
+          </div>
+        </div>
+        <span class="player__sep" aria-hidden="true"></span>
+        <!-- Свой подвал вместо общего: тот собирает ТЕКСТУРУ выбранного
+             предмета, к звукам это не относится. Тут же короткие сообщения -->
+        <span class="label sounds__note" id="snd-note">Своих нет</span>
+        <button class="player__ic player__clear" id="snd-clear" type="button" hidden
+                aria-label="Убрать всё" title="Убрать всё">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg>
+        </button>
+        <input class="input sounds__name" id="snd-name" type="text"
+               placeholder="Имя VPK" value="sounds_mod">
+        <button class="btn--primary sounds__build" id="snd-build">Собрать VPK</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Параметры сборки -->
+  <aside class="build" id="build">
+    <!-- Шестерёнка на карточке не открывает диалог: она переводит эту панель
+         в режим правки настроек одного материала. Глобальные значения при
+         этом стэшатся и возвращаются на выходе -->
+    <div class="editbar" id="editbar" hidden>
+      <span class="editbar__what">Текстура: <b id="editmat">scattergun</b></span>
+      <div class="editbar__acts">
+        <button class="textbtn textbtn--sm" id="editreset">Сбросить</button>
+        <button class="textbtn textbtn--sm" id="editdone">Готово</button>
+      </div>
+    </div>
+
+    <div class="build__grid">
+      <div class="build__col" data-col="size">
+        <span class="field__label">Разрешение</span>
+        <label class="check"><input type="radio" name="res"><span>256 × 256 · низкое</span></label>
+        <label class="check"><input type="radio" name="res" checked><span>512 × 512 · обычное</span></label>
+        <label class="check"><input type="radio" name="res"><span>1024 × 1024 · высокое</span></label>
+        <label class="check"><input type="radio" name="res"><span>2048 × 2048 · ультра</span></label>
+      </div>
+
+      <div class="build__col" data-col="out">
+        <div class="field">
+          <label class="field__label" for="fmt">Формат VTF</label>
+          <div class="select">
+            <!-- Список форматов приходит от Python (controls_for -> formats):
+                 он же решает, какие из них режим разрешает. Здесь только
+                 начальное значение - второй список в разметке разъехался бы с
+                 доменным, что и случилось: из 26 форматов страница знала 4 -->
+            <select id="fmt">
+              <option>DXT5</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field__label" for="out">Имя VPK</label>
+          <!-- Имя предлагает Python по выбранному предмету (controls_for ->
+               vpk_name): здесь стояло одно на всех, и топор собирался под
+               именем скаттергана. Это значение видно только до первого
+               выбора, набранное руками подсказка не перебивает -->
+          <input class="input" id="out" type="text" value="skin_mod.vpk">
+          <span class="field__note">Не более 50 символов, без \ / : * ? " &lt; &gt; |</span>
+        </div>
+      </div>
+
+      <!-- Галки флагов строит код по ответу Python (controls_for -> flags):
+           там же лежат и имена флагов, и подписи, и правило «какие флаги
+           осмысленны в этом режиме». Своей копии в разметке быть не должно -
+           именно она и разъехалась: в сборку уходила ПОДПИСЬ галки («Clamp
+           S»), а сборка ждёт имя (`CLAMPS`) и чужое теряла -->
+      <div class="build__col" data-col="flags">
+        <span class="field__label">Флаги VTF</span>
+      </div>
+
+      <!-- У опций в data-name лежит КЛЮЧ, который читает сборка
+           (texture_service.create_vtf: options['nomipmaps'] и прочие).
+           Подписи переводятся, ключи - нет -->
+      <div class="build__col" data-col="options">
+        <span class="field__label">Опции</span>
+        <label class="check"><input type="checkbox"><span data-name="nomipmaps">No Mipmap</span></label>
+        <label class="check"><input type="checkbox"><span data-name="nothumbnail">No Thumbnail</span></label>
+        <label class="check"><input type="checkbox"><span data-name="noreflectivity">No Reflectivity</span></label>
+        <!-- Сила коррекции в той же строке: отдельной строкой под галкой она
+             висела сама по себе -->
+        <div class="optval" data-cond="gamma">
+          <label class="check"><input type="checkbox" id="gamma"><span data-name="gamma">Гамма-коррекция</span></label>
+          <input class="input optval__input" id="gammaval" type="text" inputmode="decimal" value="2.2" disabled
+                 aria-label="Гамма-коррекция">
+        </div>
+        <label class="check" data-cond="shoulders"><input type="checkbox" id="shoulders"><span data-name="isolate_shoulders">Изолировать плечи</span></label>
+        <!-- Шапка красится командным цветом краской в VMT, а не текстурой:
+             без красок она будет одного цвета у обеих команд -->
+        <label class="check" data-cond="hat_paints" title="С красками шапка красится командным цветом, как стоковая">
+          <input type="checkbox" id="hat-paints" checked><span data-name="hat_paints">Краски из игры</span></label>
+        <!-- Карта нормалей: строится из яркости текстуры и видна на модели
+             сразу (normals.js). Её настройки - там же, где сама галка: они
+             ездят в сборку опциями, как и она -->
+        <div class="nmap" data-cond="normal">
+          <label class="check"><input type="checkbox" id="normal-on"><span data-name="normal">Normal Map</span></label>
+          <div class="nmap__body" hidden>
+            <div class="nmap__row" title="Насколько выпуклым выйдет рельеф из картинки">
+              <span class="field__note">Сила рельефа</span>
+              <input class="nmap__range" id="normal-strength" type="range" min="0" max="300" step="5" value="100">
+              <span class="mono nmap__val" id="normal-strength-val">100%</span>
+            </div>
+            <label class="check" title="Светлое станет вдавленным, тёмное - выпуклым"><input type="checkbox"><span data-name="normal_invert">Инвертировать</span></label>
+            <label class="check" id="normal-stock" hidden
+                   title="У этого предмета в игре своя карта нормалей. Обычно рельеф картинки ложится поверх неё"><input type="checkbox"><span data-name="normal_replace_stock">Заменить родной рельеф</span></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Особые флаги - ОТДЕЛЬНАЯ колонка, последняя в ряду: в общем столбце
+           они читались продолжением обычных, а это другой разговор (см.
+           format_choices.VTF_FLAGS). Галки в неё складывает код, показывает
+           её настройка «Особые флаги VTF» -->
+      <div class="build__col" data-col="flags-adv">
+        <span class="field__label">Особые флаги</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Параметры эффекта
+       Те же крутилки, что в панели частиц приложения: схема одна
+       (services/simple_params), значения читает и пишет Python -->
+  <aside class="build params" id="pbuild" hidden>
+    <!-- Два взгляда на одну систему: крутилки со смыслом и всё, что есть
+         в файле. Правки идут через одну и ту же службу, поэтому режимы
+         всегда показывают одно и то же состояние -->
+    <div class="params__modes">
+      <button class="underlined is-active" data-pmode="simple">Обычный</button>
+      <button class="underlined" data-pmode="expert">Эксперт</button>
+      <!-- Отмена правок - у самих правок, а не у кнопок проигрывания.
+           Тусклые, пока откатываться некуда -->
+      <span class="params__hist">
+        <button class="ptools__btn" type="button" id="pundo" disabled
+                title="Отменить правку (Ctrl+Z)" aria-label="Отменить">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4 3 7l3 3"/><path d="M3 7h6.5a3.5 3.5 0 0 1 0 7H8"/></svg>
+        </button>
+        <button class="ptools__btn" type="button" id="predo" disabled
+                title="Вернуть отменённую правку (Ctrl+Y)" aria-label="Вернуть">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4 3 3-3 3"/><path d="M13 7H6.5a3.5 3.5 0 0 0 0 7H8"/></svg>
+        </button>
+      </span>
+    </div>
+    <!-- Только у файла, который прелоадер переписал прямо в игре: править
+         оригинал или установленный мод. Сравнение всегда с оригиналом -->
+    <div class="seg params__source" id="psource" hidden>
+      <button type="button" class="is-active" data-psource="original"
+              title="Файл, как его выпустила игра">Оригинал</button>
+      <button type="button" data-psource="installed"
+              title="Файл с модом, который прелоадер вписал в игру">Установленный мод</button>
+    </div>
+
+    <!-- Действия открываются правой кнопкой - на системе в каталоге, на
+         группе, модуле и параметре в дереве, как в панели приложения.
+         Набор пунктов зависит от того, на чём щёлкнули -->
+    <p class="params__hint">Правая кнопка - действия над системой, модулем и параметром</p>
+    <p class="params__note" id="pnote">Выберите систему частиц.</p>
+    <!-- В системе бывает под две сотни атрибутов, листать их глазами дольше,
+         чем набрать «radius». Ищет и по именам модулей -->
+    <input class="input params__find" id="pfind" type="search"
+           placeholder="Поиск параметра" hidden>
+    <div class="params__list" id="plist"></div>
+    <div class="expert" id="pexpert" hidden></div>
+  </aside>
+
+</main>
+
+<!-- Нижняя полоса: состояние и сборка - всегда на месте -->
+<footer class="dock">
+  <!-- Линия сборки по верхнему краю полосы и её счётчик (buildfx.js). На время
+       сборки счётчик встаёт на место сводки параметров -->
+  <div class="dock__line" id="dockline" aria-hidden="true"></div>
+  <button class="dock__summary" id="opensettings">
+    <span class="dock__state"><span>Готово</span></span>
+    <span class="mono dock__prog" id="dockprog" hidden><span id="dockpct"></span><span id="docktime"></span></span>
+    <!-- Сводка того, что соберётся. Заполняется из настоящих параметров
+         (см. build.js): захардкоженные значения показывали одно и то же
+         независимо от выбора -->
+    <span class="mono" id="docksum"></span>
+    <span class="dock__more">Параметры</span>
+  </button>
+  <span class="mono dock__tf2">TF2 найден · tf/tf2_misc_dir.vpk</span>
+  <!-- Уведомление про приложение (app-note.js): на время встаёт поверх
+       сводки и пути к игре -->
+  <div class="dock__note" id="docknote" role="status" aria-live="polite"><span></span></div>
+  <button class="btn--primary" id="buildvpk">Собрать VPK</button>
+  <!-- После удачной сборки на время встаёт на место «Собрать VPK»: следующий
+       шаг после сборки - найти мод (layout.js, offerOpen) -->
+  <button class="btn--primary" id="buildopen" hidden>Открыть папку</button>
+  <!-- Занимает место «Собрать VPK», пока идёт сборка: две кнопки
+       рядом спорили бы, а собрать второй раз всё равно нельзя -->
+  <!-- «Остановить», а не «Отменить»: словарь переводит по русскому тексту, и
+       «Отменить» уже занято кнопками отмены правки (Undo) -->
+  <button class="btn--primary btn--stop" id="buildstop" hidden><span class="btn__fill"></span><span class="btn__label">Остановить</span></button>
+</footer>
+
+<!-- Диалог
+     Один на всё: выбор из списка, ввод имени, подтверждение. Правка эффекта
+     состоит из таких шагов, а полтора десятка отдельных окон в этом макете
+     были бы полутора десятками способов выглядеть по-разному -->
+<dialog class="ask" id="ask">
+  <form method="dialog" class="ask__body">
+    <p class="label ask__title"></p>
+    <p class="ask__text" hidden></p>
+    <input class="input ask__input" hidden>
+    <!-- Поиск по длинному списку: параметров у системы три десятка, текстур
+         игры - сотни, глазами такое не пролистать -->
+    <input class="input ask__search" type="search" placeholder="Поиск" hidden>
+    <div class="ask__list" hidden></div>
+    <!-- Приписка к выбору: «и так для остальных». Отдельной галкой, а не
+         вторым набором пунктов - это то же действие, только шире -->
+    <label class="check ask__check" hidden>
+      <input type="checkbox"><span></span></label>
+    <div class="ask__acts">
+      <button class="textbtn ask__cancel" type="button">Отмена</button>
+      <button class="btn--primary ask__ok" type="button">Готово</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Выбор классов
+     Для каких классов собрать мультиклассовую шапку. Плитки со значками
+     классов из игры: список из девяти английских имён читался хуже -->
+<dialog class="ask classpick" id="classdlg">
+  <form method="dialog" class="ask__body">
+    <p class="label ask__title">Для каких классов собрать шапку</p>
+    <p class="ask__text classpick__text">У каждого класса своя модель шапки. В мод попадут только отмеченные.</p>
+    <div class="classpick__grid" role="group" aria-label="Классы"></div>
+    <div class="classpick__bar">
+      <button class="textbtn textbtn--sm classpick__all" type="button">Все</button>
+      <button class="textbtn textbtn--sm classpick__none" type="button">Никого</button>
+      <span class="classpick__count"></span>
+    </div>
+    <div class="ask__acts">
+      <button class="textbtn ask__cancel" type="button">Отмена</button>
+      <button class="btn--primary ask__ok" type="button">Собрать</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Объединение модов в один VPK (merge-dialog.js строит список) -->
+<dialog class="ask mergepick" id="mergedlg">
+  <form method="dialog" class="ask__body">
+    <p class="label ask__title">Собрать несколько модов в один</p>
+    <p class="ask__text">Отметьте моды из папки экспорта. Если два мода меняют одно и то же, останется версия того, что выше в списке. Порядок меняется стрелками.</p>
+    <div class="mergepick__list" role="list"></div>
+    <div class="mergepick__conflicts" aria-live="polite"></div>
+    <label class="mergepick__name">
+      <span class="label">Имя файла</span>
+      <input class="ask__input mergepick__file" type="text" value="merged_mod.vpk" spellcheck="false">
+    </label>
+    <div class="ask__acts">
+      <span class="mergepick__count"></span>
+      <button class="textbtn ask__cancel" type="button">Отмена</button>
+      <button class="btn--primary ask__ok" type="button">Объединить</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Карты материала
+     Не диалог ради диалога: карту нельзя завести редактором VMT - приложение
+     само генерит VTF с нужным под тип карты форматом и дописывает путь
+     (авто-патченный console\…, который пользователь знать не может). Список
+     карт и их параметры приходят из Python - второго их описания здесь нет -->
+<!-- Конструктор узора блеска Killstreak (sheen-builder.js строит содержимое) -->
+<dialog class="ask sheenb" id="sheenb"></dialog>
+
+<dialog class="ask maps" id="maps">
+  <div class="ask__body">
+    <div class="dlg__head">
+      <p class="label ask__title"></p>
+      <span class="mono dlg__mat" id="maps-mat"></span>
+    </div>
+    <p class="ask__text" id="maps-intro"></p>
+    <!-- Слева все карты строкой с галкой и состоянием, справа - одна
+         выбранная целиком. Семь развёрнутых карточек сразу не помещались,
+         а конструктору полоски нужно место -->
+    <div class="maps__split">
+      <div class="maps__nav" id="maps-nav"></div>
+      <div class="maps__pane" id="maps-pane"></div>
+    </div>
+    <div class="ask__acts">
+      <button class="textbtn" type="button" id="maps-cancel">Отмена</button>
+      <button class="btn--primary" type="button" id="maps-ok">Применить</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Посадка картинки на часть
+     Картинка ложится не в прямоугольник, а на РАЗВЁРТКУ части: склейка
+     маскирует по её треугольникам, и всё, что вне них, при сборке исчезает.
+     Поэтому под картинкой рисуется настоящая маска, а не рамка - иначе окно
+     показывало бы одно, а в игре получалось другое
+
+     Тянуть, а не вводить числа: подобрать поворот логотипа на глаз можно, а
+     назвать его в градусах - нет -->
+<!-- Модель для точек частиц: тот же каталог, что слева, только в окне.
+     Кэш декомпиляции общий с вкладками оружия и шапок: открытое там
+     приходит сразу, остальное разбирает Crowbar -->
+<dialog class="ask cpmodel" id="cpmodeldlg">
+  <form method="dialog" class="ask__body">
+    <p class="label ask__title">Модель для точек</p>
+    <div class="cpmodel__tabs" id="cpm-tabs"></div>
+    <div class="cpmodel__row" id="cpm-class"></div>
+    <input class="input" id="cpm-find" type="search" placeholder="Поиск">
+    <p class="ask__text" id="cpm-note" hidden></p>
+    <div class="catalog__grid cpmodel__grid" id="cpm-grid"></div>
+    <div class="ask__acts">
+      <button class="textbtn" type="button" id="cpm-cancel">Отмена</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="ask place" id="placedlg">
+  <!-- Две зоны: холст забирает всё место, справа одна колонка - слои сверху,
+       посадка выбранного под ними. Как в Figma и Photoshop: третья колонка
+       отнимала ширину у холста ради полей, которые нужны редко -->
+  <div class="place__frame">
+    <header class="place__head">
+      <p class="label ask__title">Картинки на части</p>
+      <span class="mono place__chip" id="place-part"></span>
+      <!-- Переключатели окна, а не настройки предмета: значками, чтобы не
+           занимать строку под холстом -->
+      <span class="label label--inline place__showlabel">Показ</span>
+      <div class="place__show">
+        <button class="ptools__btn is-active" type="button" id="place-zoom" aria-pressed="true"
+                title="Приблизить к части" aria-label="Приблизить к части">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14M5 7h4M7 5v4"/></svg>
+        </button>
+        <button class="ptools__btn" type="button" id="place-bare" aria-pressed="false"
+                title="Без игровой текстуры" aria-label="Без игровой текстуры">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2z"/><path d="M2 14 14 2"/></svg>
+        </button>
+        <button class="ptools__btn" type="button" id="place-mesh" aria-pressed="false"
+                title="Сетка треугольников вместо контура" aria-label="Сетка треугольников">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2zM2 14 14 2M2 8l6-6M8 14l6-6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="place__panes">
+      <!-- Холст показывает НАСТОЯЩУЮ развёртку части (треугольники, по
+           которым маскирует склейка), а не рамку. Файл можно бросить прямо на
+           него - ляжет новым слоем -->
+      <section class="place__stage" id="place-stage">
+        <!-- То, что мышью делается жестом, который надо знать: поворот на
+             прямой угол, отражение, возврат в центр -->
+        <div class="place__tools">
+          <button class="ptools__btn" type="button" id="place-rotl"
+                  title="Повернуть на -90°" aria-label="Повернуть на -90°">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6a5 5 0 1 1 1 5.5"/><path d="M3 2.5V6h3.5"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" id="place-rotr"
+                  title="Повернуть на 90°" aria-label="Повернуть на 90°">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 6a5 5 0 1 0-1 5.5"/><path d="M13 2.5V6H9.5"/></svg>
+          </button>
+          <span class="place__toolsep" aria-hidden="true"></span>
+          <button class="ptools__btn" type="button" id="place-flipx"
+                  title="Отразить по горизонтали" aria-label="Отразить по горизонтали">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M6 4 2 8l4 4zM10 4l4 4-4 4z"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" id="place-flipy"
+                  title="Отразить по вертикали" aria-label="Отразить по вертикали">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M4 6l4-4 4 4zM4 10l4 4 4-4z"/></svg>
+          </button>
+          <span class="place__toolsep" aria-hidden="true"></span>
+          <button class="ptools__btn" type="button" id="place-center"
+                  title="По центру части" aria-label="По центру части">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h3M11 8h3M8 2v3M8 11v3"/><circle cx="8" cy="8" r="2"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" id="place-reset"
+                  title="Сбросить посадку: целиком, без поворота и сдвига" aria-label="Сбросить посадку">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5a6 6 0 1 1-1.4 5.5"/><path d="M2 2.5v3.5h3.5"/></svg>
+          </button>
+        </div>
+        <canvas class="place__canvas" id="place-canvas" width="512" height="512"
+                tabindex="0"></canvas>
+        <div class="place__hint">
+          <span class="mono place__zoomk" id="place-zoomk"></span>
+          <span>Колесо - ближе, Ctrl+колесо - размер, стрелки - поворот</span>
+        </div>
+        <div class="place__dropzone" aria-hidden="true">Отпустите - ляжет новым слоем</div>
+      </section>
+
+      <aside class="place__side">
+        <!-- Слои - стопкой, как лежат: верхняя строка поверх. Действия над
+             слоем - на его строке, а не общим рядом под списком -->
+        <div class="place__panehead">
+          <p class="label">Слои</p>
+          <span class="mono place__count" id="place-count"></span>
+          <!-- Копия переносит картинку С РАЗМЕРОМ на текстуре: вставленная на
+               другую деталь выходит того же размера, а не «того же масштаба» -->
+          <button class="ptools__btn" type="button" id="place-paste" disabled
+                  title="Вставить скопированную поверх (Ctrl+V)" aria-label="Вставить скопированную">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3h8v11H4z"/><path d="M6 2h4v2H6z"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" id="place-add"
+                  title="Ещё одна картинка поверх" aria-label="Добавить картинку">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+          </button>
+        </div>
+        <div class="place__list" id="place-list"></div>
+
+        <div class="place__prop">
+          <p class="label">Вписать</p>
+          <div class="seg place__fit">
+            <button type="button" data-fit="contain" title="Целиком в место части, с сохранением пропорций">
+              <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 1h16v12H1z"/><path d="M5 3h8v8H5z" stroke-dasharray="2 1.5"/></svg>Целиком</button>
+            <button type="button" data-fit="cover" title="Заполнить место части, края уйдут под маску">
+              <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M3 3h12v8H3z"/><path d="M0 0h18v14H0z" stroke-dasharray="2 1.5"/></svg>Заполнить</button>
+            <button type="button" data-fit="stretch" title="Растянуть по месту части, пропорции не сохраняются">
+              <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 1h16v12H1z"/><path d="M5 7h8M5 7l2-2M5 7l2 2M13 7l-2-2M13 7l-2 2"/></svg>Растянуть</button>
+          </div>
+        </div>
+
+        <!-- Числа - для точного значения; мышью на холсте то же самое, поэтому
+             по умолчанию свёрнуты и колонку не занимают -->
+        <details class="place__precise">
+          <summary class="label">Точные значения</summary>
+          <div class="place__fields">
+            <label class="place__field">
+              <span>Ширина, %</span>
+              <input class="input input--num" id="place-w" type="number"
+                     min="-2000" max="2000" step="5" value="100"
+                     title="Минус - отражение по ширине">
+            </label>
+            <label class="place__field">
+              <span>Высота, %</span>
+              <input class="input input--num" id="place-h" type="number"
+                     min="-2000" max="2000" step="5" value="100"
+                     title="Минус - отражение по высоте">
+            </label>
+            <label class="place__field">
+              <span>Угол, °</span>
+              <input class="input input--num" id="place-a" type="number"
+                     min="-360" max="720" step="15" value="0">
+            </label>
+            <span></span>
+            <label class="place__field">
+              <span>Вправо, %</span>
+              <input class="input input--num" id="place-x" type="number"
+                     min="-500" max="500" step="5" value="0">
+            </label>
+            <label class="place__field">
+              <span>Вниз, %</span>
+              <input class="input input--num" id="place-y" type="number"
+                     min="-500" max="500" step="5" value="0">
+            </label>
+          </div>
+        </details>
+      </aside>
+    </div>
+
+    <footer class="place__foot">
+      <span class="place__status">В текстуру ляжет по «Готово»</span>
+      <button class="textbtn" type="button" id="place-cancel">Отмена</button>
+      <button class="btn--primary" type="button" id="place-ok">Готово</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- Редактор VMT
+     Открывается сохранённая правка, а если её нет - оригинал из игры.
+     Сломанный синтаксис Python не сохранит: в игре такой материал становится
+     невидимым, и причина находится далеко от места ошибки -->
+<dialog class="ask vmt" id="vmtdlg">
+  <div class="ask__body">
+    <div class="dlg__head">
+      <p class="label ask__title">Материал</p>
+      <span class="mono dlg__mat" id="vmt-mat"></span>
+    </div>
+    <!-- Поле лежит ПОВЕРХ зеркала: сам textarea прозрачный, цвет и подсказки
+         рисует зеркало. Так подсветка и наведение на $параметр появляются без
+         своего редактора кода -->
+    <div class="vmt__main">
+      <div class="vmt__wrap">
+        <pre class="vmt__hl" id="vmt-hl" aria-hidden="true"></pre>
+        <textarea class="vmt__text" id="vmt-text" spellcheck="false"
+                  autocomplete="off" autocapitalize="off"></textarea>
+      </div>
+      <!-- Справочник: все известные параметры по группам. Щелчок вставляет
+           параметр в текст - узнать, что есть, и добавить, не выходя из окна -->
+      <aside class="vmt__ref" id="vmt-ref" hidden>
+        <input class="input vmt__find" id="vmt-find" type="search"
+               placeholder="Найти параметр">
+        <div class="vmt__refs" id="vmt-refs"></div>
+      </aside>
+    </div>
+    <!-- Подсказка у курсора: что делает $параметр под мышью -->
+    <div class="vmt__tip" id="vmt-tip" hidden></div>
+    <!-- «Готовые эффекты»: категории слева, пункты справа. Длинное меню на
+         двадцать пунктов с пояснениями тянулось через весь экран, здесь
+         высота своя, прокручивается только список. У эффекта с настройками
+         на месте списка открывается его форма (vmt-effects.js) -->
+    <div class="fxpick" id="vmt-fx" popover="manual" hidden>
+      <nav class="fxpick__cats" id="vmt-fx-cats"></nav>
+      <div class="fxpick__pane" id="vmt-fx-pane"></div>
+    </div>
+    <div class="vmt__foot">
+      <p class="label vmt__status" id="vmt-status"></p>
+      <span class="label vmt__keys">Наведите на параметр - подсказка · Ctrl+S - сохранить</span>
+    </div>
+    <div class="ask__acts">
+      <!-- Не «Вставить»: слово не говорило, что именно вставится. Здесь
+           готовые блоки - свечение, блики, прозрачность, анимация -->
+      <button class="textbtn" type="button" id="vmt-insert">Готовые эффекты ▾</button>
+      <button class="textbtn" type="button" id="vmt-help">Справочник</button>
+      <button class="textbtn" type="button" id="vmt-reset">Как в игре</button>
+      <button class="textbtn" type="button" id="vmt-close">Закрыть</button>
+      <button class="btn--primary" type="button" id="vmt-save">Сохранить</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Настройки
+     Тот же конфиг, что правит окно приложения: изменение здесь видно и там.
+     Пути вводятся текстом - выбрать папку из браузера нельзя -->
+<dialog class="ask cfg" id="cfgdlg">
+  <div class="ask__body">
+    <div class="dlg__head">
+      <p class="label ask__title">Настройки</p>
+      <span class="mono dlg__mat" id="cfg-note"></span>
+    </div>
+    <!-- Вкладки: секций стало пять, и окно читалось сплошной стеной. Порядок
+         кнопок = порядок секций ниже: settings.js связывает их по номеру -->
+    <div class="cfg__tabs" id="cfg-tabs" role="tablist">
+      <button class="underlined" type="button" role="tab">Игра и файлы</button>
+      <button class="underlined" type="button" role="tab">Интерфейс</button>
+      <button class="underlined" type="button" role="tab">Кастомизация</button>
+      <button class="underlined" type="button" role="tab">Работа и сборка</button>
+      <button class="underlined" type="button" role="tab">Обслуживание</button>
+      <button class="underlined" type="button" role="tab">О программе</button>
+    </div>
+
+    <!-- Секции по смыслу, а не по виду контрола: галочки интерфейса, сборки и
+         отладки стояли одной сеткой и читались сплошной стеной. Прокручивается
+         только середина - «Сохранить» всегда на виду -->
+    <div class="cfg__body">
+    <section class="cfg__sec" role="tabpanel">
+    <div class="cfg__grid">
+      <div class="field">
+        <label class="field__label" for="cfg-tf2">Папка игры</label>
+        <!-- Значок папки - системный выбор папки. Есть только в окне приложения:
+             из браузера пути к папке не узнать, там поле вводят руками -->
+        <div class="pathpick">
+          <input class="input" id="cfg-tf2" type="text"
+                 placeholder="…/steamapps/common/Team Fortress 2">
+          <button class="pathpick__btn" type="button" data-pick="cfg-tf2"
+                  title="Выбрать папку" aria-label="Выбрать папку">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M1.5 12.5v-9h4.5l1.5 1.5h7v7.5z"/>
+            </svg>
+          </button>
+        </div>
+        <!-- Путь к игре - первое, без чего не работает ничего, а вводится он
+             руками: выбрать папку из браузера нельзя. Кнопка спрашивает
+             Python (find_tf2): реестр Steam и его библиотеки -->
+        <span class="field__note">
+          <button class="textbtn" id="cfg-findtf2" type="button">Найти автоматически</button>
+        </span>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cfg-export">Папка экспорта</label>
+        <div class="pathpick">
+          <input class="input" id="cfg-export" type="text" placeholder="export">
+          <button class="pathpick__btn" type="button" data-pick="cfg-export"
+                  title="Выбрать папку" aria-label="Выбрать папку">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M1.5 12.5v-9h4.5l1.5 1.5h7v7.5z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <!-- Прелоадер переписывает частицы и небо прямо в файлах игры, а
+           оригиналы держит у себя: оттуда их берёт game_integrity -->
+      <div class="field">
+        <label class="field__label" for="cfg-preloader">Прелоадер</label>
+        <div class="pathpick">
+          <input class="input" id="cfg-preloader" type="text" placeholder="…/casual-preloader">
+          <button class="pathpick__btn" type="button" data-pick="cfg-preloader"
+                  title="Выбрать папку" aria-label="Выбрать папку">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M1.5 12.5v-9h4.5l1.5 1.5h7v7.5z"/>
+            </svg>
+          </button>
+        </div>
+        <span class="field__note">Папка casual-preloader, если ставите моды через него. Пусто - не пользуетесь</span>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cfg-bypass">Обход sv_pure</label>
+        <div class="select"><select id="cfg-bypass"></select></div>
+        <span class="field__note" id="cfg-bypass-tip"></span>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cfg-format">Формат экспорта текстур</label>
+        <div class="select"><select id="cfg-format"></select></div>
+      </div>
+    </div>
+    </section>
+
+    <section class="cfg__sec" role="tabpanel">
+    <div class="cfg__grid">
+      <div class="field">
+        <label class="field__label" for="cfg-lang">Язык приложения</label>
+        <div class="select"><select id="cfg-lang"></select></div>
+      </div>
+      <div class="field">
+        <label class="field__label" for="cfg-theme">Тема приложения</label>
+        <div class="select"><select id="cfg-theme"></select></div>
+      </div>
+    </div>
+    <div class="cfg__checks">
+      <label class="check" title="Каталог и параметры прибиты к краям, а не вызываются поверх. Нужно окно шире 1100 px">
+        <input type="checkbox" id="cfg-panels"><span>Закрепить панели</span></label>
+      <label class="check" title="Плавное появление панелей, перелёт камеры, разъезд половин стола. Без них всё переключается мгновенно">
+        <input type="checkbox" id="cfg-motion"><span>Анимации интерфейса</span></label>
+      <label class="check"><input type="checkbox" id="cfg-tree"><span>Группировать дерево частиц</span></label>
+      <label class="check" title="Гифка на текстуре или на части модели крутится и в 3D. Кадры лежат на видеокарте (до сотен МБ), у частей их пересчитывает каждый мазок">
+        <input type="checkbox" id="cfg-parts-anim"><span>Крутить гифки на модели</span></label>
+    </div>
+    </section>
+
+    <!-- Как выглядит сборка в нижней полосе (buildfx.js). Пример играет тот же
+         движок, что и настоящая сборка, - что видно здесь, то и будет -->
+    <section class="cfg__sec" role="tabpanel">
+    <div class="fxprev" id="cfg-fxprev">
+      <div class="fxprev__line" aria-hidden="true"></div>
+      <span class="fxprev__state">Готово</span>
+      <span class="mono fxprev__prog"><span class="fxprev__pct"></span><span class="fxprev__time"></span></span>
+      <span class="btn--primary fxprev__btn" aria-hidden="true"><span class="btn__fill"></span><span class="btn__label">Собрать VPK</span></span>
+    </div>
+    <div class="cfg__fxacts">
+      <button class="textbtn" id="cfg-fxplay" type="button">Проиграть сборку</button>
+      <button class="textbtn" id="cfg-fxfail" type="button">Проиграть с ошибкой</button>
+    </div>
+    <div class="cfg__grid" id="cfg-fx"></div>
+    </section>
+
+    <section class="cfg__sec" role="tabpanel">
+    <div class="cfg__checks">
+      <label class="check" title="Черновик пишется молча и предлагается кнопкой «Вернуть правки». В раздел «Кастомный мод» работа попадает только по кнопке «Сохранить работу»">
+        <input type="checkbox" id="cfg-edits"><span>Вести черновик правок</span></label>
+      <label class="check" title="Флаги VTF, которые цветному скину либо безразличны (фильтрацию решает клиент), либо относятся к другому виду текстур, либо вредны: SSBump объявляет текстуру бампмапом">
+        <input type="checkbox" id="cfg-advflags"><span>Особые флаги VTF</span></label>
+    </div>
+    <div class="field">
+      <label class="field__label" for="cfg-blacklist">Скрытые материалы</label>
+      <textarea class="input cfg__list" id="cfg-blacklist" rows="3"
+                placeholder="по одному в строке или через запятую"></textarea>
+      <span class="field__note">Совпадение по части имени: «head» скроет и «scout_head_red». Знак «=» в начале требует точного имени. Скрытые материалы не показываются в альбоме; в мод они пишутся с игровой текстурой.</span>
+    </div>
+    </section>
+
+    <section class="cfg__sec" role="tabpanel">
+    <!-- Где всё лежит: иначе работы и кэш приходилось искать по диску наугад -->
+    <div class="field">
+      <span class="field__label">Папка данных</span>
+      <div class="cfg__maint">
+        <span class="mono cfg__datapath" id="cfg-data-path"></span>
+        <button class="textbtn" id="cfg-data-open" type="button">Открыть папку</button>
+      </div>
+      <span class="field__note" id="cfg-data-usage"></span>
+      <span class="field__note">Здесь ваши работы, моды, настройки и кэш. Обновление программы их не трогает.</span>
+    </div>
+    <!-- Потолок кэша разобранных моделей. «Совсем без кэша» нет: кэш - это и
+         рабочая папка открытой модели (см. _CACHE_CAPS в src/app/api.py) -->
+    <div class="cfg__grid">
+      <div class="field">
+        <label class="field__label" for="cfg-cachecap">Размер кэша моделей</label>
+        <div class="select"><select id="cfg-cachecap"></select></div>
+        <span class="field__note">Разобранные модели открываются без Crowbar. Когда кэш полон, первыми удаляются те, что давно не открывали.</span>
+      </div>
+    </div>
+    <div class="cfg__maintgrid">
+      <!-- После обновления игры старые разобранные модели остаются в кэше и
+           собираются с прежней геометрией. Размер рядом - иначе «очистить» не
+           подсказывает, надо ли вообще -->
+      <div class="cfg__maint">
+        <button class="textbtn" id="cfg-cache" type="button">Очистить кэш моделей</button>
+        <span class="mono" id="cfg-cache-size"></span>
+      </div>
+      <!-- Черновики в библиотеке не показываются (иначе «просто открыл предмет»
+           становилось модом), а копии текстур на диске остаются -->
+      <div class="cfg__maint">
+        <button class="textbtn" id="cfg-drafts" type="button">Удалить черновики…</button>
+        <span class="mono" id="cfg-drafts-size"></span>
+      </div>
+    </div>
+    <!-- Обучение. Одна кнопка «заново» сбрасывала все туры разом, и было не
+         понять, какой начнётся. Теперь у каждого своё название: щелчок ведёт
+         на место тура и начинает его (tour-go.js) -->
+    <div class="field cfg__tours">
+      <span class="field__label">Обучение</span>
+      <div class="cfg__tourlist" id="cfg-tours"></div>
+      <span class="field__note" id="cfg-tours-note" hidden></span>
+      <div class="cfg__maint">
+        <button class="textbtn" id="cfg-tour" type="button">Пройти всё обучение заново</button>
+      </div>
+    </div>
+    <!-- Отладка - к обслуживанию: обычному человеку эти галочки не нужны, и
+         среди настроек интерфейса они только мешали -->
+    <div class="cfg__checks">
+      <label class="check"><input type="checkbox" id="cfg-temp"><span>Хранить временные файлы при ошибке</span></label>
+      <label class="check"><input type="checkbox" id="cfg-debug"><span>Отладочный режим</span></label>
+    </div>
+    </section>
+
+    <!-- Адреса ссылок приходят из links.json на GitHub (app_links.py): ссылка
+         обмена Steam меняется, а выпущенные версии остаются -->
+    <section class="cfg__sec" role="tabpanel">
+    <div class="field">
+      <span class="field__label">Версия</span>
+      <div class="cfg__maint">
+        <span class="mono" id="cfg-version"></span>
+        <button class="textbtn" id="cfg-update" type="button">Проверить обновления</button>
+      </div>
+      <span class="field__note" id="cfg-update-note" hidden></span>
+    </div>
+    <div class="field">
+      <span class="field__label">Связаться с автором</span>
+      <!-- Ник рядом со ссылкой: без общего сервера Discord даёт только
+           добавить в друзья, а искать там будут по нику -->
+      <div class="cfg__maint">
+        <a class="textbtn cfg__link" id="cfg-discord" target="_blank" rel="noreferrer">Discord</a>
+        <span class="mono" id="cfg-discord-name"></span>
+        <button class="textbtn" id="cfg-discord-copy" type="button">Скопировать ник</button>
+      </div>
+      <div class="cfg__maint">
+        <a class="textbtn cfg__link" id="cfg-steam" target="_blank" rel="noreferrer">Профиль Steam</a>
+      </div>
+    </div>
+    <div class="field">
+      <span class="field__label">Нашли ошибку?</span>
+      <span class="field__note">Скопируйте сведения и пришлите автору вместе с тем, что делали и что пошло не так.</span>
+      <div class="cfg__maint">
+        <button class="textbtn" id="cfg-report" type="button">Скопировать сведения</button>
+        <button class="textbtn" id="cfg-logdir" type="button">Открыть журнал</button>
+        <a class="textbtn cfg__link" id="cfg-issues" target="_blank" rel="noreferrer">Написать на GitHub</a>
+      </div>
+    </div>
+    <div class="cfg__maint">
+      <a class="textbtn cfg__link" id="cfg-support" target="_blank" rel="noreferrer">Поддержать автора</a>
+    </div>
+    </section>
+    </div>
+
+    <div class="ask__acts">
+      <button class="textbtn" type="button" id="cfg-cancel">Отмена</button>
+      <button class="btn--primary" type="button" id="cfg-save">Сохранить</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Диагностика
+     Проверяет СОБРАННЫЙ мод: читает VPK и говорит, что в игре сломается.
+     Отдельного раздела не занимает - это отчёт, а не рабочее место -->
+<dialog class="ask diag" id="diagdlg">
+  <div class="ask__body">
+    <div class="dlg__head">
+      <p class="label ask__title">Диагностика мода</p>
+      <span class="mono dlg__mat" id="diag-file"></span>
+    </div>
+    <!-- Одной строкой: у .ask__text стоит pre-wrap (его используют
+         многострочные предупреждения), и перенос из разметки виден как
+         висячий отступ -->
+    <p class="ask__text">Проверяет собранный VPK: пути в VMT, форматы VTF, структуру мода - то, что в игре превращается в фиолетовую текстуру или невидимую модель.</p>
+    <p class="label vmt__status" id="diag-status"></p>
+    <div class="diag__list" id="diag-list"></div>
+    <div class="ask__acts">
+      <button class="textbtn" type="button" id="diag-pick">Выбрать VPK…</button>
+      <button class="textbtn" type="button" id="diag-close">Закрыть</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Редактор QC
+     Правится QC СВОЕЙ готовой модели: у замены геометрии сборка собирает его
+     сама под игровые материалы. Пустой текст возвращает авто-QC -->
+<dialog class="ask vmt" id="qcdlg">
+  <div class="ask__body">
+    <div class="dlg__head">
+      <p class="label ask__title">QC модели</p>
+      <span class="mono dlg__mat" id="qc-state"></span>
+    </div>
+    <div class="vmt__wrap">
+      <textarea class="vmt__text vmt__text--plain" id="qc-text" spellcheck="false"
+                autocomplete="off" autocapitalize="off"></textarea>
+    </div>
+    <div class="vmt__foot">
+      <p class="label vmt__status" id="qc-status"></p>
+      <span class="label vmt__keys">Ctrl+S - сохранить · Esc - закрыть</span>
+    </div>
+    <div class="ask__acts">
+      <button class="textbtn" type="button" id="qc-reset">Вернуть авто-QC</button>
+      <button class="textbtn" type="button" id="qc-close">Закрыть</button>
+      <button class="btn--primary" type="button" id="qc-save">Сохранить</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Не получилось
+     Провал работы объясняется словами, а не одной технической строкой:
+     заголовок и что делать приходят от error_classifier на языке интерфейса,
+     исходное сообщение спрятано под «Технические детали» - оно нужно тому,
+     кто полезет разбираться, и тому, кому его пришлют -->
+<dialog class="ask fail" id="faildlg">
+  <div class="ask__body">
+    <p class="label ask__title" id="fail-title"></p>
+    <p class="ask__text" id="fail-text"></p>
+    <details class="fail__more">
+      <summary>Технические детали</summary>
+      <pre class="fail__raw mono" id="fail-raw"></pre>
+    </details>
+    <div class="ask__acts">
+      <button class="textbtn" type="button" id="fail-log">Открыть журнал</button>
+      <button class="textbtn" type="button" id="fail-copy">Копировать</button>
+      <button class="btn--primary" type="button" id="fail-close">Закрыть</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Консоль
+     Что приходит от Python и что уходит обратно. Открывается по ` (тильда)
+     или щелчком по индикатору состояния. Отладочная, но не подпорка макета:
+     в приложении такая же пригодится, когда сборка пойдёт не так -->
+<aside class="console" id="console" hidden>
+  <!-- Край тянут мышью, ширина запоминается (console_width в общих настройках) -->
+  <div class="console__grip" id="loggrip" title="Потянуть за край"></div>
+  <div class="console__bar">
+    <span class="label">Журнал</span>
+    <div class="console__acts">
+      <button class="textbtn textbtn--sm" id="logwide">Во всё окно</button>
+      <button class="textbtn textbtn--sm" id="logcopy">Копировать</button>
+      <button class="textbtn textbtn--sm" id="logopen">Папка с логом</button>
+      <button class="textbtn textbtn--sm" id="logclear">Очистить</button>
+      <button class="textbtn textbtn--sm" id="logclose">Закрыть</button>
+    </div>
+  </div>
+  <!-- Чипы уровней. По умолчанию видно обмен, ошибки и предупреждения:
+       остальное - сотни строк на одну сборку, и в спокойной работе они мешают.
+       Выбор запоминается (console_filter) -->
+  <div class="console__filters">
+    <button class="underlined" data-lvl="exchange">Обмен</button>
+    <button class="underlined" data-lvl="error">Ошибки</button>
+    <button class="underlined" data-lvl="warning">Предупреждения</button>
+    <button class="underlined" data-lvl="info">Инфо</button>
+    <button class="underlined" data-lvl="debug">Отладка</button>
+    <input class="input console__find" id="logfind" type="search"
+           placeholder="Поиск по журналу">
+  </div>
+  <div class="console__body" id="logbody"></div>
+  <p class="console__note" id="lognote" hidden></p>
+</aside>
+
+<!-- Не догрузился модуль - не работает ВСЁ: пустой каталог без единого вызова
+     в Python. Сервер локальный, сбой разовый (обрыв соединения на старте),
+     поэтому пробуем ещё пару раз, а упавший код хотя бы называем. Заставку
+     тогда убираем сами: splash.js мог и не загрузиться, а под ней ошибки не
+     видно -->
+<script>(function(){function drop(msg){var s=document.getElementById('splash');if(s)s.remove();document.documentElement.classList.remove('is-splash');var n=document.getElementById('cat-note');if(n&&msg){n.hidden=false;n.textContent=msg}}window.__dropSplash=drop;addEventListener('error',function(e){if(!window.__booted)drop('JS: '+e.message)});setTimeout(function(){if(!window.__booted)drop()},15000)})()</script>
+<script type="module" src="app.js" onerror="try{var n=+sessionStorage.getItem('bootTries')||0;if(n<3){sessionStorage.setItem('bootTries',n+1);location.reload()}else{__dropSplash('JS: app.js')}}catch(e){}"></script>
+</body>
+</html>

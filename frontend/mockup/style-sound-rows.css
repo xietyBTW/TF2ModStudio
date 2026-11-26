@@ -1,0 +1,484 @@
+/*
+ * Звуки: строка записи и пульт
+ *
+ * Часть стилей страницы: файлы подключены в index.html в порядке каскада
+ * (style.css первым), порядок менять нельзя.
+ */
+
+/* Строка записи */
+.snd {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 2.4fr) auto;
+  align-items: center;
+  gap: var(--rhythm);
+  padding: 9px 10px 9px 12px;
+  border-bottom: 1px solid var(--hairline);
+  /* Метка своей замены - полоска слева. Ставим её всегда прозрачной, чтобы
+     строки не прыгали на пиксель, когда звук заменили */
+  box-shadow: inset 2px 0 0 transparent;
+  transition: background var(--dur), box-shadow var(--dur);
+}
+
+.snd:hover { background: var(--surface); }
+
+/* Картинка того, чей это звук: иконка предмета из рюкзака, портрет класса,
+   значок постройки. Вписываем целиком - у портретов свои пропорции */
+.snd__icon {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  transition: opacity var(--dur);
+}
+.snd__icon[hidden] { display: none; }
+
+/* Место иконки - и кнопка «играть», как номер трека в музыкальных плеерах:
+   при наводке иконка гаснет и поверх встаёт треугольник, у звучащей строки
+   там эквалайзер, а при наводке на неё - пауза. Место держится и без иконки,
+   иначе столбцы строки съезжают */
+.snd__cover { display: grid; place-items: center; width: 34px; height: 34px; }
+.snd__cover > * { grid-area: 1 / 1; }
+/* Погашенная иконка (opacity < 1) рисуется своим слоем поверх соседей и
+   забирала щелчки у кнопки. Кнопке - свой слой выше, картинке - сквозь */
+.snd__cover > :not(.snd__ic) { pointer-events: none; }
+.snd .snd__cover .snd__ic {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  opacity: 0;
+  color: var(--ink);
+  background: none;
+  transition: opacity var(--dur), color var(--dur);
+}
+.snd .snd__cover .snd__ic:hover { color: var(--accent); }
+.snd:hover .snd__cover .snd__ic,
+.snd__cover .snd__ic:focus-visible { opacity: 1; }
+.snd:hover .snd__icon,
+.snd.is-playing .snd__icon,
+.snd__cover:focus-within .snd__icon { opacity: .18; }
+
+.snd__what  { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Эквалайзер, название и метки - в одну строку, длинное название режется */
+.snd__what > span:first-child { display: flex; align-items: center; min-width: 0; }
+.snd__what > span:first-child .snd__title { min-width: 0; }
+.snd__title {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snd__name,
+.snd__file {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Столбец файлов у записи с несколькими вариантами - кнопка: она их
+   раскрывает. У одиночных выглядит обычным текстом */
+.snd__file {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+}
+.snd__file.is-many { cursor: pointer; color: var(--ink-soft); }
+.snd__file.is-many:hover { color: var(--accent); }
+/* Общий файл - число при имени: у `bat_miss.wav` девять хозяев, и замена у
+   одного - замена у всех */
+.snd__shared { margin-left: 8px; color: var(--ink-mute); }
+.snd__shared[hidden] { display: none; }
+
+/* Курсор клавиатуры - рамка волосяной линией: фон занят наведением */
+.sounds__list:focus { outline: none; }
+.snd.is-cursor { box-shadow: inset 2px 0 0 transparent, inset 0 0 0 1px var(--hairline-strong); }
+.snd.is-own.is-cursor { box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px var(--hairline-strong); }
+
+/* Файл тащат на строку - та же пунктирная рамка, что у кадра текстуры */
+.snd.is-drop, .snd__file-row.is-drop { outline: 1px dashed var(--accent); outline-offset: -1px; }
+
+/* Раскрытые файлы записи: игра берёт из них случайный, и менять иногда надо
+   один вариант, а не все разом */
+.snd__files {
+  padding: 2px 0 8px 44px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.snd__file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--rhythm);
+  padding: 4px 10px 4px 0;
+  box-shadow: inset 2px 0 0 transparent;
+}
+.snd__file-row.is-own { box-shadow: inset 2px 0 0 var(--accent); }
+.snd__file-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.snd__file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Список «также у» не режем: у `bat_miss.wav` девять хозяев, и все нужны */
+.snd__file-also { font-size: 10px; white-space: normal; }
+/* Как игра играет запись: канал, уровень, громкость - строкой над файлами */
+.snd__props { padding: 6px 0 4px; letter-spacing: .06em; }
+
+.snd__group {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+
+/* Роботизированный дубль для MvM - метка при имени: имя записи его и так
+   выдаёт (`MVM_`), но в списке из сотен строк буквы в моно не читаются */
+.snd__mvm {
+  margin-left: 8px;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+
+/* Действия строки - значками с подсказкой. Приглушены: их по пять на каждую
+   из сотен строк, и в полную силу они забивают собой список. Наводка на
+   строку возвращает контраст */
+.snd__acts { display: flex; align-items: center; gap: 2px; }
+.snd__ic {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border: 0;
+  background: none;
+  color: var(--ink-mute);
+  cursor: pointer;
+  transition: color var(--dur), background-color var(--dur);
+}
+.snd__ic svg { width: 100%; height: 100%; }
+.snd:hover .snd__ic,
+.snd__file-row:hover .snd__ic { color: var(--ink-soft); }
+.snd__ic:hover { color: var(--ink); background: var(--viewport); }
+.snd__ic[data-act="play"]:hover,
+.snd__ic[data-file="play"]:hover { color: var(--accent); }
+.snd__ic.is-done, .snd__ic.is-done:hover { color: var(--accent); }
+.snd__ic:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+/* Значки замены (оригинал, убрать) - в конце ряда и держат место: у
+   обычной строки три значка подряд без дыр, у заменённой справа ещё два, и
+   столбцы по списку не разъезжаются */
+.snd__acts .snd__ic[hidden] { display: flex !important; visibility: hidden; }
+
+.snd.is-own { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* Слово, а не только полоска: в списке из восьмисот строк цвет слева легко
+   не заметить. В разметке, а не в `content`, - иначе его не перевести.
+   «Частично» - тем же словом-меткой, но приглушённо */
+.snd__part { color: var(--ink-mute); }
+.snd__own {
+  margin-left: 8px;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.snd.is-playing { background: var(--surface); }
+.snd__ic .ic-pause,
+.snd.is-playing [data-act="play"] .ic-play { display: none; }
+.snd.is-playing [data-act="play"] .ic-pause { display: inline; }
+.snd.is-playing .snd__title { color: var(--accent); }
+
+/* Строка, которая звучит: прогресс полосой по нижнему краю (--snd-p ставит
+   sounds.js -> tick) и три полоски эквалайзера на месте иконки */
+.snd { position: relative; }
+.snd::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  opacity: 0;
+  transition: transform 260ms linear, opacity var(--dur-panel);
+  pointer-events: none;
+}
+.snd.is-playing::after { opacity: 1; transform: scaleX(var(--snd-p, 0)); }
+
+.snd__eq { display: none; }
+.snd.is-playing .snd__eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 14px;
+  height: 13px;
+}
+.snd.is-playing:hover .snd__eq { display: none; }
+.snd__eq > i {
+  flex: 1;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: 50% 100%;
+  animation: snd-eq 900ms ease-in-out infinite;
+}
+.snd__eq > i:nth-child(2) { animation-duration: 700ms; animation-delay: -300ms; }
+.snd__eq > i:nth-child(3) { animation-duration: 1100ms; animation-delay: -600ms; }
+@keyframes snd-eq {
+  0%, 100% { transform: scaleY(.25); }
+  50%      { transform: scaleY(1); }
+}
+[data-motion="off"] .snd__eq > i { animation: none; transform: scaleY(.7); }
+@media (prefers-reduced-motion: reduce) { .snd__eq > i { animation: none; transform: scaleY(.7); } }
+
+/* Пульт, как у музыкальных плееров: что играет | кнопки и полоса | громкость
+   и сборка. Браузерный <audio controls> выпадает из вида приложения целиком,
+   движок оставляем его, вид - наш */
+.player {
+  display: grid;
+  /* Боковые поровну, чтобы «играть» стояла посередине окна. Средняя - по
+     своей ширине: растягиваясь вместе с окном, она отнимала место у сборки */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--rhythm);
+  padding: 12px 2px 2px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* Уведомление над пультом - тем же видом, что у кадра модели: кромка цвета
+   слева, мелкие прописные */
+.player { position: relative; }
+.snd-toast {
+  --kind: var(--accent);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: min(640px, 90%);
+  padding: 10px 14px 10px 12px;
+  border: 1px solid var(--hairline-strong);
+  border-left: 2px solid var(--kind);
+  background: var(--overlay);
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 4px);
+  transition: opacity .25s, transform .3s ease-out, visibility 0s .3s;
+}
+.snd-toast.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity .25s, transform .3s ease-out;
+}
+.snd-toast.is-error { --kind: #c94440; }
+.snd-toast__text { overflow: hidden; text-overflow: ellipsis; }
+.snd-toast .textbtn { flex: none; color: var(--accent); border-bottom-color: currentColor; }
+[data-motion="off"] .snd-toast { transition: none; }
+
+.player__now { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.player__title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player__src:not(:empty)::before { content: " · "; }
+.player__src.is-own { color: var(--accent); }
+/* Пока ничего не играло - пульт тихий: полный вид обещал бы звук */
+.player.is-idle .player__title { color: var(--ink-mute); font-weight: 400; }
+.player.is-idle .player__bar { opacity: .45; }
+
+.player__mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: clamp(240px, 28vw, 560px);
+}
+/* «Играть» посередине: по бокам две равные половины, а не ряд подряд -
+   «Игра / Свой» шире повтора и сдвигал бы её вбок */
+.player__ctl {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 22px;
+  width: 100%;
+}
+.player__side { display: flex; align-items: center; gap: 22px; }
+.player__side--l { justify-content: flex-end; }
+
+/* Значки - SVG в разметке, цвет от текста */
+.player__ic {
+  display: flex;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: color var(--dur);
+}
+.player__ic svg { width: 100%; height: 100%; }
+.player__ic:hover { color: var(--ink); }
+.player__ic[aria-pressed="true"] { color: var(--accent); }
+
+/* Играть / пауза - круг цвета текста. Треугольник и пауза - одна фигура
+   (clip-path) из восьми точек, поэтому одна перетекает в другую. У
+   треугольника две точки лежат на его сторонах, а пара - на разрезе внутри
+   него (нулевая ширина), у паузы этот разрез - просвет между полосками */
+.player__play {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  cursor: pointer;
+  transition: transform var(--dur), background-color var(--dur);
+}
+.player__play:hover { transform: scale(1.06); }
+.player__play::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 12px;
+  transform: translate(-40%, -50%);
+  background: var(--bg);
+  clip-path: polygon(0 0, 50% 25%, 50% 75%, 50% 75%, 50% 25%, 100% 50%, 100% 50%, 0 100%);
+  transition: clip-path 260ms cubic-bezier(.65, 0, .25, 1), transform 260ms cubic-bezier(.65, 0, .25, 1);
+}
+.player__play.is-playing::before {
+  transform: translate(-50%, -50%);
+  clip-path: polygon(0 0, 34% 0, 34% 100%, 66% 100%, 66% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+
+.player__bar { display: flex; align-items: center; gap: 10px; width: 100%; }
+.player__time { flex: none; min-width: 30px; }
+.player__time:last-child { text-align: right; }
+
+/* Полоса: у input type=range нет своей «пройденной» части - рисуем
+   градиентом по переменной, которую двигает скрипт */
+.player__seek,
+.player__level {
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.player__seek {
+  flex: 1;
+  height: 3px;
+  background: linear-gradient(to right, var(--ink) var(--done, 0%),
+                              var(--hairline-strong) var(--done, 0%));
+}
+.player__bar:hover .player__seek {
+  background: linear-gradient(to right, var(--accent) var(--done, 0%),
+                              var(--hairline-strong) var(--done, 0%));
+}
+.player__seek::-webkit-slider-thumb,
+.player__level::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  opacity: 0;
+  transition: opacity var(--dur);
+}
+.player__bar:hover .player__seek::-webkit-slider-thumb,
+.player__level::-webkit-slider-thumb { opacity: 1; }
+
+.player__right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  min-width: 0;
+}
+.player__vol { position: relative; flex: none; }
+/* Значок по громкости: тишина - перечёркнут, тихо - одна волна */
+.player__mute { display: none; }
+.player__vol.is-mute .player__wave1,
+.player__vol.is-mute .player__wave2,
+.player__vol.is-low .player__wave2 { display: none; }
+.player__vol.is-mute .player__mute { display: inline; }
+
+/* Ползунок громкости над значком, стоя: громче - выше */
+.player__volpop {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px 8px;
+  transform: translateX(-50%);
+  border: 1px solid var(--hairline-strong);
+  background: var(--overlay);
+}
+.player__volpop[hidden] { display: none; }
+.player__level {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 3px;
+  height: 96px;
+  background: linear-gradient(to top, var(--ink) var(--level, 100%),
+                              var(--hairline-strong) var(--level, 100%));
+}
+
+.player__sep { flex: none; width: 1px; height: 26px; background: var(--hairline); }
+/* Счётчик не сжимается, сжимается поле имени. Длинное сообщение режется
+   по своей ширине, целиком - при наведении */
+.sounds__note {
+  flex: 0 0 auto;
+  max-width: 180px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player__right .sounds__name { flex: 0 1 130px; min-width: 84px; }
+.player__clear { width: 16px; height: 16px; margin-left: -8px; }
+.player__clear:hover { color: var(--accent); }
+.sounds__build { flex: none; padding: 9px 12px; letter-spacing: .12em; }
+
+/* Узкое окно: три колонки не помещаются. Что играет и сборка - сверху,
+   кнопки с полосой - строкой под ними во всю ширину */
+@media (max-width: 1050px) {
+  .player {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "now right" "mid mid";
+    row-gap: 10px;
+  }
+  .player__now { grid-area: now; }
+  .player__right { grid-area: right; }
+  .player__mid { grid-area: mid; width: 100%; }
+}
+

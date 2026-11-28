@@ -91,7 +91,7 @@ The game can't find a texture. Run **Diagnostics** on the mod: it shows which VM
 
 ### The model is invisible in game
 
-Usually a broken VMT or missing model files. **Diagnostics** reports both. With a custom model, also check its size and position with **Scale & fit**.
+Usually a broken VMT or missing model files. **Diagnostics** reports both. With a custom model, also check its size and position with **Fit the model**.
 
 ### A cosmetic or weapon turns one solid color in game
 

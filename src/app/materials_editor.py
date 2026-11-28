@@ -282,11 +282,11 @@ class MaterialsEditor:
         params = phongwarp.clean_params(params or {})
         return {'params': params, 'image': phongwarp.preview(params)}
 
-    def add_to_style(self, material: str = '') -> Dict[str, Any]:
-        """Добавляет материал в активный стиль (пустой карточкой)"""
+    def add_to_style(self, materials: List[str]) -> Dict[str, Any]:
+        """Добавляет материалы в активный стиль одним шагом отмены"""
         with self._host._lock:
-            ok = self._host.preview.add_to_style(material)
-        if not ok:
+            ok = [self._host.preview.add_to_style(m) for m in materials or []]
+        if not ok or not all(ok):
             return {'error': 'В стиль можно добавить только материал модели'}
         self._host._autosave()
         return self._host.view_state()
@@ -434,8 +434,10 @@ class MaterialsEditor:
         return {mat: override_badge(ov)
                 for mat, ov in self._host.preview.texture_overrides.items() if ov}
 
-    def vmt_target(self, material: str = '') -> Any:
-        """(ключ правки, ключ модели, имя материала) либо словарь с ошибкой"""
+    def vmt_target(self, material: str = '', team: bool = True) -> Any:
+        """(ключ правки, ключ модели, имя материала) либо словарь с ошибкой.
+        `team` - на синей команде ключ синего материала (редактор); без него
+        всегда красный (War Paint, копия правки к материалу части)"""
         from src.data.weapons import SPECIAL_MODES
         from src.services import vmt_source_service
 
@@ -461,8 +463,36 @@ class MaterialsEditor:
 
         weapon_key, _display = target
         # Ключ хранения правки - имя материала: у главного он совпадает с
-        # texture_filename, который сборка и ищет
-        return weapon_key, (self._host._card_key(material) or weapon_key)
+        # texture_filename, который сборка и ищет. На синей команде - синий
+        # материал, как у картинки на карточке
+        red = self._host._card_key(material) or weapon_key
+        return weapon_key, (self._team_key(red) if team else red)
+
+    def _team_key(self, red: str) -> str:
+        """Материал правки на показанной команде: на синей у командного - его
+        синее имя (`c_chocolate_blue`), у общего на обе команды - он сам"""
+        from src.shared.constants import Team
+
+        t = self._host.preview.textures
+        if t.active_team != Team.BLU or t.style_row:
+            return red
+        blue = next((b for r, b in self._team_pairs() if r.lower() == red.lower()), '')
+        return blue or red
+
+    def _red_of(self, key: str) -> Optional[str]:
+        """Красный материал синего `key` или None - `key` не синий"""
+        return next((r for r, b in self._team_pairs() if b.lower() == key.lower()), None)
+
+    def _team_pairs(self) -> List[tuple]:
+        """(красный, синий) командных материалов: из карты имён модели, а у
+        одноматериальной (её карта пуста) - из командной строки таблицы скинов"""
+        t = self._host.preview.textures
+        pairs = list(t.blu_name_map.items())
+        tab = t.table
+        team = next((r for r in range(1, len(tab)) if tab.is_team_row(r)), 0)
+        if team:
+            pairs += [(tab.name_at(0, c), tab.name_at(team, c)) for c in range(len(tab.rows[0]))]
+        return [(r, b) for r, b in pairs if r and b and r.lower() != b.lower()]
 
     def adopt_legacy_vmt(self) -> None:
         """Старые общие правки VMT (лежали по имени материала и всплывали у
@@ -528,15 +558,33 @@ class MaterialsEditor:
         original = self._vmt_original(mode, weapon_key, tf2_root, edit_key, lang)
         if original is None:
             return {'error': f'Оригинальный VMT для «{edit_key}» не найден'}
-        return {'material': self._vmt_label(edit_key, material), 'content': original,
-                'original': original, 'edited': False}
+        like = self._like_red(edit_key, mode, weapon_key, tf2_root, original, lang)
+        return {'material': self._vmt_label(edit_key, material),
+                'content': like or original, 'original': original, 'edited': False,
+                **({'like_red': True} if like else {})}
 
-    def vmt_state(self, material: str = '') -> Optional[Dict[str, Any]]:
+    def _like_red(self, key: str, mode: str, weapon_key: str, tf2_root: str,
+                  game: str, lang: str) -> Optional[str]:
+        """Синий без своей правки берёт правку красного: её разница с игровым
+        красным поверх игрового синего - тот же текст, что запишет сборка
+        (texture_build/team_look). None - красный не правлен или `key` не синий"""
+        from src.services.edited_vmt_service import EditedVMTService
+        from src.services.part_materials import overlay_vmt
+
+        red = self._red_of(key)
+        mine = red and EditedVMTService.get_text(red)
+        if not mine:
+            return None
+        red_game = (EditedVMTService.read_original_backup(red)
+                    or self._vmt_original(mode, weapon_key, tf2_root, red, lang))
+        return overlay_vmt(game, red_game, mine) if red_game else None
+
+    def vmt_state(self, material: str = '', team: bool = True) -> Optional[Dict[str, Any]]:
         """{'edit': текст правки или None, 'game': игровой VMT} материала
         карточки - без побочных действий open_vmt. None - VMT у неё нет"""
         from src.services.edited_vmt_service import EditedVMTService
 
-        target = self.vmt_target(material)
+        target = self.vmt_target(material, team)
         if isinstance(target, dict):
             return None
         weapon_key, edit_key = target
@@ -583,14 +631,14 @@ class MaterialsEditor:
         except UnicodeDecodeError:
             return data.decode('cp1251', errors='replace')
 
-    def save_vmt(self, material: str = '', content: str = '',
-                 original: str = '', lang: str = 'ru', autosave: bool = True) -> Dict[str, Any]:
+    def save_vmt(self, material: str = '', content: str = '', original: str = '',
+                 lang: str = 'ru', autosave: bool = True, team: bool = True) -> Dict[str, Any]:
         """Сохраняет правку VMT в работу предмета. Сломанный синтаксис не
         сохраняется. `autosave` - сразу шагом работы (у правки во все
         материалы шаг один, на всю правку)"""
         from src.services import vmt_source_service
 
-        target = self.vmt_target(material)
+        target = self.vmt_target(material, team)
         if isinstance(target, dict):
             return target
         _weapon_key, edit_key = target
@@ -649,11 +697,12 @@ class MaterialsEditor:
         self._host._autosave()
         return {'reset': [d['material'] for d in done if 'error' not in d]}
 
-    def reset_vmt(self, material: str = '', autosave: bool = True) -> Dict[str, Any]:
+    def reset_vmt(self, material: str = '', autosave: bool = True,
+                  team: bool = True) -> Dict[str, Any]:
         """Снимает правку: материал вернётся к игровому оригиналу"""
         from src.services.edited_vmt_service import EditedVMTService
 
-        target = self.vmt_target(material)
+        target = self.vmt_target(material, team)
         if isinstance(target, dict):
             return target
         _weapon_key, edit_key = target

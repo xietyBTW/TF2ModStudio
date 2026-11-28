@@ -255,7 +255,8 @@
   caret-color: var(--accent);
   resize: none;
 }
-.vmt__text::selection { background: var(--hairline-strong); color: transparent; }
+/* Поле лежит поверх зеркала: сплошная заливка выделения закрыла бы его текст */
+.vmt__text::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: transparent; }
 .vmt__text:focus { outline: none; }
 .vmt__wrap:focus-within { border-color: var(--accent); }
 

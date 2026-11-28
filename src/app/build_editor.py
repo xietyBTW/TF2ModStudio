@@ -461,17 +461,11 @@ class BuildEditor:
         Флаги и формат VTF сюда не входят: без своей картинки игровая текстура
         кладётся как есть, и они ничего не меняют
         """
-        from src.services.edited_vmt_service import EditedVMTService
-
         p, t = self._host.preview, self._host.preview.textures
         found = []
-        for card in [''] + list(t.material_names or []):
-            target = self._host.materials.vmt_target(card)
-            if isinstance(target, tuple):
-                edited = EditedVMTService.get_edited_vmt(target[1])
-                if edited and os.path.exists(edited):
-                    found.append('vmt')
-                    break
+        # Правки VMT предмета - и красных, и синих материалов
+        if p.vmt.texts:
+            found.append('vmt')
         if p.texture_maps:
             found.append('maps')
         if p.custom_smd_path:

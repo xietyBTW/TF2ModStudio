@@ -318,11 +318,15 @@ class SmdToObjService:
             normals   : List[Tuple[float, float, float]] = []
             faces_by_mat: Dict[str, List[Tuple]] = {}
 
+            # Отражение (оси персонажей) меняет обход граней: без обратного
+            # порядка вершин лицевые смотрели бы внутрь, и вьювер, отсекающий
+            # изнанку как игра, выворачивал бы тело. Номера треугольников те же
+            mirrored = not keep_source_axes and not source_zup
             for mat, triangles in triangles_by_mat.items():
                 faces: List[Tuple] = []
                 for tri in triangles:
                     face_idx = []
-                    for vert in tri:
+                    for vert in (tri[::-1] if mirrored else tri):
                         v_i  = len(positions) + 1
                         vt_i = len(uvs)       + 1
                         vn_i = len(normals)   + 1
@@ -356,6 +360,10 @@ class SmdToObjService:
             from src.services.part_materials import SOURCES_PREFIX
             files = []
             for p in parts:
+                # Призрак оригинала - ориентир подгонки, не часть модели: его
+                # файл в источники не идёт, иначе сборка искала бы его в моде
+                if p.material_prefix:
+                    continue
                 home = os.path.dirname(os.path.abspath(p.smd_path))
                 for path in (p.smd_path, *p.extra_smd_paths):
                     if path != p.smd_path and not os.path.exists(path):

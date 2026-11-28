@@ -72,7 +72,7 @@ def _editor(folder, obj_text, names):
         def _put(host, *args, **kwargs):
             pass
 
-        materials = SimpleNamespace(vmt_target=lambda material='': {'error': 'нет'})
+        materials = SimpleNamespace(vmt_target=lambda material='', team=True: {'error': 'нет'})
 
         def _work_dir(host):
             return folder

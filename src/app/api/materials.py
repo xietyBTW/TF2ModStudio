@@ -168,10 +168,10 @@ def set_texture_maps(material: str = '',
 
 
 @endpoint
-def add_to_style(material: str = '') -> Dict[str, object]:
-    """Добавляет материал в активный вариантный стиль"""
+def add_to_style(materials: Optional[List[str]] = None) -> Dict[str, object]:
+    """Добавляет материалы в активный вариантный стиль"""
     from src.app.session import session
-    return session().materials.add_to_style(material)
+    return session().materials.add_to_style(materials or [])
 
 
 @endpoint

@@ -285,28 +285,42 @@ def basetexture_chosen(edited_vmt, game_vmt) -> bool:
     return bool(edited and game and edited != game)
 
 
-def apply_edited_vmt(name, vmt_path, orig_vmt, slots, own_texture: bool,
-                      strip_paints: bool = False) -> None:
-    """
-    Правка VMT из редактора поверх того, что записала сборка
-
-    Доп. материалы (голова тела, «Прочее», второй материал шапки) правку
-    не брали вовсе: редактор её сохранял, а в мод шёл игровой VMT. Правило
-    то же, что у главного (_write_main_vmt): own_texture - VTF материала
-    лежит в моде, и $basetexture правки переводится на него, если человек
-    не выбрал в правке свой. strip_paints - шапка без «Красок из игры»:
-    прокси краски снимаются и здесь, как у главного, иначе второй материал
-    красился бы, а главный нет
-    """
+def edited_vmt(name: str) -> Optional[str]:
+    """Файл правки VMT материала `name` из редактора или None"""
     from src.services.edited_vmt_service import EditedVMTService
 
     edited = EditedVMTService.get_edited_vmt(name)
-    if edited and os.path.exists(edited):
-        copy_file_safe(edited, vmt_path)
-        if own_texture and not basetexture_chosen(edited, orig_vmt):
-            VMTService.update_vmt_basetexture_path(
-                str(vmt_path), slots.patched_cdmaterials_path, name)
-        logger.info(f"Доп. материал '{name}': отредактированный VMT")
+    return edited if edited and os.path.exists(edited) else None
+
+
+def put_edited_vmt(name: str, vmt_path, orig_vmt, patched_dir: str,
+                   own_texture: bool = True) -> bool:
+    """
+    Правка VMT материала `name` из редактора - в `vmt_path`. Одно правило на
+    все материалы мода (главный, доп., синий, вариант): own_texture - VTF
+    материала лежит в моде, и $basetexture правки переводится на него, если
+    человек не выбрал в правке свой (`orig_vmt` - игровой VMT, с ним и
+    сравнивается). False - правки нет, файл не тронут
+    """
+    edited = edited_vmt(name)
+    if not edited:
+        return False
+    copy_file_safe(edited, vmt_path)
+    if own_texture and not basetexture_chosen(edited, orig_vmt):
+        VMTService.update_vmt_basetexture_path(str(vmt_path), patched_dir, name)
+    logger.info(f"[{name}] VMT из редактора")
+    return True
+
+
+def apply_edited_vmt(name, vmt_path, orig_vmt, slots, own_texture: bool,
+                      strip_paints: bool = False) -> None:
+    """
+    Правка VMT из редактора поверх того, что записала сборка для доп.
+    материала (голова тела, «Прочее», второй материал шапки). strip_paints -
+    шапка без «Красок из игры»: прокси краски снимаются и здесь, как у
+    главного, иначе второй материал красился бы, а главный нет
+    """
+    put_edited_vmt(name, vmt_path, orig_vmt, slots.patched_cdmaterials_path, own_texture)
     if strip_paints and Path(vmt_path).exists():
         VMTService.remove_paint_proxies(str(vmt_path))
 

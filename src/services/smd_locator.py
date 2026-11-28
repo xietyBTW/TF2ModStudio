@@ -273,9 +273,12 @@ def swap_reference_for_choice(smd_path: str, bodygroup_smds: list, bodygroups: d
     `broken`; выбрали разбитую - рисовать надо `c_bottle_broken.smd`, а
     целую не рисовать вовсе. Вариант забирается из списка частей (список
     правится на месте): он становится основным, а не дополнительным мешем
+
+    И без переключателя: reference бывает НЕ нулевым вариантом (у плитки
+    «Далокош» - надкушенная), а нулевой приходит частью, и плиток было две
+    одна в другой
     """
-    if not bodygroups:
-        return smd_path
+    bodygroups = bodygroups or {}
     try:
         from src.services.model_build_service import ModelBuildService
         model = load_model(os.path.dirname(smd_path))

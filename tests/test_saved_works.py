@@ -405,13 +405,30 @@ class CustomModelComesBackTests(unittest.TestCase):
         self.session.controller.load_game_model.assert_not_called()
 
     def test_geometry_only_model_asks_the_game_for_its_cards(self):
+        """Без основной части оружия (шапка) - прежняя своя модель"""
         with mock.patch.object(work_keeper, 'restore',
                                side_effect=lambda s, key, asked: (
-                                   s.apply_user_edits(self._work(False)) or True)):
+                                   s.apply_user_edits(self._work(False)) or True)), \
+                mock.patch.object(self.session.states, 'main_part', return_value=None):
             self.session.restore_work()
         self.session._on_model_ready.assert_called_once_with(self.obj, '')
         kw = self.session.controller.load_game_model.call_args.kwargs
         self.assertFalse(kw.get('geometry', True))
+
+    def test_geometry_only_weapon_model_becomes_the_main_part(self):
+        """Работа прежней версии: «только форма» оружия - теперь своя модель
+        основной части, в кадре игровая модель с ней"""
+        main = str(Path(self._dir.name) / 'c_scattergun.smd')
+        with mock.patch.object(work_keeper, 'restore',
+                               side_effect=lambda s, key, asked: (
+                                   s.apply_user_edits(self._work(False)) or True)), \
+                mock.patch.object(self.session.states, 'main_part', return_value=main), \
+                mock.patch.object(self.session, '_autosave'):
+            self.session.restore_work()
+        p = self.session.preview
+        self.assertIsNone(p.custom_smd_path)
+        self.assertEqual(p.part_models, {'c_scattergun': str(self.smd)})
+        self.session.controller.load_game_model.assert_called()
 
     def test_forget_takes_the_own_model_out_of_the_frame(self):
         self.session.preview.apply_user_edits(self._work(True))

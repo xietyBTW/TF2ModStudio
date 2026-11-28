@@ -392,6 +392,8 @@ export const EN = {
   '● Есть несохранённые изменения': '● Unsaved changes',
   'Используется свой VMT': 'A custom VMT is in use',
   'Показывается оригинал из игры': 'Showing the game original',
+  'Как у красной: её правка на синей текстуре': 'Like RED: its edit on the BLU texture',
+  'Правка синей удалена: как у красной': 'BLU edit removed: like RED',
   'Правка удалена, показан игровой оригинал':
     'Edit deleted, showing the game original',
   'QC модели': 'Model QC',
@@ -717,6 +719,19 @@ export const EN = {
   'Снаряд снова игровой': 'The projectile is stock again',
   'Снаряд меняется на игровой модели оружия': 'The projectile can be replaced on the game model of the weapon',
   'У этого предмета нет такого снаряда': 'This item has no such projectile',
+  'Состояние: {}': 'State: {}',
+  'Состояние {}: {}': 'State {}: {}',
+  'Своя модель состояния: свой материал': 'Custom model of the state: its own material',
+  'У этого состояния нет своей модели': 'This state has no custom model',
+  'Подгонка состояния…': 'Fitting the state…',
+  'Своя модель состояния: текстура из файла': 'Custom model of the state: texture from the file',
+  'Своя модель состояния: свой материал, текстура из файла':
+    'Custom model of the state: its own material, texture from the file',
+  'Своя модель состояния {} не встала - в мод попадёт игровая. ({})':
+    'The custom model of the state {} did not fit - the stock one goes into the mod. ({})',
+  'Своя модель состояния': 'Custom model of the state',
+  'Состояние снова игровое': 'The state is stock again',
+  'У этого предмета нет такого состояния': 'This item has no such state',
   'основной': 'main',
   'Базовый': 'Default',
   'Перекодирую звук…': 'Converting the sound…',
@@ -750,7 +765,7 @@ export const EN = {
     'Materials of this style: the rest inherit the base texture.',
   'Стиль пока целиком наследует базу. Добавьте материал, чтобы дать ему свою текстуру.':
     'For now the style inherits the base entirely. Add a material to give it a texture of its own.',
-  'Какой материал меняет этот стиль': 'Which material this style changes',
+  'Какие материалы меняет этот стиль': 'Which materials this style changes',
   'Положите картинку в кадр - модели у этого режима нет':
     'Drop an image into the frame - this mode has no model',
   'Картинка ляжет билбордом над персонажем':
@@ -910,8 +925,6 @@ export const EN = {
   'Делит развёртку с другими: в игре они покрасятся вместе, разными их сделать нельзя':
     'Shares the UV map with others: in the game they are painted together and cannot be made different',
   'Прирастить обратно': 'Grow it back',
-  'Картинки части: посадка, замена, ещё одна':
-    'Images on the part: placement, replace, one more',
   'Такой картинки на части нет': 'There is no such image on the part',
   'Неверный список картинок': 'Invalid list of images',
   'Ещё одна картинка поверх': 'One more image on top',
@@ -969,8 +982,6 @@ export const EN = {
   'Справочник сохранён: {}': 'Reference saved: {}',
   'Построение UV-шаблона…': 'Building the UV template…',
   'UV-шаблон не построен': 'The UV template was not built',
-  'UV-шаблон': 'UV template',
-  'UV-шаблон {}': 'UV template {}',
   'UV-шаблон: {}': 'UV template: {}',
   'UV-шаблоны: {} шт.': 'UV templates: {}',
   'Извлечение модели…': 'Extracting the model…',
@@ -2054,6 +2065,7 @@ export const EN = {
     'Light range: layers can be white, yellow, red, pink.',
   'картинка {} не читается: {}': 'image {} cannot be read: {}',
   '{} · все материалы ({})': '{} · all materials ({})',
+  '{} · как красная': '{} · like RED',
   'Сохранено, ещё в {} мат.': 'Saved, also to {} more materials',
   'не перенесено: ': 'not carried over: ',
   'правки в Proxies': 'Proxies edits',

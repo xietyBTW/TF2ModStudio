@@ -296,7 +296,7 @@ class EditorTests(unittest.TestCase):
             def _put(host, *args, **kwargs):
                 pass
 
-            materials = SimpleNamespace(vmt_target=lambda material='': {'error': 'нет'})
+            materials = SimpleNamespace(vmt_target=lambda material='', team=True: {'error': 'нет'})
 
             def _work_dir(host):
                 return d
@@ -640,3 +640,23 @@ class DomainTests(unittest.TestCase):
         self.ps.forget_parts_layout()
         self.assertEqual(self.ps.textures.uploaded_slot_paths(), {})
         self.assertNotIn("c_x_part1", self.ps.texture_maps)
+
+
+class HiddenCardsTests(unittest.TestCase):
+    """Альбом показывает только материалы, которые в кадре"""
+
+    BITE = ['c_chocolate_bite.smd']
+    WHOLE = ['c_chocolate_whole.smd']
+    PARTS = {'c_chocolate': [{'name': 'c_chocolate_part1', 'card': '__single__',
+                              'state': 'c_chocolate_bite', 'sources': BITE,
+                              'tris': [0, 1, 2], 'total': 3}]}
+
+    def test_other_state_card_is_hidden(self):
+        self.assertEqual(pm.hidden_cards(self.PARTS, self.WHOLE), {'c_chocolate_part1'})
+
+    def test_main_card_taken_whole_by_the_shown_state_is_hidden(self):
+        self.assertEqual(pm.hidden_cards(self.PARTS, self.BITE), {'__single__'})
+
+    def test_partly_taken_main_card_stays(self):
+        parts = {'c_chocolate': [{**self.PARTS['c_chocolate'][0], 'total': 10}]}
+        self.assertEqual(pm.hidden_cards(parts, self.BITE), set())

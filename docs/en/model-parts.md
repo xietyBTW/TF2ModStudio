@@ -69,7 +69,7 @@ A part can have a color and an image at the same time. The color then lies under
 
 Take the image tool and click a part to choose a file, or just drag an image file onto a part on the model. The image is fitted into the part's area of the texture.
 
-Hovering a chip with an image shows a **…** button (with a number if there are several images). It opens the part's image window. An image dropped on the model opens this window too. The **×** next to it removes everything you did to that part and returns its game texture.
+Clicking a part that has an image opens the part's image window when the image tool is in your hand. With another tool a click does that tool's job: the brush paints, the material tool selects. An image dropped on the model opens this window too. Hovering a chip shows **×**: it removes everything you did to that part and returns its game texture.
 
 ### The image window
 

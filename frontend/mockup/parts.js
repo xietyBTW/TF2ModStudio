@@ -497,21 +497,9 @@ export function showParts(res) {
     if ((part.islands && part.islands.length) || part.region >= 0) {
       acts.appendChild(chunkStep(part, '−', 'Прирастить обратно'));
     }
-    // У части с картинками - вход в их редактор: посадка, замена, ещё одна.
-    // Туда же ведёт щелчок по чипу с картинкой-курсором, кнопка - для тех,
-    // у кого в руке кисть
-    if (images.length) {
-      const fix = document.createElement('button');
-      fix.className = 'parts__cut';
-      fix.type = 'button';
-      fix.textContent = images.length > 1 ? images.length + '…' : '…';
-      fix.title = 'Картинки части: посадка, замена, ещё одна';
-      fix.addEventListener('click', (e) => {
-        e.stopPropagation();
-        editPartLayers(part.id);
-      });
-      acts.appendChild(fix);
-    }
+    // Редактор картинок части открывает только инструмент картинки (щелчок
+    // по чипу, pickPart): своя кнопка на плашке лежала поверх неё и ловила
+    // щелчки кисти и выбора материала
     if (part.id === hoverPart) b.classList.add('is-hover');
     if (images.length || part.color) {
       const x = document.createElement('button');

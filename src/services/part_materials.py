@@ -175,6 +175,30 @@ def material_counts(smd_text: str) -> Counter:
         smd_text[m.start(1):m.end(1)].splitlines(keepends=True)))
 
 
+def other_state(entry: dict, sources: List[str]) -> bool:
+    """Свой материал другого состояния модели: его номера треугольников - по
+    его SMD, к модели в кадре (`sources` её OBJ) они отношения не имеют"""
+    return bool(entry.get('state')) and entry.get('sources') != sources
+
+
+def hidden_cards(part_materials: Dict[str, List[dict]], sources: List[str]) -> set:
+    """
+    Карточки, чьих материалов нет в кадре из SMD `sources`: свой материал
+    другого состояния и исходный, который свой материал показанного
+    состояния занял целиком (у Далокоша надкушенная рисуется только своим)
+    """
+    out = set()
+    for mesh, entries in part_materials.items():
+        for e in entries:
+            if not e.get('state'):
+                continue
+            if other_state(e, sources):
+                out.add(e['name'])
+            elif e.get('total') and len(set(e.get('tris') or ())) >= e['total']:
+                out.add(e.get('card') or mesh)
+    return out
+
+
 def fits(spec: dict, total: int, weapon_end: int) -> bool:
     """
     Годятся ли номера треугольников материала части для модели, где у
@@ -504,9 +528,13 @@ def apply_to_model(qc_path: str, specs: Sequence[dict],
         пишет VMT частей
     """
     folder = os.path.dirname(qc_path)
-    groups: Dict[str, List[dict]] = {}
+    # Свои материалы разных состояний модели (целый и надкушенный Далокош) -
+    # у одного исходного материала, но по номерам разных SMD: группа - пара
+    # «материал, файлы», иначе один список файлов достался бы обоим
+    groups: Dict[Tuple[str, tuple], List[dict]] = {}
     for spec in specs:
-        groups.setdefault(str(spec['base']), []).append(spec)
+        key = tuple(spec.get('sources') or ()) if spec.get('state') else ()
+        groups.setdefault((str(spec['base']), key), []).append(spec)
     shells = _projectile_files(qc_path)
 
     applied: List[Tuple[str, str]] = []
@@ -516,8 +544,8 @@ def apply_to_model(qc_path: str, specs: Sequence[dict],
     # «не совпал» бы с моделью - его части молча пропадали
     originals: Dict[str, str] = {}
     jobs: Dict[str, Dict[str, Tuple[Dict[int, str], int]]] = {}
-    chosen: Dict[str, List[dict]] = {}
-    for base, group in groups.items():
+    chosen: Dict[Tuple[str, tuple], List[dict]] = {}
+    for (base, state_key), group in groups.items():
         # Самый длинный список: выбранные до того, как снаряд в оружии попал в
         # кадр, помнят OBJ без его SMD, а нумерация у всех одна - снаряд в конце
         sources = max((s.get('sources') or [] for s in group), key=len)
@@ -548,9 +576,14 @@ def apply_to_model(qc_path: str, specs: Sequence[dict],
         names = {int(t): _target(s) for s in good for t in s.get('tris') or ()}
         offset = 0
         for (path, _), count in zip(texts, counts):
-            jobs.setdefault(path, {})[base] = (names, offset)
+            # Файл, общий двум группам (корпус кабера в обоих состояниях
+            # набалдашника), стоит в них на одном месте: номера сливаются
+            was = jobs.setdefault(path, {}).get(base)
+            if was and was[1] == offset:
+                names = {**was[0], **names}
+            jobs[path][base] = (names, offset)
             offset += count
-        chosen[base] = good
+        chosen[(base, state_key)] = good
 
     renamed: Counter = Counter()
     for path, by_base in jobs.items():
@@ -559,7 +592,7 @@ def apply_to_model(qc_path: str, specs: Sequence[dict],
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(text)
             renamed += done
-    for base, good in chosen.items():
+    for (base, _key), good in chosen.items():
         for s in good:
             name = _target(s)
             if renamed[(base, name)]:

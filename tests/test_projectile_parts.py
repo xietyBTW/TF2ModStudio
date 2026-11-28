@@ -216,7 +216,7 @@ class EditorTests(unittest.TestCase):
             def _shape_changed(host):
                 return False
 
-            materials = SimpleNamespace(vmt_target=lambda material='': {'error': 'нет'})
+            materials = SimpleNamespace(vmt_target=lambda material='', team=True: {'error': 'нет'})
 
             def _work_dir(host):
                 return d

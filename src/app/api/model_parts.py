@@ -175,3 +175,35 @@ def drop_part_model(group: str = '', lang: str = '') -> Dict[str, object]:
     """Возвращает снаряду группы `group` игровую модель"""
     from src.app.session import session
     return session().drop_part_model(group, lang=_lang(lang))
+
+
+@endpoint
+def load_state_model(group: str = '', variant: int = 0, path: str = '',
+                     lang: str = '') -> Dict[str, object]:
+    """Своя модель состояния модели (целый или надкушенный Далокош)"""
+    from src.app.session import session
+    return session().states.load_state_model(group, int(variant), path, lang=_lang(lang))
+
+
+@endpoint
+def set_state_fit(group: str = '', variant: int = 0, fit: Optional[Dict[str, object]] = None,
+                  reload: bool = True, lang: str = '') -> Dict[str, object]:
+    """Подгонка своей модели состояния: масштаб, поворот, сдвиг. `reload` -
+    пересобрать кадр (без гизмо: вьювер её сам не показывает)"""
+    from src.app.session import session
+    return session().states.set_state_fit(group, int(variant), fit, lang=_lang(lang),
+                                          reload=bool(reload))
+
+
+@endpoint
+def auto_fit_state(group: str = '', variant: int = 0, lang: str = '') -> Dict[str, object]:
+    """Своя модель состояния - на место игрового"""
+    from src.app.session import session
+    return session().states.auto_fit_state(group, int(variant), lang=_lang(lang))
+
+
+@endpoint
+def drop_state_model(group: str = '', variant: int = 0, lang: str = '') -> Dict[str, object]:
+    """Возвращает состоянию модели игровую геометрию"""
+    from src.app.session import session
+    return session().states.drop_state_model(group, int(variant), lang=_lang(lang))

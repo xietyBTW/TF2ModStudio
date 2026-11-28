@@ -66,6 +66,8 @@ def inherit_pairs(folder, pairs: Iterable[Tuple[str, str]],
     from src.services import qc_skin_parser
     from src.services.game_vpk_reader import GameVpkReader
 
+    from . import game_source
+
     folder = Path(folder)
     t_cds = qc_skin_parser.resolve_cdmaterials(list(template_cds or ()))
     o_cds = (qc_skin_parser.resolve_cdmaterials(list(own_cds)) if own_cds is not None
@@ -78,7 +80,8 @@ def inherit_pairs(folder, pairs: Iterable[Tuple[str, str]],
                 continue
             target = next((p for p in (folder / f"{name.lower()}.vmt", folder / f"{name}.vmt")
                            if p.is_file()), None)
-            if target is None:
+            # Своя правка синего уже от его игрового VMT: переносить нечего
+            if target is None or game_source.edited_vmt(name):
                 continue
             game_t = reader.find_vmt(t_cds, template.lower())
             game_o = reader.find_vmt(o_cds, name.lower())

@@ -33,7 +33,6 @@ import {
   specialSceneFailed,
   showSpecialScene,
   showSkybox,
-  addFrame,
   setCardTitles,
   showPartsAnimation,
   showDecor,
@@ -270,15 +269,12 @@ api.subscribe((ev) => {
 
     case 'uv_ready':
       if (!ev.ok || !ev.path) { notifyApp(ev.message || 'UV-шаблон не построен', 'error'); break; }
-      // Кладём рядом с текстурами: сравнивать развёртку с текстурой удобнее
-      // в одном ряду, чем в отдельном окне.
-      // У многоматериальной модели разметок несколько: у каждого материала
-      // своя текстура и своя развёртка в тех же координатах
+      // Только файл в папке экспорта: карточкой в альбоме шаблон выглядел
+      // материалом мода, хотя в мод не идёт.
+      // У многоматериальной модели разметок несколько, по одной на материал
       const uvFiles = (ev.paths && ev.paths.length) ? ev.paths : [ev.path];
       notifyApp(uvFiles.length > 1 ? `UV-шаблоны: ${uvFiles.length} шт.`
                                    : `UV-шаблон: ${uvFiles[0]}`);
-      uvFiles.forEach((file, index) => addFrame(
-        uvFiles.length > 1 ? `UV-шаблон ${index + 1}` : 'UV-шаблон', file));
       break;
 
     // Файлы декомпиляции готовы: пока выбор не сделан, за ними числится

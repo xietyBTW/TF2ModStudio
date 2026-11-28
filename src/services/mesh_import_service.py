@@ -876,7 +876,25 @@ def write_smd(mesh: Mesh, out_path: str, fit: Optional[Fit] = None) -> str:
             lines.append(material)
             lines.extend(vlines[t * 3:t * 3 + 3])
     lines.append('end')
-    with open(out_path, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(lines) + '\n')
+    _write_whole(out_path, '\n'.join(lines) + '\n')
     logger.info(f"импорт модели: {mesh.triangle_count} треугольников, {len(mesh.groups)} матер. → {os.path.basename(out_path)}")
     return out_path
+
+
+def _write_whole(path: str, text: str) -> None:
+    """Файл целиком или прежний: подгонка переписывает тот же SMD, а сцена
+    «На модели» и вид от первого лица читают его в своих потоках. Запись
+    поверх давала им пустой файл. Пока файл открыт читателем, Windows не
+    даёт его заменить - ждём, читают его доли секунды"""
+    import time
+
+    tmp = f'{path}.{os.getpid()}.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+    for _ in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    os.replace(tmp, path)

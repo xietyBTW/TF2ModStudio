@@ -87,6 +87,16 @@ def _own_part_image(spec, files_dir: Path):
     return _own_file(spec, files_dir)
 
 
+def _own_part_model(smd: Optional[str], files_dir: Path) -> Optional[str]:
+    """Своя модель части - с основой и записью подгонки рядом
+    (part_model_import): без них подгонку после перезапуска не пересчитать"""
+    own = _own_file(smd, files_dir)
+    if own and os.path.abspath(own) != os.path.abspath(smd or ''):
+        from src.services import part_model_import
+        part_model_import.keep_with(smd, own, lambda p: _own_file(p, files_dir))
+    return own
+
+
 def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
     """
     Кладёт файл рядом с работой и отдаёт новый путь
@@ -169,7 +179,7 @@ def _own_paths(edits: Dict[str, object], files_dir: Path) -> Dict[str, object]:
     out['decor_wrapped'] = {kind: own for kind, smd in (edits.get('decor_wrapped') or {}).items()
                             if (own := _own_file(smd, files_dir))}
     out['part_models'] = {part: own for part, smd in (edits.get('part_models') or {}).items()
-                          if (own := _own_file(smd, files_dir))}
+                          if (own := _own_part_model(smd, files_dir))}
 
     maps: Dict[str, dict] = {}
     for mat, by_id in (edits.get('texture_maps') or {}).items():

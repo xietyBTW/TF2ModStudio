@@ -89,9 +89,11 @@ def test_transparent_without_nocull_is_single_sided():
     assert _material({"blend": "alpha"})["side"] == "front"
 
 
-def test_opaque_material_stays_double_sided():
-    """У декомпилированных моделей встречаются вывернутые нормали"""
-    assert _material({"blend": "opaque"})["side"] == "double"
+def test_game_material_culls_back_faces_like_source():
+    """Изнанка игрового материала рисуется только с $nocull: двусторонний
+    рисовал внутренний слой обёртки Далокоша поверх наружного"""
+    assert _material({"blend": "opaque"})["side"] == "front"
+    assert _material({"blend": "opaque", "twoSided": True})["side"] == "double"
 
 
 def test_alpha_blend_carries_opacity():

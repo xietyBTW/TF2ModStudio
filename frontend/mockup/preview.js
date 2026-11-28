@@ -22,7 +22,7 @@ import { hideWarpaint, warpaintPreview } from './warpaint.js';
 import { closeParts, bindParts, syncParts } from './parts.js';
 import { updateDockSummary } from './build.js';
 import { refreshNormal } from './normals.js';
-import { showFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
+import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
   from './custom-model.js';
 import { syncInspect } from './inspect.js';
 import { hatModels, showHatClasses, showHatStyles, markEditedStyles } from './preview-hats.js';
@@ -37,7 +37,7 @@ import { resetView, forgetSpecialScene, applySpecialTexture, showModSky }
 // (preview-scenes). Остальные модули берут всё отсюда
 export { hatModels, showHatClasses, hatClasses, showHatStyles, markEditedStyles }
   from './preview-hats.js';
-export { frameNode, addFrame, cardTitles, setCardTitles, cardTitle, showMaterials }
+export { frameNode, cardTitles, setCardTitles, cardTitle, showMaterials }
   from './preview-frames.js';
 export { showDecor, festiveFailed, showSkins, showStyleBar } from './preview-variants.js';
 export { resetView, fpAction, applyFpClip, fpClipArrived, reloadSceneIfFp, showFpActions, tauntClass,
@@ -428,10 +428,13 @@ export function applyView(st) {
   // гирлянды) и правда стоит. Без неё замена была билетом в один конец
   document.getElementById('dropmodel').hidden =
     !(st.has_custom || (st.decor_models || []).length
-      || (st.bodygroups || []).some((g) => g.custom));
+      || (st.bodygroups || []).some((g) => g.custom || (g.own || []).some(Boolean)));
   // Подгонка - только у импортированной модели и только в кадре предмета:
   // на руках и в насмешке призрака нет
   showFit(work.dataset.scene === 'item' ? st.custom_fit : null);
+  // Размер состояния виден в руке: кадр предмета подстраивает камеру под
+  // модель, а от первого лица оружие стоит в настоящем масштабе
+  showStateFit(['item', 'fp'].includes(work.dataset.scene || 'item') ? st.state_fit : null);
   syncInspect(st, Boolean((st.materials || []).length));
   // Гирлянда: её подгонка и свои картинки идут вьюверу отдельно от
   // раздачи текстур предмета - её меши он красит своим слоем

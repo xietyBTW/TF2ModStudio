@@ -14,12 +14,15 @@ import { say, sayBusy, sayError, viewer, withViewer } from './stage.js';
 import { applyView, lastView, refreshView, reloadSceneIfFp } from './preview.js';
 import { closeParts } from './parts.js';
 import { contextMenu } from './menu.js';
+import { work } from './layout.js';
 
 //: Гирлянды оружия - отдельные модели, и заменить можно каждую
 const GARLANDS = { xmas: 'Праздничная гирлянда', festivizer: 'Гирлянда фестивайзера' };
 
 //: Приставка цели «снаряд» в выборе, что заменить: `shell:<группа>`
 const SHELL = 'shell:';
+//: Приставка цели «состояние»: `state:<номер>:<группа>`
+const STATE = 'state:';
 
 /** Группы-снаряды показанной модели: все (замена) или со своей моделью (возврат) */
 function shellGroups(st, ownOnly) {
@@ -27,17 +30,41 @@ function shellGroups(st, ownOnly) {
     .map((g) => g.name);
 }
 
+/** Состояния модели (целый / надкушенный Далокош) пунктами выбора: все,
+ *  которым можно дать модель, или только со своей */
+function stateTargets(st, ownOnly) {
+  const groups = (st.bodygroups || []).filter((g) => g.own);
+  return groups.flatMap((g) => g.variants
+    .map((name, i) => ({ name, i }))
+    .filter(({ i }) => g.own[i] !== null && (!ownOnly || g.own[i]))
+    // Шаблоном целиком: словарь переведёт и подпись состояния внутри. Групп
+    // несколько - с именем группы, как в ряду под кадром
+    .map(({ name, i }) => ({
+      label: t(groups.length > 1 ? `Состояние ${g.name}: ${name}` : `Состояние: ${name}`),
+      value: `${STATE}${i}:${g.name}` })));
+}
+
+/** `state:<номер>:<группа>` -> [группа, номер] */
+const stateOf = (value) => {
+  const rest = value.slice(STATE.length);
+  const at = rest.indexOf(':');
+  return [rest.slice(at + 1), Number(rest.slice(0, at))];
+};
+
 /**
- * Что заменить или убрать: само оружие, одну из его гирлянд или заряженный
- * снаряд. Вопрос - только когда выбирать есть из чего; `kinds` - виды гирлянд.
+ * Что заменить или убрать: само оружие, одну из его гирлянд, заряженный
+ * снаряд или состояние модели. Вопрос - только когда выбирать есть из чего;
+ * `kinds` - виды гирлянд.
  */
-async function pickTarget(title, withModel, kinds, ok, shells = []) {
+async function pickTarget(title, withModel, kinds, ok, shells = [], states = []) {
   const list = [
     ...(withModel ? [{ label: 'Само оружие', value: '' }] : []),
     ...kinds.map((kind) => ({ label: GARLANDS[kind] || kind, value: kind })),
     // Снаряд, заряженный в оружие (граната, ракета, стрела): своя деталь
     // модели, меняется отдельно от самого оружия
     ...shells.map((group) => ({ label: 'Снаряд в оружии', value: `${SHELL}${group}` })),
+    // Состояние, которое игра переключает сама: у каждого своя геометрия
+    ...states,
   ];
   if (list.length < 2) return list.length ? list[0].value : null;
   return ask({ title, list, ok });
@@ -47,8 +74,19 @@ async function pickTarget(title, withModel, kinds, ok, shells = []) {
 export async function dropModel() {
   const st = lastView || {};
   const kind = await pickTarget('Что вернуть к игровому?', Boolean(st.has_custom),
-                                st.decor_models || [], 'Убрать', shellGroups(st, true));
+                                st.decor_models || [], 'Убрать', shellGroups(st, true),
+                                stateTargets(st, true));
   if (kind === null) return;
+  if (kind.startsWith(STATE)) {
+    closeParts();
+    dropFitSave();          // отложенная подгонка ушла бы уже без модели
+    const res = await api.dropStateModel(...stateOf(kind));
+    if (res.error) { sayError(res.error); return; }
+    applyView(res);
+    say('Состояние снова игровое');
+    await reloadSceneIfFp();
+    return;
+  }
   if (kind.startsWith(SHELL)) {
     const res = await api.dropPartModel(kind.slice(SHELL.length));
     if (res.error) { sayError(res.error); return; }
@@ -100,12 +138,14 @@ export async function replaceModel() {
   // оружие и гирлянда меняются вместе - просто двумя заходами
   const kind = await pickTarget('Что заменить?', true,
                                 (lastView || {}).festive_options || [], 'Выбрать файл',
-                                shellGroups(lastView || {}, false));
+                                shellGroups(lastView || {}, false),
+                                stateTargets(lastView || {}, false));
   if (kind === null) return;
   const path = await chooseModelPath();
   if (!path) return;
 
   say(`Конвертация ${path.split(/[\\/]/).pop()}…`);
+  if (kind.startsWith(STATE)) { await replaceState(kind, path); return; }
   if (kind.startsWith(SHELL)) { await replaceShell(kind.slice(SHELL.length), path); return; }
   if (kind) { await replaceGarland(kind, path); return; }
   const first = await api.loadCustomModel(path);
@@ -166,6 +206,26 @@ async function replaceShell(group, path) {
   say(notes.map(t).join('; '));
 }
 
+/** Своя модель состояния: кости и материал игрового состояния, сразу в кадре
+ *  (Python: bodygroups_editor.load_state_model) */
+async function replaceState(kind, path) {
+  closeParts();             // части размечены по основному состоянию
+  const res = await api.loadStateModel(...stateOf(kind), path);
+  if (res.error) { sayError(res.error); return; }
+  applyView(res);
+  // OBJ/GLB получает свой материал: своя карточка, картинка из файла или серая.
+  // Главная карточка - только у своей модели всего оружия
+  const notes = [t(res.own_material
+    ? (res.texture ? 'Своя модель состояния: свой материал, текстура из файла'
+                   : 'Своя модель состояния: свой материал')
+    : (res.texture ? 'Своя модель состояния: текстура из файла' : 'Своя модель состояния'))];
+  if (res.simplified) {
+    notes.push(t(`упрощено: ${res.simplified[0]} → ${res.simplified[1]} треугольников`));
+  }
+  say(notes.join('; '));
+  await reloadSceneIfFp();
+}
+
 /** Своя модель гирлянды: кости стоковой, материалы свои */
 async function replaceGarland(kind, path) {
   await leaveDecorFit();
@@ -196,9 +256,20 @@ const fitEl = (id) => document.getElementById(id);
 let fitTimer = null;
 let fitOn = false;
 let fitAvailable = false;
-//: Что подгоняют сейчас и последние числа каждой цели (null - единица)
+//: Что подгоняют сейчас и последние числа каждой цели (null - единица).
+//: 'state' - своя модель показанного состояния. Когда в кадре предмета
+//: только оно (`gizmo`), вьювер подгоняет его как свою модель оружия (гизмо,
+//: G/R/S, призрак), иначе - числами, и каждая правка пересобирает кадр
 let fitTarget = 'model';
-const fitValues = { model: null, decor: null };
+const fitValues = { model: null, decor: null, state: null };
+//: Показанное состояние со своей моделью: {group, variant, fit, gizmo} или null
+let stateFit = null;
+
+//: Состояние крутит вьювер сам: в кадре предмета только оно
+const stateGizmo = () => Boolean(stateFit && stateFit.gizmo
+  && (work.dataset.scene || 'item') === 'item');
+//: Цель во вьювере: у состояния с гизмо - своя модель
+const viewerTarget = (target) => (target === 'state' ? 'model' : target);
 
 const partsOpen = () => !document.getElementById('partsbar').hidden;
 export const isFitOn = () => fitOn;
@@ -225,6 +296,32 @@ export function showFit(fit) {
   // Без подгонки вьювер тоже надо вернуть в ноль: иначе старый трансформ
   // пережил бы смену модели
   applyTarget('model', fit);
+}
+
+/** Своя модель показанного состояния и её поправка (`sf`, null - нет) */
+export function showStateFit(sf) {
+  stateFit = sf || null;
+  fitValues.state = stateFit ? stateFit.fit : null;
+  if (!stateFit && fitTarget === 'state') setFitMode(false);
+  if (fitOn && fitTarget === 'state') {
+    if (!fitPending) fitWrite(fitValues.state);
+    // Другое состояние со своей моделью: гизмо - только если в кадре оно одно
+    const gizmo = stateGizmo();
+    withViewer((w) => {
+      if (!w.setFitMode) return;
+      w.setFitMode(gizmo, 'model');
+      if (gizmo) w.setFitTool(currentTool());
+    });
+    syncDecorButtons();
+  }
+  // В кадре основа состояния без подгонки - подгонку кладёт вьювер, как у
+  // своей модели оружия (Python: BodygroupsEditor.view_overrides)
+  if (stateGizmo() && !fitAvailable) {
+    const f = stateFit.fit;
+    withViewer((w) => w.setFitTransform
+      && w.setFitTransform(f.scale, f.rotate, f.offset, false, 'model'));
+  }
+  fitButtons();
 }
 
 /**
@@ -278,12 +375,20 @@ function syncDecorButtons() {
   fitPanel.querySelectorAll('[data-decor]').forEach((b) => {
     b.hidden = fitTarget !== 'decor' || (b.dataset.decor === 'custom' && !decorWrap);
   });
-  fitPanel.querySelectorAll('[data-model]').forEach((b) => { b.hidden = fitTarget !== 'model'; });
+  // Автоподгонка - своей модели оружия и своей модели состояния
+  fitPanel.querySelectorAll('[data-model]').forEach((b) => {
+    b.hidden = fitTarget !== 'model' && fitTarget !== 'state';
+  });
+  // Гизмо у состояния - только когда в кадре предмета оно одно
+  fitPanel.querySelectorAll('.ptools__btn[data-tool]').forEach((b) => {
+    if (fitTarget === 'state' && !stateGizmo()) b.hidden = true;
+    else if (!('decor' in b.dataset)) b.hidden = false;
+  });
 }
 
 /** Кнопки режимов: каждая прячется, пока включён другой режим */
 function fitButtons() {
-  fitBtn.hidden = !fitAvailable || partsOpen();
+  fitBtn.hidden = !(fitAvailable || stateFit) || partsOpen();
   if (fitOn) partsBtn.hidden = true;
 }
 
@@ -292,18 +397,24 @@ function setFitMode(on, target = 'model') {
   if (next === fitOn) return;
   fitOn = next;
   if (fitOn) {
-    fitTarget = target === 'decor' ? 'decor' : 'model';
+    // Кнопка «Подогнать модель» - своя модель оружия, а без неё - своя
+    // модель показанного состояния
+    fitTarget = target === 'decor' ? 'decor'
+      : (fitAvailable || !stateFit ? 'model' : 'state');
     closeParts();
     fitWrite(fitValues[fitTarget]);
     syncDecorButtons();
     if (fitTarget !== 'decor' && currentTool() === 'bend') markTool('scale');
   }
   fitPanel.hidden = !fitOn;
-  fitBtn.classList.toggle('is-active', fitOn && fitTarget === 'model');
+  fitBtn.classList.toggle('is-active', fitOn && fitTarget !== 'decor');
   const aim = fitTarget;
+  const gizmo = aim !== 'state' || stateGizmo();
   withViewer((w) => {
-    if (!w.setFitMode) return;
-    w.setFitMode(fitOn, aim);
+    // Выключать - всегда: состояние могли сменить, и гизмо прежнего
+    // осталось бы во вьювере на новой модели
+    if (!w.setFitMode || (fitOn && !gizmo)) return;
+    w.setFitMode(fitOn, viewerTarget(aim));
     if (fitOn) w.setFitTool(currentTool());
   });
   if (fitOn) fitButtons();
@@ -347,7 +458,9 @@ function fitSave(f) {
   if (fitPending && fitPending.target !== fitTarget) flushFitSave();
   clearTimeout(fitTimer);
   fitValues[fitTarget] = f;
-  fitPending = { target: fitTarget, fit: f };
+  // Состояние - то, что правили, а не то, что окажется в кадре к записи
+  fitPending = { target: fitTarget, fit: f, gizmo: stateGizmo(),
+                 state: stateFit && { group: stateFit.group, variant: stateFit.variant } };
   fitTimer = setTimeout(flushFitSave, 600);
 }
 
@@ -363,6 +476,19 @@ export async function flushFitSave() {
   fitPending = null;
   if (!pending) return;
   try {
+    if (pending.target === 'state') {
+      if (!pending.state) return;
+      // SMD состояния пересобирается. С гизмо кадр уже показывает подгонку
+      // сам, без него - модель в кадре пересобирается вместе с SMD
+      if (!pending.gizmo) sayBusy('Подгонка состояния…');
+      const res = await api.setStateFit(pending.state.group, pending.state.variant,
+                                        pending.fit, !pending.gizmo);
+      if (res.error) { sayError(res.error); return; }
+      applyView(res);
+      if (!pending.gizmo) say('');
+      await reloadSceneIfFp();
+      return;
+    }
     const res = pending.target === 'decor'
       ? await api.setDecorFit(pending.fit)
       : await api.setCustomFit(pending.fit);
@@ -386,8 +512,10 @@ export function dropFitSave() {
 function fitPush(save = true, animate = false) {
   const f = fitRead();
   const aim = fitTarget;
-  withViewer((w) => w.setFitTransform
-    && w.setFitTransform(f.scale, f.rotate, f.offset, animate, aim));
+  if (aim !== 'state' || stateGizmo()) {
+    withViewer((w) => w.setFitTransform
+      && w.setFitTransform(f.scale, f.rotate, f.offset, animate, viewerTarget(aim)));
+  }
   if (save) fitSave(f);
 }
 
@@ -400,10 +528,16 @@ fitEl('fit-reset').addEventListener('click', () => { fitWrite(null); fitPush(tru
 fitEl('fit-auto').addEventListener('click', async () => {
   dropFitSave();
   sayBusy('Подгоняю модель к оригиналу…');
-  const res = await api.autoFitCustomModel();
+  const state = fitTarget === 'state' && stateFit;
+  const res = state ? await api.autoFitState(state.group, state.variant)
+                    : await api.autoFitCustomModel();
   if (res.error) { sayError(res.error); return; }
-  fitValues.model = res.fit;
+  fitValues[fitTarget] = res.fit;
   fitWrite(res.fit);
+  if (state) {
+    applyView(res);
+    await reloadSceneIfFp();
+  }
   fitPush(false, true);
   say('Модель встала на место оригинала - подправьте, если нужно');
 });
@@ -422,6 +556,7 @@ document.addEventListener('keydown', (e) => {
   const w = viewer();
   if (e.code === 'Escape') { if (!(w && w.cancelFitOp && w.cancelFitOp())) setFitMode(false); return; }
   if (e.code === 'Enter') { setFitMode(false); return; }
+  if (fitTarget === 'state' && !stateGizmo()) return;   // гизмо нет - только числа
   if (FIT_AXES[e.code]) { if (w && w.setFitAxis) w.setFitAxis(FIT_AXES[e.code]); return; }
   const tool = FIT_KEYS[e.code];
   if (!tool || !w || !w.startFitOp) return;
@@ -476,7 +611,7 @@ export function bindFitViewer(w) {
   w.onDecorBends = (bends) => saveBends(bends);
   w.onBendRadius = (r) => { fitEl('fit-radius').value = Math.round(r * 10) / 10; };
   w.onFitChanged = (f, target = 'model') => {
-    if (!fitOn || target !== fitTarget) return;
+    if (!fitOn || target !== viewerTarget(fitTarget)) return;
     fitWrite(f);
     fitSave(f);
   };

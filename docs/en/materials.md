@@ -188,11 +188,12 @@ Only you see both effects: they change the material in your game. Your color als
 
 ### Good to know
 
-- **An edit belongs to the material name, not to one work.** Every item that uses the same material picks the edit up when you build it, until you press **As in the game**. **Discard edits** under the album doesn't touch VMT edits.
+- **An edit is part of the item's work.** It is saved with your other edits, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it, and **Discard edits** under the album removes it too. The same item opened again from the catalog starts from the game's VMT.
+- **The BLU team is edited separately.** The RED/BLU switch also picks the editor's material: on BLU the blue material opens, for example `c_chocolate_blue`. Until it has an edit of its own it is "like RED": it carries the RED edit on top of its own game VMT, and the editor's header says so. Save on BLU and the blue material gets its own edit. **As in the game** on BLU removes it, and blue is like RED again. If a material has one name for both teams, the edit is shared.
 - **Your edit survives builds.** You can build several times without opening the editor again.
 - **Changing `$basetexture` is respected.** If you point the material at another texture in the editor, the build keeps that path and doesn't replace it with your image.
 - **On weapons and cosmetics a static `$color2` doesn't hold.** A proxy in the game's materials overwrites it every frame, and `$color` has no effect on models at all. To tint an item, use the **In-game paint** preset or paint the texture itself.
-- The editor isn't available for the crit text, death effects, skyboxes and opened VPK mods. For these the app either writes the material itself or keeps the game's one on purpose: death effects, for example, rely on special game shaders that a custom VMT would break.
+- The editor isn't available for the crit text, death effects and skyboxes. For these the app either writes the material itself or keeps the game's one on purpose: death effects, for example, rely on special game shaders that a custom VMT would break.
 
 ## Materials that take color from the VMT
 

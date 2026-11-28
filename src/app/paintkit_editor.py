@@ -622,7 +622,7 @@ class PaintkitEditor:
             if generic is not None:
                 continue
             for card in cards:
-                state = self._host.materials.vmt_state(card)
+                state = self._host.materials.vmt_state(card, team=False)
                 if state:
                     out[card] = paintkit_vmt.compose(text, state['game'], name)
         return out
@@ -638,7 +638,7 @@ class PaintkitEditor:
         materials = self._host.materials
         kept = []
         for card, text in vmts.items():
-            state = materials.vmt_state(card)
+            state = materials.vmt_state(card, team=False)
             if state is None:
                 continue
             mine = paintkit_vmt.is_war_paint(state['edit'])
@@ -647,11 +647,11 @@ class PaintkitEditor:
                     kept.append(card)
                 continue
             if text:
-                res = materials.save_vmt(card, text, state['game'], autosave=False)
+                res = materials.save_vmt(card, text, state['game'], autosave=False, team=False)
                 if 'error' in res:
                     logger.warning(f"[paintkit] материал War Paint на {card}: {res['error']}")
             elif mine:
-                materials.reset_vmt(card, autosave=False)
+                materials.reset_vmt(card, autosave=False, team=False)
         return kept
 
     def paintkit_layout(self, kit: int, item: int, layout: int = 0,

@@ -108,6 +108,26 @@ class SlotContractTests(unittest.TestCase):
                     self.assertFalse(t.has_upload(mat))
                     self.assertEqual(t.resolve_card(mat), t.original_card(mat))
 
+    def test_part_card_has_the_same_choice(self):
+        """Материал части (свой материал состояния, снаряда) командного
+        исходного: тот же выбор синей, и сборка части (inherited) берёт то же.
+        Картинка из файла своей модели - по её развёртке, синяя «Как красная»"""
+        from src.app.custom_model_editor import set_imported
+
+        t, _ = self.base()
+        part = G + '_part1'
+        t.part_cards = {part: G}
+        mine = self.png('mine')
+        set_imported(t, part, mine)
+        t.active_team = Team.BLU
+        self.assertEqual(t.blu_choices().get(part), 'red')
+        self.assertEqual(t.resolve_card(part), mine)
+        self.assertEqual(t.inherited(part, 0, Team.BLU), mine)
+        t.set_blu_choice(part, 'game')
+        self.assertEqual(t.blu_choices()[part], 'game')
+        self.assertEqual(t.resolve_card(part), self.png('blu'))
+        self.assertIsNone(t.inherited(part, 0, Team.BLU))
+
     def test_every_build_name_finds_the_slot_its_edit_lives_in(self):
         """Сборка спрашивает материалы строк по их именам: каждое имя
         приводит ровно в тот слот, куда правку кладёт карточка"""

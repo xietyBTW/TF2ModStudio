@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from src.app.custom_model_editor import CustomModelEditor
+from src.app.custom_model_editor import CustomModelEditor, restore_displaced
 from src.domain.preview.session import PreviewSession
 from src.shared.constants import Team
 
@@ -37,21 +37,21 @@ class DisplacedTexturesTests(unittest.TestCase):
         self.assertEqual(self.ed._place_imported_textures("src.obj", ["hat"]), 1)
         self.assertEqual(self._slot(), self.png["from_file"])
         with self.ed._host._lock:
-            self.ed._restore_displaced()
+            restore_displaced(self.ps)
         self.assertEqual(self._slot(), self.png["mine"])
         self.assertEqual(self._slot(Team.BLU), self.png["mine"])
         self.assertEqual(self.ps.custom_displaced, {})
 
     def test_empty_card_goes_back_to_game(self):
         self.ed._place_imported_textures("src.obj", ["hat"])
-        self.ed._restore_displaced()
+        restore_displaced(self.ps)
         self.assertIsNone(self._slot())
 
     def test_card_changed_by_hand_is_kept(self):
         self.ps.textures.set_texture("hat", self.png["mine"])
         self.ed._place_imported_textures("src.obj", ["hat"])
         self.ps.textures.set_texture("hat", self.png["later"])
-        self.ed._restore_displaced()
+        restore_displaced(self.ps)
         self.assertEqual(self._slot(), self.png["later"])
 
     def test_record_survives_the_saved_work(self):

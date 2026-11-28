@@ -18,7 +18,7 @@ const TARGET_EXTENT = 2.0;
 const MAX_POINTS = 40000;
 
 /**
- * Поворачивает object по подсказке hint {forward, up[, view]}
+ * Поворачивает object по подсказке hint {forward, up[, view]} или {basis}
  *
  * Возвращает габариты для кадра {cx, cy, cz, scale}: новые, если модель
  * положена, иначе bounds из Python как есть. object.userData.laid говорит
@@ -37,7 +37,8 @@ export function layItem(THREE, object, hint, bounds, ghost = () => false) {
   object.updateMatrixWorld(true);
 
   const points = _points(THREE, object, ghost);
-  const pose = points.length ? itemPose(points, hint) : null;
+  // Готовые оси - у предметов, которые правило кладёт не как иконка (часы)
+  const pose = !points.length ? null : hint.basis || itemPose(points, hint);
   if (!pose) return bounds;
 
   const basis = new THREE.Matrix4().makeBasis(

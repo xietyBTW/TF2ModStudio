@@ -208,7 +208,7 @@ export const setDecorBends = (bends) => call('set_decor_bends', { bends });
 export const autofitDecor = () => call('autofit_decor', {});
 export const setSkin      = (index) => call('set_skin', { index });
 export const setBodygroup = (name, variant) => call('set_bodygroup', { name, variant });
-export const addToStyle   = (material) => call('add_to_style', { material });
+export const addToStyle   = (materials) => call('add_to_style', { materials });
 export const dropFromStyle = (material) => call('drop_from_style', { material });
 export const toggleMisc   = (on = null) => call('toggle_misc', { on });
 export const forceTeam    = (on = true) => call('force_team', { on });
@@ -365,6 +365,12 @@ export const dropCustomModel = () => call('drop_custom_model');
 export const loadDecorModel = (kind, path) => call('load_decor_model', { kind, path });
 export const loadPartModel = (group, path) => call('load_part_model', { group, path });
 export const dropPartModel = (group) => call('drop_part_model', { group });
+export const loadStateModel = (group, variant, path) =>
+  call('load_state_model', { group, variant, path });
+export const dropStateModel = (group, variant) => call('drop_state_model', { group, variant });
+export const setStateFit = (group, variant, fit, reload = true) =>
+  call('set_state_fit', { group, variant, fit, reload });
+export const autoFitState = (group, variant) => call('auto_fit_state', { group, variant });
 export const dropDecorModel = (kind) => call('drop_decor_model', { kind });
 export const setCustomFit = (fit) => call('set_custom_fit', { fit });
 export const autoFitCustomModel = () => call('auto_fit_custom_model');

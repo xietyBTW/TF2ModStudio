@@ -52,7 +52,20 @@ const probe = new THREE.Group();
 probe.quaternion.copy(pose.quat); probe.scale.setScalar(pose.scale); probe.position.copy(pose.pos);
 const back = fitFromNode(THREE, probe);
 
-console.log(JSON.stringify({ synced, center, back }));
+// Только что приехавшая модель: мировые матрицы ещё не пересчитаны, центр -
+// всё равно по местным
+const laid = new THREE.Group();
+laid.scale.setScalar(0.16);
+const fresh = new THREE.Group();
+laid.add(fresh);
+const raw = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4));
+raw.position.set(20, 0, 0);
+raw.updateMatrixWorld = raw.updateWorldMatrix = () => {};
+fresh.add(raw);
+pivot.sync(fresh);
+const stale = pivot.object.position.toArray();
+
+console.log(JSON.stringify({ synced, center, back, stale }));
 """
 
 
@@ -70,6 +83,10 @@ def _close(a, b, tol=1e-3):
 
 def test_pivot_sits_on_the_model_not_on_its_origin():
     assert _close(_run()["synced"], [50, 0, 0])      # центр 100 при масштабе 0,5
+
+
+def test_pivot_ignores_stale_world_matrices_of_a_fresh_model():
+    assert _close(_run()["stale"], [20, 0, 0])
 
 
 def test_dragging_the_pivot_keeps_the_center_under_it():

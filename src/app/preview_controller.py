@@ -80,6 +80,11 @@ class Preview3DController:
         #: Есть ли в кадре сцена (руки, насмешка, «На модели»). Ставит сеанс:
         #: сцены живут в других контроллерах
         self.scene_up: Callable[[], bool] = lambda: False
+        #: (свои модели частей для кадра, SMD призрака) - ставит сеанс
+        #: (BodygroupsEditor.view_overrides): у подгоняемого состояния в кадре
+        #: его основа без подгонки и игровое состояние призраком
+        self.view_overrides: Callable[[], tuple] = lambda: (
+            dict(getattr(session, 'part_models', None) or {}), None)
 
     # Управление
 
@@ -126,6 +131,7 @@ class Preview3DController:
         self._scene_extra = ({}, [])
 
         from src.services.preview_3d_worker import Preview3DWorker
+        part_models, ghost = self.view_overrides()
         w = Preview3DWorker(
             weapon_key=weapon_key,
             mode=mode,
@@ -135,7 +141,8 @@ class Preview3DController:
             bodygroups=bodygroups,
             # Своя модель снаряда - правка предмета: в кадре она при любом
             # пути загрузки (выбор, состояние, отмена)
-            part_models=dict(getattr(self._session, 'part_models', None) or {}),
+            part_models=part_models,
+            ghost_smd=ghost,
         )
         self._bind(w, mode, geometry)
         self._worker = w
@@ -434,22 +441,24 @@ class ViewmodelController:
         """Сцена собрана или собирается"""
         return self._shown is not None
 
-    def shows(self, weapon_key: str, mode: str, decor_smd: str = '') -> bool:
+    def shows(self, weapon_key: str, mode: str, decor_smd: str = '',
+              states: Optional[dict] = None) -> bool:
         """Та же сцена уже в кадре - значит хватит одних дорожек"""
-        return self._shown == (weapon_key, mode,
-                               self._session.textures.active_team, decor_smd)
+        return self._shown == (weapon_key, mode, self._session.textures.active_team,
+                               decor_smd, repr(states or {}))
 
     def load(self, weapon_key: str, mode: str, misc_vpk: str, textures_vpk: str,
              tf2_root: str, action: str = 'IDLE', lang: str = 'en',
              custom_smd: str = '', keep_materials: bool = False,
              decor_smd: str = '', decor_prefix: str = 'deco:',
-             mod_vpk: str = '') -> None:
+             mod_vpk: str = '', states: Optional[dict] = None) -> None:
         """Сцена «руки класса с оружием»
 
         `custom_smd` - меш вместо игрового: так в руке показывается чужой мод
         из VPK (`mod_vpk` - откуда его текстуры) или своя модель. Скелет и
         анимации остаются игровыми, иначе оружию нечем двигаться.
-        `decor_smd` - гирлянда поверх оружия
+        `decor_smd` - гирлянда поверх оружия. `states` - свои модели состояний
+        и выбранное состояние (BodygroupsEditor.fp_args)
         """
         self.stop()
         from src.data import viewmodel_anims
@@ -476,6 +485,7 @@ class ViewmodelController:
             decor_prefix=decor_prefix,
             mod_vpk_path=mod_vpk,
             lang=lang,
+            **(states or {}),
         )
         w.progress.connect(self.progress.emit)
         w.ready.connect(lambda obj, _tex: self.ready.emit(obj))
@@ -487,7 +497,7 @@ class ViewmodelController:
         w.failed.connect(self.failed.emit)
         self._worker = w
         self._shown = (weapon_key, mode, self._session.textures.active_team,
-                       decor_smd)
+                       decor_smd, repr(states or {}))
         w.start()
 
     def load_taunt(self, prop_key: str, prop_mdl: str, misc_vpk: str,

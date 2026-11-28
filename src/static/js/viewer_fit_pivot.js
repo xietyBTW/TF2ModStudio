@@ -64,13 +64,24 @@ export function createFitPivot(THREE) {
   const object = new THREE.Object3D();
   object.name = 'fit-pivot';
 
-  /** Центр габаритов узла в его собственных осях (кэш на узле) */
+  /** Центр габаритов узла в его собственных осях (кэш на узле). Считается по
+   *  местным матрицам: мировые у только что приехавшей модели ещё не
+   *  пересчитаны, и центр выходил в её сырых координатах - гизмо после смены
+   *  состояния висело в стороне */
   function center(node) {
     if (node.userData.fitCenter) return node.userData.fitCenter;
-    node.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(node);
-    const c = box.isEmpty() ? new THREE.Vector3()
-      : node.worldToLocal(box.getCenter(new THREE.Vector3()));
+    const box = new THREE.Box3();
+    node.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const m = new THREE.Matrix4();
+      for (let p = o; p && p !== node; p = p.parent) {
+        p.updateMatrix();
+        m.premultiply(p.matrix);
+      }
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(m));
+    });
+    const c = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
     node.userData.fitCenter = c;
     return c;
   }

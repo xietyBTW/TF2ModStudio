@@ -237,6 +237,12 @@ def _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
     if game_tex:
         dir_, _, file_ = game_tex.rpartition('/')
         VMTService.update_vmt_basetexture_path(str(blu_vmt_path), dir_, file_)
+    # Своя правка синего (редактор VMT на синей команде) главнее копии
+    # красного. Текстура «из игры» лежит ссылкой - путь правки не трогаем
+    if game_source.edited_vmt(blu_tex_name):
+        game_source.put_edited_vmt(blu_tex_name, blu_vmt_path,
+                                   game_source.find_original_vmt(blu_tex_name, ctx, slots),
+                                   slots.patched_cdmaterials_path, own_texture=not game_tex)
     if animated_fps:
         VMTService.enable_animated_basetexture(str(blu_vmt_path), animated_fps)
 

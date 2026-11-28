@@ -37,6 +37,49 @@ def _same_file(a: Optional[str], b: Optional[str]) -> bool:
             and filecmp.cmp(a, b, shallow=False))
 
 
+def set_imported(t, mat: str, path: str) -> None:
+    """Картинка из файла своей модели на базу карточки. Она по развёртке своей
+    модели, игровая синяя легла бы на неё мусором - синяя у командной карточки
+    «Как красная» (выбор на карточке тот же, что у любой)"""
+    t.textures.setdefault(Team.RED, {})[mat] = path
+    if t.is_team_material(mat) or t.force_team:
+        t.textures.get(Team.BLU, {}).pop(mat, None)
+        t.blu_like_red.add(mat)
+    else:
+        t.textures.setdefault(Team.BLU, {})[mat] = path
+
+
+def place_displacing(p, material: str, path: str) -> None:
+    """ПОД ЗАМКОМ: картинка из файла своей модели на карточку `material`.
+    Что было на карточке до неё, вернёт restore_displaced: картинка нарисована
+    под развёртку своей модели, на игровой она мусор. Помним самое первое"""
+    t = p.textures
+    if material not in p.custom_displaced:
+        p.custom_displaced[material] = {
+            **{team: t.textures.get(team, {}).get(material, '') for team in (Team.RED, Team.BLU)},
+            'like': '' if material in t.blu_like_red else '1'}
+    p.custom_displaced[material]['placed'] = path
+    set_imported(t, material, path)
+
+
+def restore_displaced(p) -> None:
+    """ПОД ЗАМКОМ: возвращает карточкам то, что заняли картинки из файла
+    своей модели. Карточку, на которую человек потом положил своё, не
+    трогаем"""
+    for material, was in p.custom_displaced.items():
+        if was.get('like'):
+            p.textures.blu_like_red.discard(material)   # «Как красная» ставили мы
+        for team in (Team.RED, Team.BLU):
+            slot = p.textures.textures.setdefault(team, {})
+            if not _same_file(slot.get(material), was.get('placed')):
+                continue
+            if was.get(team):
+                slot[material] = was[team]
+            else:
+                slot.pop(material, None)
+    p.custom_displaced = {}
+
+
 class CustomModelEditor:
     """Своя модель предмета и её QC"""
 
@@ -112,6 +155,8 @@ class CustomModelEditor:
                     'recommend_keep': len(cards) > 1}
 
         self._pending_model = None
+        if not keep and self._host.states.main_part():
+            return self._as_main_part(source or path, lang)
         with self._host._lock:
             p = self._host.preview
             # Главный материал ИГРОВОЙ модели - до сброса: карточки «только
@@ -149,6 +194,58 @@ class CustomModelEditor:
                 'obj': obj, 'fit': p.custom_fit, 'textures': placed,
                 'simplified': (self._imported_simplified
                                if source else None)}
+
+    def _to_main_part(self, smd: str, lang: str) -> None:
+        """
+        Работа прежней версии: своя модель оружия «только формой» лежала в
+        custom_smd_path. Теперь это своя модель основной части - переносим
+        готовый SMD туда (подгонка дальше считается от него) и показываем
+        игровую модель с ним, как при выборе предмета. Части, размеченные на
+        прежнем кадре, на новом не совпадут и не покажутся (part_materials.fits)
+        """
+        p = self._host.preview
+        main = self._host.states.main_part()
+        with self._host._lock:
+            p.part_models[os.path.splitext(os.path.basename(main))[0].lower()] = smd
+            p.custom_smd_path = p.custom_obj_path = p.custom_source_path = None
+            p.custom_fit, p.custom_qc_text = None, None
+            # custom_displaced остаётся: картинку из файла вернёт «Убрать свою модель»
+            p.custom_mesh_materials = []
+        logger.info(f"своя модель оружия из работы - модель основной части: {smd}")
+        self._host._reload_item(lang)
+        paths = self._host.tf2_paths()
+        if 'error' not in paths and p.weapon_key:
+            self._host.skins.detect(p.weapon_key, getattr(self._host, '_mode', ''),
+                                    paths['misc_vpk'], lang=lang,
+                                    start_skin=p.textures.active_skin or 0)
+        self._host._autosave(step=False)
+
+    def _as_main_part(self, path: str, lang: str) -> Dict[str, Any]:
+        """
+        «Только форма» у оружия - своя модель основной части той же дорожкой,
+        что у состояний и снаряда (BodygroupsEditor, part_model_import): с
+        переключателем состояний, видом от первого лица, подгонкой с призраком
+        и без вопросов при сборке. Своя модель «со своими материалами» и
+        шапки остаются здесь
+        """
+        p = self._host.preview
+        dropped = bool(p.custom_smd_path)
+        if dropped:
+            # Прежняя своя модель уходит тем же шагом отмены, что и загрузка
+            with self._host._lock:
+                restore_displaced(p)
+                p.reset_custom_model()
+                p.custom_qc_text = None
+            self._pending_model = None
+            self._imported_mesh = None
+        res = self._host.states.load_main_model(path, lang)
+        if 'error' in res:
+            if dropped:                     # прежней модели уже нет и в кадре
+                self._host._autosave()
+                self._host._reload_item(lang)
+            return res
+        return {**res, 'started': True, 'keep': False,
+                'textures': 1 if res.get('texture') else 0}
 
     def _show_custom_model(self, obj: str, cards: List[str], lang: str) -> None:
         """
@@ -206,6 +303,9 @@ class CustomModelEditor:
         smd = p.custom_smd_path
         if not smd or not os.path.isfile(smd) or self._host._vpk_mod_path:
             return False
+        if not p.custom_keep_materials and self._host.states.main_part():
+            self._to_main_part(smd, lang)
+            return True
         # Подгонку импорта вьювер накладывает сам, а в SMD она уже запечена:
         # OBJ из него встал бы с подгонкой дважды (нож с масштабом 17 - во
         # весь кадр). Кадру - импорт без подгонки, SMD остаётся сборке
@@ -251,32 +351,8 @@ class CustomModelEditor:
         p = self._host.preview
         with self._host._lock:
             for material, path in pairs:
-                # Что было на карточке до картинки из файла - его вернёт
-                # «Убрать свою модель»: картинка нарисована под развёртку своей
-                # модели, на игровой она мусор. Помним самое первое
-                if material not in p.custom_displaced:
-                    p.custom_displaced[material] = {
-                        team: p.textures.textures.get(team, {}).get(material, '')
-                        for team in (Team.RED, Team.BLU)}
-                p.custom_displaced[material]['placed'] = path
-                p.textures.set_texture(material, path)
+                place_displacing(p, material, path)
         return len(pairs)
-
-    def _restore_displaced(self) -> None:
-        """ПОД ЗАМКОМ: возвращает карточкам то, что заняли картинки из файла
-        своей модели. Карточку, на которую человек потом положил своё, не
-        трогаем"""
-        p = self._host.preview
-        for material, was in p.custom_displaced.items():
-            for team in (Team.RED, Team.BLU):
-                slot = p.textures.textures.setdefault(team, {})
-                if not _same_file(slot.get(material), was.get('placed')):
-                    continue
-                if was.get(team):
-                    slot[material] = was[team]
-                else:
-                    slot.pop(material, None)
-        p.custom_displaced = {}
 
     def _custom_model_obj(self, smd: str, ghost: bool):
         """OBJ своей модели для превью: (путь, материалы модели) или (None, [])
@@ -353,25 +429,14 @@ class CustomModelEditor:
         """(меш, папка SMD) импорта OBJ/GLB - один разбор на источник"""
         import tempfile
 
-        from src.services import mesh_import_service
+        from src.services import part_model_import
 
         cached = self._imported_mesh
         if cached and cached[0] == source and cached[1] is not None:
             return cached[1], cached[2]
-        mesh = mesh_import_service.load_mesh(source)
-        # Скульпт из интернета на сотни тысяч треугольников studiomdl не
-        # возьмёт - упрощаем сами, с сохранением UV; человеку об этом
-        # скажет ответ загрузки. Слишком много материалов так не лечится
-        self._imported_simplified = None
-        if mesh_import_service.over_limits(mesh):
-            before = mesh.triangle_count
-            mesh = mesh_import_service.simplify(mesh)
-            self._imported_simplified = (before, mesh.triangle_count)
-        problem = mesh_import_service.check_limits(mesh)
-        if problem:
-            raise mesh_import_service.MeshImportError(problem)
-        if not mesh.has_uv:
-            logger.warning(f"у модели нет UV-развёртки: {source}")
+        # Разбор, лимиты и упрощение скульптов - общие со своими моделями
+        # частей (part_model_import); человеку об упрощении скажет ответ
+        mesh, self._imported_simplified = part_model_import.parse(source)
         # Одна папка на источник: SMD перезаписывается, а не плодится
         # по 15 МБ на каждый шаг ползунка
         out_dir = tempfile.mkdtemp(prefix='tf2_mesh_import_')
@@ -449,8 +514,12 @@ class CustomModelEditor:
         """
         p = self._host.preview
         key, mode = p.weapon_key, getattr(self._host, '_mode', '')
+        if not p.custom_smd_path and self._host.states.main_model():
+            # «Только форма» у оружия - своя модель основной части
+            res = self._host.states.drop_main_model(lang)
+            return {**res, 'dropped': True} if 'error' not in res else res
         with self._host._lock:
-            self._restore_displaced()
+            restore_displaced(p)
             p.begin_game_model()
             p.custom_qc_text = None
         self._pending_model = None

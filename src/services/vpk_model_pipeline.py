@@ -219,6 +219,12 @@ class VpkModelPipeline:
         Ошибки замены не прерывают сборку - логируются, сборка продолжается
         с оригинальной моделью
         """
+        own_parts = {str(k).lower(): v for k, v in (part_models or {}).items()}
+        if not (replace_model_smd_path and os.path.exists(replace_model_smd_path)):
+            # Своя модель основного состояния (целый Далокош) без своей модели
+            # всего оружия: та же сшивка, что у остальных состояний
+            VpkModelPipeline._replace_own_main_state(
+                ctx, qc_path, weapon_key, own_parts, language, emit_sub)
         if replace_model_smd_path and os.path.exists(replace_model_smd_path):
             try:
                 # Ищем основной reference-SMD через QC-директивы ($body/studio).
@@ -275,7 +281,6 @@ class VpkModelPipeline:
             extra_smd_names = [os.path.basename(s) for s in extra_body_smds]
             logger.info(f"Найдены дополнительные части модели: {extra_smd_names}")
                         
-            own_parts = {str(k).lower(): v for k, v in (part_models or {}).items()}
             if extra_model_callback or own_parts:
                 for extra_smd_path in extra_body_smds:
                     extra_smd_name = os.path.basename(extra_smd_path)
@@ -303,6 +308,25 @@ class VpkModelPipeline:
                         logger.error(f"Ошибка при замене доп. части модели {extra_smd_name}: {e}", exc_info=True)
             else:
                 logger.debug("Нет callback для замены доп. частей модели, пропускаем")
+
+    @staticmethod
+    def _replace_own_main_state(ctx, qc_path: str, weapon_key: str, own_parts: dict,
+                                language: str, emit_sub) -> None:
+        """Основной SMD - своей моделью из part_models, если она там есть"""
+        main = VpkModelPipeline._find_decompiled_reference_smd(
+            qc_path, weapon_key, ctx.decompile_dir)
+        base = os.path.splitext(os.path.basename(main or ''))[0].lower()
+        user = own_parts.get(base) if base else None
+        if not (user and os.path.exists(user)):
+            return
+        name = os.path.basename(main)
+        try:
+            emit_sub(-1, tr(language, 'build_sub_replacing_part', name=base))
+            SMDService.replace_model_sections(user, main, main)
+            logger.info(f"Своя модель основного состояния: {user} -> {name}")
+        except Exception as e:
+            logger.error(f"Ошибка при замене основного состояния {name}: {e}", exc_info=True)
+            ctx.warn(f"Своя модель состояния {base} не встала - в мод попадёт игровая. ({e})")
 
     @staticmethod
     def _build_extra_class_hat_models(

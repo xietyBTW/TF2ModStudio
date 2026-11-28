@@ -139,9 +139,11 @@ class Preview3DWorker(BaseWorker):
         parent=None,
         bodygroups: Optional[dict] = None,
         part_models: Optional[dict] = None,
+        ghost_smd: Optional[str] = None,
     ):
         super().__init__(parent)
         self.weapon_key        = weapon_key
+        self.ghost_smd = ghost_smd or None   # игровая деталь призраком: ориентир подгонки
         self.mode              = mode
         #: Выбранные варианты бодигрупп {имя группы: номер}: переключатель
         #: состояния в превью (разбитая бутылка). Пусто - как в игре по умолчанию
@@ -267,18 +269,16 @@ class Preview3DWorker(BaseWorker):
                     SmdToObjService.scan_material_names(carrier_smds))
                 bodygroup_smds = bodygroup_smds + carrier_smds
 
-            ok, mat_names = SmdToObjService.convert(
-                smd_path, obj_path,
-                include_mats=_include_mats,
-                extra_smd_paths=bodygroup_smds,
-                source_zup=_source_zup,
-                pose_smd_path=_pose_smd,
-                # Косметика в MDL лежит как автору было удобно, игра ставит её
-                # bonemerge на игрока - и превью так же
-                on_player=item_pose_hint.shown_on_player(
-                    self.kind, self._decomp_dir and self._model(self._decomp_dir)),
-                late_smd_paths=self._late_smds,
-            )
+            from src.services.smd_to_obj_service import MeshPart
+            # Косметику игра ставит bonemerge на игрока - и превью так же
+            parts = [MeshPart(smd_path, tuple(bodygroup_smds), SmdToObjService._skinning(
+                smd_path, _pose_smd, item_pose_hint.shown_on_player(
+                    self.kind, self._decomp_dir and self._model(self._decomp_dir))),
+                include_mats=_include_mats, late_smd_paths=tuple(self._late_smds or ()))]
+            if self.ghost_smd and os.path.isfile(self.ghost_smd):
+                parts.append(MeshPart(smd_path=self.ghost_smd, material_prefix='ghost:'))
+            ok, mat_names = SmdToObjService.convert_parts(parts, obj_path, source_zup=_source_zup)
+            mat_names = [m for m in mat_names if not m.startswith('ghost:')]
             if not ok:
                 self.failed.emit(self._p['conv_error'])
                 return
@@ -354,8 +354,9 @@ class Preview3DWorker(BaseWorker):
         # Отправляем ВСЕГДА, даже пустое: иначе на новой модели останутся
         # свойства предыдущей, а материалы у разных пушек нередко тёзки
         # (36 моделей стока делят главную текстуру с соседней)
-        if hints:
-            logger.info(f"[3D] особые материалы: {hints}")
+        special = {k: v for k, v in hints.items() if v != {"blend": "opaque"}}
+        if special:
+            logger.info(f"[3D] особые материалы: {special}")
         self.render_hints.emit(hints)
 
     # Ветки извлечения текстур (по режиму)

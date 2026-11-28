@@ -188,10 +188,12 @@ class Server(ThreadingHTTPServer):
         # Браузер оборвал запрос (картинку заменили раньше, чем она доехала,
         # страницу перезагрузили) - это не ошибка сервера, и трейсбек в окне
         # консоли только пугает. Остальное печатаем как обычно
-        import sys
         if isinstance(sys.exc_info()[1], ConnectionError):
             return
-        super().handle_error(request, client_address)
+        # В лог, а не в stderr: у собранного приложения консоли нет, и обрыв
+        # запроса на странице («Failed to fetch») оставался без причины
+        from src.shared.logging_config import get_logger
+        get_logger('frontend.server').exception(f"сбой запроса от {client_address}")
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -414,6 +416,8 @@ class Handler(SimpleHTTPRequestHandler):
         except TypeError as exc:              # не те аргументы - вина вызова
             self._json({"error": f"{name}: {exc}"}, status=400)
         except Exception as exc:              # noqa: BLE001 - граница транспорта
+            from src.shared.logging_config import get_logger
+            get_logger('frontend.server').exception(f"api {name} упал")
             self._json({"error": f"{name}: {exc}"}, status=500)
 
     def _upload(self) -> None:

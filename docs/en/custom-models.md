@@ -34,17 +34,18 @@ The status line reports what the app did on its own, for example how many textur
 | Choice | What happens | When to use |
 |---|---|---|
 | **With its own materials and bones** | Every material of your model gets its own texture card. Bones named like the game's bones keep moving in the weapon's animations, and bones of your own stay in the model after the build. The QC can be edited. | Models made for this item: rigged to its skeleton, with your own material setup. |
-| **Shape only - weapon materials** | All materials of your model collapse into the weapon's own material: one texture for everything, and the game's texture cards. The whole model is bound to a single bone. | Downloaded models and quick swaps, when you only need the shape. |
+| **Shape only - weapon materials** | All materials of your model collapse into the weapon's own material: one texture for everything, and the game's texture cards. The whole model is bound to a single bone. On a weapon the model takes the place of the game model's main part: the state switch, the projectile in the weapon and first person work as with the game model, and the build asks nothing. | Downloaded models and quick swaps, when you only need the shape. |
 
 The price of **Shape only** is that the model moves as one solid piece. A magazine that used to drop out during the reload animation now stays fused to the gun, because it no longer has a bone of its own. If parts need to keep moving, rig your model to the weapon's skeleton and load it **With its own materials and bones**.
 
 ## Fitting the model
 
-Downloaded models rarely come at the right size and angle. Once a custom model is on screen, **Scale & fit** appears under the 3D view. It turns on fitting mode:
+Downloaded models rarely come at the right size and angle. Once a custom model is on screen, the **Fit the model** icon appears in the view. It turns on fitting mode:
 
 - A translucent **ghost of the original item** appears as a reference.
 - A toolbar on the right edge of the view offers **Move**, **Rotate** and **Scale**, plus **Reset fitting** and **Done**.
 - A small panel shows the same values as numbers.
+- **Fit automatically** on the same toolbar puts the model in place of the original by size, rotation and position. Adjust it by hand from there.
 
 The controls follow Blender:
 
@@ -105,9 +106,22 @@ The title of the window says whether you're looking at the **auto QC** or at you
 
 For **Shape only** models the QC isn't editable: the build assembles it from the game's QC every time.
 
-## Model states during the build
+## Model states
 
-Some weapons switch geometry by themselves in game: the bottle breaks, the Caber loses its head after the explosion. These are separate parts of the model. When your model replaced the main part, the build asks what to use for each of these states:
+Some weapons switch geometry by themselves in game: the bottle breaks, the Caber loses its head after the explosion, the Dalokohs Bar gets bitten. These are separate parts of the model, and the **Model state** switch under the 3D view shows each of them, in the item view and in first person.
+
+On the game model of a weapon every state can get a model of its own. **Replace model** asks what to replace: pick **State: …** with the state you want. The custom model sits on the bones of the game state and shows up in the view right away, and the state's button gets a dot. **Remove custom model** brings back the game one.
+
+- An **SMD** stays where you placed it against the game model and is drawn with the weapon's texture through your UV layout.
+- An **OBJ or GLB** is fitted into the size of the game state. Each such state gets a material of its own: a **State: …** card appears in the album with the picture from the file, and the mod gets this material with its own VMT and texture. States you didn't give a model keep the game texture. This way the whole and the bitten bar can have different pictures. The album shows only the cards of what is in the view right now.
+
+**Fit the model** works for a state's custom model too. When the view shows only that state, as with the Dalokohs Bar, fitting is the same as for a whole-weapon model: the ghost of the game state, the gizmo, the keys and auto fit. When other parts of the weapon are visible next to it, fitting goes by numbers: relative to where the model landed on load, around its centre. The item view adapts the camera to the model, so the size is easier to judge in first person, where the weapon is in the hand at its real scale. **Reset fitting** puts the model back where it landed on load.
+
+Painting by parts is laid out on the main state. Replacing that state resets the parts and the paint on them, the same as replacing the whole weapon. Custom models and materials of the other states stay.
+
+A **Shape only** model takes the place of the main part, so on a weapon with states it replaces the main state (the whole bar), and the switch stays.
+
+When your model replaced the whole weapon **With its own materials and bones**, there is no state switch, and the build asks what to use for each state you didn't give a model beforehand:
 
 - **Keep the game one** leaves the state as it is in the game.
 - **Choose an SMD file…** uses your own geometry for it, with bones and materials taken from the game's part.
@@ -124,7 +138,7 @@ Some weapon models carry the projectile that gets loaded during the reload: the 
 
 When the projectile's model changes, its paint by parts and the materials of its parts are reset: they were tied to the triangles of the previous model. Paint and part materials of the weapon itself stay. <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings everything back along with the previous model.
 
-This works on the game model of the weapon only. When the weapon itself is replaced with your model, the build asks about the projectile separately, like about the other model states (see above). The projectile in flight, the one everyone sees, is a different model: it's in the **Projectiles** category (see [Special items](special-items.md#projectiles-health-and-ammo-taunt-props)).
+This works on the game model of the weapon only. When the weapon itself is replaced with your model **With its own materials and bones**, the build asks about the projectile separately, like about the other [model states](#model-states). The projectile in flight, the one everyone sees, is a different model: it's in the **Projectiles** category (see [Special items](special-items.md#projectiles-health-and-ammo-taunt-props)).
 
 ## Festive weapons and their lights
 
@@ -155,7 +169,7 @@ Only one set of lights can be built in, so instead of the version choice the row
 |---|---|
 | The build fails at compiling | `studiomdl` rejected the model: often a broken bone hierarchy, a missing material or a flex it can't read. The error window shows its message under **Technical details**, and the log has the full output. |
 | `studiomdl.exe` not found | The game folder in the settings is wrong or the game isn't fully installed. The file must exist at `<TF2>\bin\studiomdl.exe`. |
-| The model is invisible or huge in game | Fit it with **Scale & fit**, comparing with the ghost of the original. |
+| The model is invisible or huge in game | Fit it with **Fit the model**, comparing with the ghost of the original. |
 | Parts that should move are frozen | The model was loaded as **Shape only**, or its bones aren't named like the game's. |
 | Purple and black checkerboard in game | A material of the model has no texture in the mod. Check that every card has an image, or answer the build's question about it. |
 | The model became too simple | It was over the triangle or vertex limit and got simplified. Reduce it yourself in a 3D editor to keep control over the result. |

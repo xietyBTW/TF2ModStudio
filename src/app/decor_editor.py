@@ -487,6 +487,14 @@ class DecorEditor:
         self._host._autosave()
         return {'bends': self._host.preview.decor_bends.get(kind, [])}
 
+    def _own_model(self) -> Optional[str]:
+        """SMD своей модели оружия под гирляндой: мода из VPK, «со своими
+        материалами» или своей модели основной части («Только форма»)"""
+        p = self._host.preview
+        if p.custom_vpk_mode and p.custom_vpk_own_model:
+            return p.custom_vpk_smd
+        return p.custom_smd_path or self._host.states.main_model()
+
     def autofit(self, lang: str = 'ru') -> Dict[str, Any]:
         """«Обтянуть модель»: показанная гирлянда садится на свою модель
         оружия так, как сидела на стоковой (decor_autofit)
@@ -508,8 +516,7 @@ class DecorEditor:
             return {'error': 'Сначала включите праздничную версию'}
         p = self._host.preview
         kind = decor.kind
-        own = (p.custom_vpk_smd if p.custom_vpk_mode and p.custom_vpk_own_model
-               else p.custom_smd_path)
+        own = self._own_model()
         if not own or not os.path.isfile(own):
             return {'error': 'Обтянуть можно только свою модель'}
         paths = self._host.tf2_paths()
@@ -533,8 +540,7 @@ class DecorEditor:
             return {'error': 'Гирлянду не удалось обтянуть'}
         # Пока считали, человек мог сменить гирлянду, предмет, свою модель
         # или подгонку - обтянуто под прежние
-        now = (p.custom_vpk_smd if p.custom_vpk_mode and p.custom_vpk_own_model
-               else p.custom_smd_path)
+        now = self._own_model()
         if (self.shown() is not decor or now != own or p.decor_fit.get(kind) != fit
                 or (p.decor_models.get(kind) or '') != source_model):
             return self._host.view_state()

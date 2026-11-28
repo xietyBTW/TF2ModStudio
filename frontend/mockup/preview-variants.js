@@ -12,8 +12,9 @@ import { work } from './layout.js';
 import { closeParts, syncParts } from './parts.js';
 import { toggleDecorFit, isDecorFitOn, leaveDecorFit, flushFitSave, flushBends,
   setDecorWrap } from './custom-model.js';
-import { applyView, refreshView } from './preview.js';
+import { applyView, lastView, refreshView } from './preview.js';
 import { reloadSceneIfFp } from './preview-scenes.js';
+import { cardTitle } from './preview-frames.js';
 
 /**
  * Переключатель состояний модели: ряд на каждую бодигруппу с вариантами
@@ -25,7 +26,8 @@ import { reloadSceneIfFp } from './preview-scenes.js';
 export function showBodygroups(groups) {
   const bar = document.getElementById('bodybar');
   bar.innerHTML = '';
-  bar.hidden = !groups.length || work.dataset.scene !== 'item';
+  // От первого лица тоже: игра переключает состояние и в руке
+  bar.hidden = !groups.length || !['item', 'fp'].includes(work.dataset.scene || 'item');
   if (bar.hidden) return;
   // «Пусто или одна часть» - не состояние, а выключатель куска: у бассейна
   // пиро их четыре (бассейн, зажигалка, канистра, уточка), и по ряду
@@ -40,7 +42,11 @@ export function showBodygroups(groups) {
       : states.length > 1 ? `Состояние · ${g.name}` : 'Состояние модели';
     const part = addPart(bar, title);
     g.variants.forEach((name, i) => {
-      part.appendChild(bodyButton(name, i === g.chosen, () => g.chosen === i ? null : i, g));
+      const b = bodyButton(name, i === g.chosen, () => g.chosen === i ? null : i, g);
+      // Точка - у состояния своя модель (как у правленого стиля). Отдельным
+      // узлом: подпись переводит словарь, а «разбитая ●» он не узнал бы
+      if (g.own && g.own[i]) b.append(' ●');
+      part.appendChild(b);
     });
   }
   if (toggles.length > 1) {
@@ -81,13 +87,17 @@ function bodyButton(name, active, next, group) {
     const choice = next();
     if (choice === null) return;
     closeParts();
+    await flushFitSave();      // правка подгонки - прежнему состоянию
     say('Собираю состояние…');
     const res = await api.setBodygroup(group.name, choice);
     if (res.error) { sayError(res.error); return; }
     applyView(res);
+    await reloadSceneIfFp();
   });
   return b;
 }
+
+document.addEventListener('scene:changed', () => showBodygroups(lastView?.bodygroups || []));
 
 //: Подписи видов гирлянды. Ключи задаёт Python (festive_decor / items_game)
 /** Гирлянду есть что подгонять: своя модель (оружия, мода из VPK или её
@@ -345,12 +355,15 @@ export function showStyleBar(st) {
     : 'Стиль пока целиком наследует базу. Добавьте материал, чтобы дать ему свою текстуру.';
 
   add.onclick = async () => {
-    const material = await ask({
-      title: 'Какой материал меняет этот стиль',
-      list: candidates,
+    // Подпись как у карточки: у одноматериальной модели ключ служебный
+    const picked = await ask({
+      title: 'Какие материалы меняет этот стиль',
+      list: candidates.map((m) => ({ label: cardTitle(m), value: m })),
+      multi: true,
+      chosen: candidates.length === 1 ? candidates : [],
       ok: 'Добавить',
     });
-    if (!material) return;
-    applyView(await api.addToStyle(material));
+    if (!picked || !picked.length) return;
+    applyView(await api.addToStyle(picked));
   };
 }

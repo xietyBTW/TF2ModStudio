@@ -1678,8 +1678,11 @@ class SessionPartsTests(unittest.TestCase):
         painted = t.uploaded_for_mat('weapon_gold')
         self.assertTrue(painted and os.path.isfile(painted))
         self.assertIsNone(self._painted())
-        # Странице - ключ геометрии, а не карточка варианта
+        # Странице - ключ геометрии, а не карточка варианта, даже если
+        # спросили по её имени (альбом показывает золото вместо главной): две
+        # карты одной геометрии вьювер не различал и терял части
         self.assertEqual(self.session.parts.describe('')['material'], 'weapon')
+        self.assertEqual(self.session.parts.describe('weapon_gold')['material'], 'weapon')
         # Основа склейки - gold-кадр, не игровая текстура главной
         colors = {c for _, c in Image.open(painted).convert('RGB').getcolors(65536)}
         self.assertNotIn((0, 0, 0), colors)

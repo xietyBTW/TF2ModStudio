@@ -16,6 +16,7 @@ from src.services.texture_build import game_source
 from src.services.vpk_texture_builder import VpkTextureBuilder
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
 
+NL = chr(10)
 MAIN_VMT = '"VertexLitGeneric"\n{\n\t"$basetexture" "console/models/x/c_gun"\n}\n'
 
 
@@ -63,6 +64,32 @@ class BluGameTextureTests(unittest.TestCase):
     def test_other_texture_keeps_the_old_copy(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(build(d, "models/x/c_gun"), ("console/models/x/c_gun_blue", True))
+
+
+class BluOwnEditTests(unittest.TestCase):
+    """Правка синего из редактора (на синей команде) - вместо копии красного"""
+
+    def _build(self, d, game_texture):
+        edit = Path(d) / "edit.vmt"
+        edit.write_text('"VertexLitGeneric"' + NL + '{' + NL + '"$basetexture" "models/x/c_gun_blue"' + NL + '"$phongboost" "9"' + NL + '}' + NL)
+        own = {"c_gun_blue": str(edit)}
+        with patch.object(game_source, "edited_vmt", side_effect=lambda n: own.get(n.lower())), \
+                patch.object(game_source, "find_original_vmt", return_value=None):
+            build(d, game_texture)
+        return vmt_parse.parse(_Slots(d).vmt("c_gun_blue").read_text())
+
+    def test_blue_edit_replaces_the_copy_of_red(self):
+        with tempfile.TemporaryDirectory() as d:
+            vmt = self._build(d, "models/x/c_gun_blue")
+        self.assertEqual(vmt.get("phongboost"), "9")
+        # Синяя «из игры» лежит ссылкой: путь правки остаётся игровым
+        self.assertEqual(vmt.get("basetexture"), "models/x/c_gun_blue")
+
+    def test_blue_edit_points_at_the_mod_texture(self):
+        with tempfile.TemporaryDirectory() as d:
+            vmt = self._build(d, "models/x/c_gun")
+        self.assertEqual(vmt.get("phongboost"), "9")
+        self.assertEqual(vmt.get("basetexture"), "console/models/x/c_gun_blue")
 
 
 if __name__ == "__main__":

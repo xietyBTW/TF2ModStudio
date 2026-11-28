@@ -513,8 +513,9 @@ class PreviewSession:
             chosen.discard(material)
             # Материалы его частей уходят из стиля с ним: их карточек в стиле
             # больше не видно, а правка стиля уехала бы в сборку
+            # Игровой оригинал стиля остаётся: это не правка, а карточку
+            # прячет skin_chosen. Добавят обратно - карточка снова с ним
             names = [material, *(p for p, base in parts.items() if base == material)]
-            (self.textures.style_game_tex.get(style) or {}).pop(material, None)
         for name in names:
             (self.textures.skin_overrides.get(style) or {}).pop(name, None)
             # Мазки и основа склейки этого стиля - тоже: следующая пересборка
@@ -703,8 +704,8 @@ class PreviewSession:
             return out
         out = dict(out)
         own = out.pop(SINGLE_TEX_KEY)
-        for mat in self.scene_item_materials:
-            out[mat] = own
+        for mat in (m for m in self.scene_item_materials if m not in self.textures.part_cards):
+            out[mat] = own      # меш своего материала (состояния) - со своей карточкой
         return out
 
     # «Прочее» и «сделать командным»
@@ -948,9 +949,9 @@ class PreviewSession:
             str(base): [{'name': str(e['name']), 'card': str(e.get('card') or base),
                          'tris': sorted({int(t) for t in e.get('tris') or ()}),
                          'sources': [str(x) for x in e.get('sources') or ()],
-                         # Сколько треугольников было у материала при выборе:
-                         # по нему сборка и вьювер узнают «модель не та»
+                         # Треугольников материала при выборе: по нему видно «модель не та»
                          **({'total': int(e['total'])} if e.get('total') else {}),
+                         **({'state': str(e['state'])} if e.get('state') else {}),
                          # Сколько из них - само оружие, до снаряда в оружии
                          # (part_materials.fits): смена снаряда номера оружия
                          # не трогает

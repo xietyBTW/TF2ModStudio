@@ -550,6 +550,7 @@ async function showScene(name) {
   if (name === 'wear') {
     say('Сборка сцены…');
     withViewer((w) => w.setViewRig(null));   // камера свободная, как у насмешки
+    await flushFitSave();       // сцена собирается из SMD - с последней подгонкой
     const res = await api.loadWear(tauntClass, wearSlot);
     if (res.error) sayError(res.error);
     return;
@@ -602,6 +603,8 @@ function markScene(name) {
   work.dataset.scene = name;
   document.querySelectorAll('.half__bar--scenes [data-scene]').forEach(
     (b) => b.classList.toggle('is-active', b.dataset.scene === name));
+  // Ряды под кадром, которые есть не в каждой сцене (состояние модели)
+  document.dispatchEvent(new Event('scene:changed'));
 }
 
 document.querySelector('.half__bar--scenes').addEventListener('click', (e) => {

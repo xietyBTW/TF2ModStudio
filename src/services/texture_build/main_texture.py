@@ -142,23 +142,9 @@ def _write_main_vmt(
     анимация ($basetexture) и $bumpmap (normal-map)
     """
     vmt_to_delete = None
-    # Проверяем, есть ли отредактированный VMT файл (приоритет 1 - юзер знает лучше)
-    from src.services.edited_vmt_service import EditedVMTService
-    edited_vmt_path = EditedVMTService.get_edited_vmt(texture_filename)
-
-    if edited_vmt_path and Path(edited_vmt_path).exists():
-        # Используем отредактированный VMT файл (юзер его правил через редактор)
-        copy_file_safe(edited_vmt_path, vmt_path)
-        # Путь $baseTexture переводится на текстуру мода (правили по
-        # игровому пути). Но если человек САМ указал другую текстуру
-        # (белая основа эффекта, чужая текстура игры), это выбор, а не
-        # устаревший путь: переписанный, он молча терялся
-        if game_source.basetexture_chosen(edited_vmt_path, vmt_file):
-            logger.info(f"[{texture_filename}] $basetexture выбран в правке - оставлен")
-        else:
-            VMTService.update_vmt_basetexture_path(
-                str(vmt_path), patched_cdmaterials_path, texture_filename)
-        logger.info(f"Использован отредактированный VMT файл: {edited_vmt_path} -> {vmt_path}")
+    # Правка человека важнее игрового: то же правило, что у любого материала
+    # мода (game_source.put_edited_vmt)
+    if game_source.put_edited_vmt(texture_filename, vmt_path, vmt_file, patched_cdmaterials_path):
         vmt_to_delete = texture_filename
     elif vmt_file and Path(vmt_file).exists():
         # Если VMT файл извлечен, копируем его в нужную директорию и обновляем путь $baseTexture
@@ -230,11 +216,7 @@ def _normal_from_game_vtf(vtf_bytes: bytes, texture_filename: str,
 def _vmt_text(texture_filename: str, vmt_file) -> Optional[str]:
     """Текст VMT, который уйдёт в мод: тот же, что выберет _write_main_vmt -
     правка человека, иначе игровой"""
-    from src.services.edited_vmt_service import EditedVMTService
-
-    source = EditedVMTService.get_edited_vmt(texture_filename)
-    if not (source and Path(source).exists()):
-        source = vmt_file
+    source = game_source.edited_vmt(texture_filename) or vmt_file
     if not (source and Path(source).exists()):
         return None
     try:
@@ -363,6 +345,9 @@ def build_blu_team_texture(
             VMTService.update_vmt_basetexture_path(
                 str(blu_vmt_path), slots.patched_cdmaterials_path, blu_name
             )
+            # Своя правка синего (редактор VMT на синей команде) - вместо копии
+            game_source.put_edited_vmt(blu_name, blu_vmt_path, None,
+                                       slots.patched_cdmaterials_path)
             logger.info(f"BLU VMT создан: {blu_vmt_path.name}")
     except Exception as _blu_exc:
         logger.warning(

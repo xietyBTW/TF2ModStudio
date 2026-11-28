@@ -78,6 +78,14 @@ class SingleMaterialModelTests(unittest.TestCase):
         self.assertEqual(s.card_materials(), [key])
         self.assertEqual(s.visible_textures(), {key: __file__})
 
+    def test_drop_and_add_back_keeps_the_game_original(self):
+        s, key = self._session()
+        self.assertTrue(s.drop_from_style(key))
+        self.assertEqual(s.card_materials(), [])
+        self.assertEqual(s.style_candidates(), [key])
+        self.assertTrue(s.add_to_style(key))
+        self.assertEqual(s.visible_textures(), {key: __file__})
+
     def test_build_finds_the_users_style_texture(self):
         s, key = self._session()
         mine = __file__.replace('.py', '_single.py')

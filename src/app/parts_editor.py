@@ -45,6 +45,16 @@ logger = get_logger(__name__)
 _existing = existing_file
 
 
+def _obj_sources(obj_path: str) -> List[str]:
+    from src.services import part_materials as pm
+    return pm.sources_of_obj(obj_path)
+
+
+def _other_state(entry: dict, sources: List[str]) -> bool:
+    from src.services import part_materials as pm
+    return pm.other_state(entry, sources)
+
+
 def _remove(path: str) -> None:
     """Склейку - вместе с исходником и краской рядом (vmt_tint.keep_raw)"""
     from src.services import vmt_tint
@@ -312,9 +322,11 @@ class PartsEditor:
         colors = self.preview.part_colors.get(slot, {})
         parts = model.parts_of(obj_mat)
         # Странице отдаём ключ ГЕОМЕТРИИ, а не карточку варианта: по нему она
-        # держит карты треугольников для вьювера, и у австралия они те же
+        # держит карты треугольников для вьювера, и у австралия они те же.
+        # Имя карточки золота, о которой спросили, - вторая карта той же
+        # геометрии, и вьювер с двумя картами не находил частей вовсе
         shown = card if not self.preview.textures.is_variant_material(card) \
-            else (material or self.preview.textures.storage_main_key())
+            else self._card_of_mesh(model, obj_mat)
         tri_part = [0] * len(model.uv.get(obj_mat) or [])
         for part in parts:
             for tri in part.triangles:
@@ -331,7 +343,8 @@ class PartsEditor:
             # настройках инструмента «Материал»
             'materials': [{'name': e['name'], 'triangles': len(e['tris']),
                            'existing': bool(e.get('existing'))}
-                          for e in self.preview.part_materials.get(obj_mat, [])],
+                          for e in self.preview.part_materials.get(obj_mat, [])
+                          if not _other_state(e, _obj_sources(self._host._obj_path))],
             # Родные материалы модели, которым тоже можно отдать части
             'targets': self._native_targets(model, obj_mat),
             'can_own': self._can_own(material or card),
@@ -394,8 +407,11 @@ class PartsEditor:
 
         total = len(model.uv.get(obj_mat) or [])
         end = model.weapon_end(obj_mat)
+        # Материал своего состояния - только на модели из тех же SMD: у двух
+        # состояний бывает поровну треугольников
+        shown = pm.sources_of_obj(self._host._obj_path)
         return [e for e in self.preview.part_materials.get(obj_mat, ())
-                if pm.fits(e, total, end)]
+                if pm.fits(e, total, end) and not _other_state(e, shown)]
 
     def _keep_for(self, model: Any, obj_mat: str, card: str,
                   style: int) -> Optional[Callable[[int], bool]]:
@@ -693,7 +709,8 @@ class PartsEditor:
                         self.preview.part_materials.pop(obj_mat, None)
                     return {'error': 'Нет такого материала'}
             for entry in entries:
-                if entry is not into:
+                # Материал другого состояния - по номерам ЕГО модели, не этой
+                if entry is not into and not _other_state(entry, sources):
                     entry['tris'] = sorted(set(entry['tris']) - tris)
             if into is not None:
                 into['tris'] = sorted(set(into['tris']) | tris)
@@ -792,7 +809,7 @@ class PartsEditor:
         оригиналом: по нему сборка переносит правку на строки скина"""
         from src.services.edited_vmt_service import EditedVMTService as Vmt
 
-        target = self._host.materials.vmt_target(base)
+        target = self._host.materials.vmt_target(base, team=False)
         if isinstance(target, dict):
             return
         key = target[1]
@@ -989,6 +1006,17 @@ class PartsEditor:
         Зовётся, когда приехал OBJ со своим снарядом: номера его треугольников
         знает только он
         """
+        return self.own_material(texture, lambda model: {
+            mesh: (first, len(model.uv.get(mesh) or []))
+            for mesh, first in model.late.items()}, late=True)
+
+    def own_material(self, texture: Optional[str], spans: Callable[[Any], Dict[str, Tuple[int, int]]],
+                     late: bool = False, extra: Optional[Dict[str, Any]] = None) -> str:
+        """Свой материал части на отрезки треугольников `spans(model)` -
+        {меш: (первый, конец)} - с картинкой `texture` (без неё серой). Своя
+        модель снаряда (`late`: идёт хвостом материала) и состояния из OBJ/GLB
+        (`extra` - {'state': SMD состояния}). Имя первого или ''"""
+        from src.app.custom_model_editor import set_imported
         from src.services import mesh_parts_service
         from src.services import part_materials as pm
         from src.services.edited_vmt_service import EditedVMTService
@@ -1000,22 +1028,21 @@ class PartsEditor:
                                             p.part_regions)
             if not model:
                 return ''
-            for mesh, first in model.late.items():
+            for mesh, (first, end) in spans(model).items():
                 total = len(model.uv.get(mesh) or [])
                 card = self._card_of_mesh(model, mesh)
-                if first >= total or not self._can_own(card):
+                if not 0 <= first < end <= total or not self._can_own(card):
                     continue
                 taken = [*model.materials, *p.part_material_names()]
                 name = pm.next_name(mesh, taken, EditedVMTService.has_edited_vmt)
                 p.part_materials.setdefault(mesh, []).append(
-                    {'name': name, 'card': card, 'tris': list(range(first, total)),
-                     'total': total, 'late': first,
+                    {'name': name, 'card': card, 'tris': list(range(first, end)),
+                     'total': total, **({'late': first} if late else {}), **(extra or {}),
                      'sources': pm.sources_of_obj(self._host._obj_path)})
                 p.sync_part_cards()
                 image = (texture if texture and os.path.isfile(texture)
                          else self._plain_image())
-                for team in self._teams(card):
-                    self._put_slot_texture(name, image, 0, team)
+                set_imported(p.textures, name, image)
                 key = self._host._card_key(card)
                 if key in p.texture_overrides:
                     p.texture_overrides[name] = copy.deepcopy(p.texture_overrides[key])
@@ -1045,8 +1072,11 @@ class PartsEditor:
         Треугольники - отрезками [начало, сколько]: часть почти всегда лежит
         подряд (1576 номеров у обреза - 16 отрезков), а ответ уходит странице
         при каждой правке"""
-        if not self.preview.part_materials or self._host._shape_changed():
+        if not self.preview.part_materials:
             return {}
+        # В другом состоянии модели частей нет, а свой материал состояния -
+        # есть: он по его SMD (_live_entries сверяет файлы кадра)
+        changed = self._host._shape_changed()
         from src.services import mesh_parts_service
         model = mesh_parts_service.load(self._host._obj_path, self.preview.part_cuts,
                                         self.preview.part_regions)
@@ -1062,7 +1092,8 @@ class PartsEditor:
 
         view: Dict[str, Any] = {}
         for base in self.preview.part_materials:
-            live = self._live_entries(model, base) if model else []
+            live = [e for e in (self._live_entries(model, base) if model else [])
+                    if not changed or e.get('state')]
             if live:
                 view[base] = {'total': len(model.uv.get(base) or []), 'parts': [
                     {'name': e['name'], 'runs': runs(e['tris'])} for e in live]}

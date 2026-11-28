@@ -20,6 +20,7 @@ import threading
 from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
+from src.app.bodygroups_editor import BodygroupsEditor
 from src.app.build_editor import BuildEditor
 from src.app.custom_model_editor import CustomModelEditor
 from src.app.decor_editor import DecorEditor
@@ -155,6 +156,12 @@ class AppSession:
         #: Пусто - как в игре по умолчанию (целая бутылка). Только показ: в
         #: мод уходят все варианты, игра переключает их сама
         self._bodygroups: Dict[str, int] = {}
+        #: Состояния модели и своя модель каждого
+        self.states = BodygroupsEditor(self)
+        self.controller.view_overrides = self.states.view_overrides
+        # Своя модель основной части - тоже своя геометрия (карточка австралия)
+        self.preview.textures.custom_geometry = lambda: bool(
+            self.preview.custom_smd_path or self._main_model())
         #: Что ждёт OBJ, который сейчас собирается (`_on_model_ready`): свой
         #: материал своего снаряда, склейки частей после отмены. Номера
         #: треугольников нового снаряда знает только новый OBJ
@@ -341,7 +348,9 @@ class AppSession:
                   stamps=_stamps({'': texture}),
                   unused=not obj_path and self.preview.custom_vpk_unused,
                   bounds={'cx': cx, 'cy': cy, 'cz': cz, 'scale': scale},
-                  pose=item_pose_hint.for_weapon(self._shown_weapon()) if obj_path else None)
+                  pose=(item_pose_hint.for_weapon(self._shown_weapon()) or item_pose_hint.worn_custom(
+                      self.preview.weapon_key, getattr(self, '_mode', ''),
+                      bool(self.preview.custom_smd_path))) if obj_path else None)
 
     def _fail(self, error: str) -> None:
         """
@@ -768,7 +777,9 @@ class AppSession:
         # Та же сцена уже в кадре - меняем ОДНИ ДОРОЖКИ. Меш, скелет и
         # текстуры у одного оружия те же, и пересобирать их ради выбора
         # анимации значит каждый раз заново распаковывать текстуры
-        if not full and self.viewmodel.shows(key, mode, decor_smd):
+        # Свои модели и выбранное состояние - только у игровой модели оружия
+        states = {} if custom_smd else self.states.fp_args()
+        if not full and self.viewmodel.shows(key, mode, decor_smd, states):
             self.viewmodel.load_clip(key, mode, paths['misc_vpk'],
                                      paths['textures_vpk'], paths['root'],
                                      action=action, lang=lang)
@@ -787,7 +798,7 @@ class AppSession:
                             custom_smd=custom_smd, keep_materials=keep,
                             decor_smd=decor_smd,
                             decor_prefix=decor['decor_prefix'],
-                            mod_vpk=mod_vpk)
+                            mod_vpk=mod_vpk, states=states)
         return {'started': True, 'action': action, 'rig': _viewmodel_rig()}
 
     def leave_first_person(self) -> Dict[str, Any]:
@@ -1179,7 +1190,7 @@ class AppSession:
         from src.services import normal_map
 
         # У своей геометрии развёртка другая: родная нормаль легла бы мимо
-        if self.preview.custom_smd_path:
+        if self.preview.custom_smd_path or self._main_model():
             return None
         vmt = self.materials.open_vmt(material)
         paths = self.tf2_paths()
@@ -1545,6 +1556,7 @@ class AppSession:
         from src.services import work_keeper
         with self._lock:
             had_custom = bool(self.preview.custom_smd_path)
+            had_parts = bool(self.preview.part_models)
             was_decor = self.decor.shapes()
             work_keeper.forget(self.preview, self._work_key())
             # Стили шапки - тот же предмет: оставить их правки значило бы
@@ -1554,6 +1566,8 @@ class AppSession:
         # оставалась до перезагрузки предмета
         if had_custom:
             self.custom_model.drop_custom_model(lang)
+        elif had_parts:
+            self._reload_item(lang)        # свои модели состояний и основной части
         self.decor.reshow(was_decor, lang)
         return self.view_state()
 
@@ -1574,7 +1588,8 @@ class AppSession:
         if not self._restore_work(asked=True):
             return {'error': 'Сохранённых правок у этого предмета нет'}
         # В работе была своя модель - в кадре должна стоять она, а не игровая
-        self.custom_model.restore(lang)
+        if not self.custom_model.restore(lang) and self.preview.part_models:
+            self._reload_item(lang)        # свои модели состояний и основной части
         self.decor.reshow(was_decor, lang)
         # Вместе с правками вернулись и снимки соседних стилей - пометить
         return {**self.view_state(), 'edited_styles': sorted(self._hat_styles)}
@@ -1769,7 +1784,8 @@ class AppSession:
             'card_scene': {c: self.preview.scene_names(c)
                            for c in self.preview.textures.material_names},
             'paint': self._paint,
-            'materials': self.preview.card_materials(),
+            # Только то, что в кадре: у состояний модели свои материалы
+            'materials': self.states.album(self.preview.card_materials()),
             # Меши, которые носят ВЫБРАННУЮ карточку (маски маскировки: девять
             # текстур на одну голову). Пусто - обычное «карточка = материал»
             'card_mesh': self.preview.card_mesh(),
@@ -1798,7 +1814,8 @@ class AppSession:
             'custom_keep': bool(self.preview.custom_smd_path
                                 and self.preview.custom_keep_materials),
             # Своя геометрия в кадре - можно предложить вернуть игровую
-            'has_custom': bool(self.preview.custom_smd_path),
+            'has_custom': bool(self.preview.custom_smd_path
+                               or (self._main_model() and self.states.main_state()[0] == '')),
             # Геометрия не стоковая - своя модель или модель из мода VPK:
             # гирлянду на ней есть смысл подгонять
             'custom_geometry': self._custom_geometry(),
@@ -1820,6 +1837,9 @@ class AppSession:
             'style_candidates': self.preview.style_candidates(),
             # Состояния модели (бодигруппы): переключатель под кадром
             'bodygroups': self.bodygroups(),
+            # Свой материал состояния из OBJ/GLB: карточка подписана состоянием
+            'state_cards': self.states.card_labels(),
+            'state_fit': self.states.shown_fit(),
             # Праздничная версия: какие гирлянды есть и какая включена
             'festive_options': self.decor.festive_options(),
             'festive': (self.decor.kind
@@ -1955,59 +1975,8 @@ class AppSession:
         return self.view_state()
 
     def bodygroups(self) -> List[Dict[str, Any]]:
-        """
-        Переключаемые состояния показанной модели: [{name, variants, chosen}]
-
-        `$bodygroup` с двумя и более вариантами - переключатель, который игра
-        дёргает сама (бутылка после крита разбивается, у кабера отлетает
-        набалдашник). Превью показывает один вариант, и посмотреть остальные
-        иначе нельзя. Только у оружия и шапок: у тел классов групп десятки, и
-        основной меш там выбирается своими правилами
-        """
-        from src.data.item_kinds import kind_of
-        from src.services import decompile_cache
-        from src.services.model_build_service import ModelBuildService
-
-        key = self.preview.weapon_key
-        mode = getattr(self, '_mode', '')
-        kind = kind_of(mode)
-        if (not key or not (kind.is_weapon or kind.is_hat)
-                or self.preview.custom_smd_path or self.preview.custom_vpk_mode):
-            return []
-        qc = decompile_cache.find_cached_qc_for_weapon(key)
-        if not qc:
-            return []
-        from src.services import smd_service
-
-        own = {part.lower() for part in self.preview.part_models}
-        # Основной меш превью показывает всегда, даже когда он сам лежит в
-        # бодигруппе после «пусто» (бассейн пиро): его кнопка должна гореть
-        main = os.path.basename(smd_service.find_reference_smd(
-            os.path.dirname(qc), key) or '').lower()
-        out = []
-        for name, variants in ModelBuildService.extract_bodygroups(qc):
-            if len(variants) < 2:
-                continue
-            # Снаряд в оружии (граната, ракета, стрела): в кадре он виден,
-            # пока его не скрыли, - его правят, своя модель меняет его
-            shown = ModelBuildService.projectile_variant(name, variants)
-            if shown is None:
-                shown_main = next((i for i, v in enumerate(variants)
-                                   if v and os.path.basename(v).lower() == main), 0)
-            part = (os.path.splitext(os.path.basename(variants[shown]))[0].lower()
-                    if shown is not None else '')
-            out.append({
-                'name': name,
-                'chosen': int(self._bodygroups.get(
-                    name, shown if shown is not None else shown_main)),
-                'variants': ([('виден' if v else 'скрыт') for v in variants]
-                             if shown is not None
-                             else [_variant_label(v, key) for v in variants]),
-                'default': shown if shown is not None else shown_main,
-                'projectile': shown is not None,
-                'custom': bool(part and part in own),
-            })
-        return out
+        """Переключаемые состояния показанной модели - src/app/bodygroups_editor.py"""
+        return self.states.groups()
 
     def set_bodygroup(self, name: str = '', variant: int = 0,
                       lang: str = 'ru') -> Dict[str, Any]:
@@ -2196,7 +2165,13 @@ class AppSession:
     def _custom_geometry(self) -> bool:
         """В кадре не стоковая геометрия: своя модель или MDL из мода"""
         p = self.preview
-        return bool(p.custom_smd_path or (p.custom_vpk_mode and p.custom_vpk_own_model))
+        return bool(p.custom_smd_path or (p.custom_vpk_mode and p.custom_vpk_own_model)
+                    or self._main_model())
+
+    def _main_model(self) -> Optional[str]:
+        """Своя модель основной части оружия («Только форма») или None"""
+        states = getattr(self, 'states', None)
+        return states.main_model() if states else None
 
 
     def warm_up(self, root: str = '') -> None:
@@ -2258,34 +2233,10 @@ def _part_smd(path: str, part_smd: str, out_dir: str):
     Raises:
         mesh_import_service.MeshImportError: модель не читается или не влезет
     """
-    import shutil
+    from src.services import part_model_import
 
-    from src.services import mesh_import_service
-
-    if path.lower().endswith('.smd'):
-        try:
-            with open(path, encoding='utf-8') as f:
-                ok = 'triangles' in f.read()
-        except (OSError, UnicodeDecodeError):
-            ok = False
-        if not ok:
-            raise mesh_import_service.MeshImportError('SMD не читается: нет треугольников')
-        return shutil.copy2(path, os.path.join(out_dir, os.path.basename(path))), None, None
-    mesh = mesh_import_service.load_mesh(path)
-    simplified = None
-    if mesh_import_service.over_limits(mesh):
-        before = mesh.triangle_count
-        mesh = mesh_import_service.simplify(mesh)
-        simplified = (before, mesh.triangle_count)
-    problem = mesh_import_service.check_limits(mesh)
-    if problem:
-        raise mesh_import_service.MeshImportError(problem)
-    fit = mesh_import_service.fit_into(mesh.corners[:, :3],
-                                       mesh_import_service.smd_points(part_smd))
-    out = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0] + '.smd')
-    textured = [(count, mesh.textures[name]) for name, _, count in mesh.groups
-                if mesh.textures.get(name)]
-    texture = max(textured)[1] if textured else None
-    return mesh_import_service.write_smd(mesh, out, fit), texture, simplified
+    done = part_model_import.import_part(
+        path, out_dir, target=None if path.lower().endswith('.smd') else part_smd)
+    return done.smd, done.texture, done.simplified
 
 

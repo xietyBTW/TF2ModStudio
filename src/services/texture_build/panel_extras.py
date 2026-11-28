@@ -138,12 +138,10 @@ def render_panel_extras(extras: dict, fixed_handled, ctx, slots, _eff) -> None:
     # иначе пропадают кубмапа и блеск. Кладём его заранее: рендер ниже
     # VMT не перезаписывает, а $basetexture уже смотрит на наш VTF.
     # Правленый в редакторе VMT важнее - его рендер возьмёт сам
-    from src.services.edited_vmt_service import EditedVMTService
     for _pet_name in extras:
         if not qc_skin_parser.is_australium(_pet_name or ''):
             continue
-        _edited = EditedVMTService.get_edited_vmt(_pet_name.lower())
-        if _edited and os.path.exists(_edited):
+        if game_source.edited_vmt(_pet_name.lower()):
             continue
         _v_vmt = slots.vmt(_pet_name.lower())   # как у рендера ниже
         _orig = game_source.find_vmt_or_red(_pet_name, ctx, slots)
@@ -291,14 +289,7 @@ def render_extra_texture(
         # Пер-материальный отредактированный VMT (если пользователь правил его
         # для этого материала) - копируем его, затем чиним путь $basetexture
         # под наш VTF/пропатченный cdmaterials. Иначе - обычная генерация
-        from src.services.edited_vmt_service import EditedVMTService
-        _edited = EditedVMTService.get_edited_vmt(name)
-        if _edited and os.path.exists(_edited):
-            copy_file_safe(_edited, out_vmt)
-            VMTService.update_vmt_basetexture_path(
-                str(out_vmt), patched_cdmaterials_path, name)
-            logger.info(f"Доп.материал '{name}': использован отредактированный VMT")
-        else:
+        if not game_source.put_edited_vmt(name, out_vmt, None, patched_cdmaterials_path):
             game_source.write_material_vmt(out_vmt, vmt_path, patched_cdmaterials_path, name)
     if fps:
         VMTService.enable_animated_basetexture(str(out_vmt), fps)

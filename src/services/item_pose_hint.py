@@ -117,10 +117,41 @@ def for_weapon(weapon: str) -> Optional[Dict[str, List[float]]]:
     """
     if not weapon:
         return None
+    from src.data.weapon_quirks import ITEM_POSE_BASIS
     from src.services import decompile_cache
 
+    if weapon in ITEM_POSE_BASIS:
+        return {"basis": ITEM_POSE_BASIS[weapon]}
     qc = decompile_cache.find_cached_qc_for_weapon(weapon)
     return pose_hint(qc) if qc else None
+
+
+def worn_custom(key: str, mode: str, custom: bool) -> Optional[Dict[str, dict]]:
+    """
+    Поза кадра своей модели надеваемого предмета (шапка, ботинки) или None
+
+    Обычный кадр ставит такой предмет на игрока прямо в вершинах
+    (cosmetic_pose). Кадр подгонки так нельзя: числа подгонки - в осях SMD
+    предмета, и своя модель с призраком приходят в них же. Поэтому тот же
+    перенос на игрока отдаётся вьюверу поворотом всей модели, как подсказка
+    сторон у оружия. Перенос жёсткий: его поворот и есть поза
+    """
+    import os
+
+    from src.data.item_kinds import kind_of
+    from src.services import cosmetic_pose, decompile_cache, smd_service
+
+    qc = decompile_cache.find_cached_qc_for_weapon(key) if custom and key else None
+    k = kind_of(mode)
+    if not qc or not (k.worn_on_player or (k.is_weapon and worn_on_player(qc))):
+        return None
+    t = cosmetic_pose.anchor_transform(smd_service.find_reference_smd(os.path.dirname(qc), key))
+    if t is None:
+        return None
+    rows = [t[0:3], t[4:7], t[8:11]]
+    back = _to_obj(rows[1])
+    return {"basis": {"right": _to_obj(rows[0]), "up": _to_obj(rows[2]),
+                      "back": [-x for x in back]}}
 
 
 def shown_on_player(kind, model) -> bool:

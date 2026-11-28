@@ -180,8 +180,11 @@
   justify-content: space-between;
   gap: var(--gap);
   padding: 8px 0 0;
+  /* В узкой панели кнопка уходит строкой ниже, а не сжимает текст в столбик */
+  flex-wrap: wrap;
 }
-.stylebar .label { text-transform: none; letter-spacing: .04em; font-size: 11px; }
+.stylebar .label { text-transform: none; letter-spacing: .04em; font-size: 11px; flex: 1 1 16em; }
+.stylebar .textbtn { margin-left: auto; }
 
 /* Крестик «убрать из стиля» стоит рядом с шестерёнкой кадра */
 .frame__off { font-size: 14px; }

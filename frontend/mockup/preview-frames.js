@@ -77,22 +77,6 @@ export function frameNode(name) {
   return fig;
 }
 
-/** Добавляет один кадр в конец альбома, не трогая остальные */
-export function addFrame(name, png) {
-  const tab = document.createElement('button');
-  tab.className = 'mattab';
-  tab.textContent = name;
-  stage.tabs.appendChild(tab);
-
-  const fig = frameNode(name);
-  fig.querySelector('.frame__name').textContent = name;
-  fig.querySelector('.frame__img').appendChild(frameImage(name, png));
-  stage.album.appendChild(fig);
-
-  bindAlbum();
-  goTo(frames.length - 1);        // сразу показываем то, что построили
-}
-
 //: {имя_карточки: подпись} - мод из VPK называет текстуры по VTF, а человеку
 //: показывает понятное имя. Пусто у обычных моделей
 export let cardTitles = {};
@@ -110,6 +94,9 @@ export function cardTitle(name) {
   // Карточка варианта встаёт на место главной, пока он включён: подпись
   // называет вариант, а не материал - имя материала есть в подсказке
   if (/_(gold|australium)$/i.test(name)) return 'Australium';
+  // Свой материал состояния (надкушенная плитка из OBJ) - по состоянию
+  const state = lastView?.state_cards?.[name];
+  if (state) return t(`Состояние: ${state}`);
   // Материал части: номер тот же, что метка на её чипах в списке частей;
   // имя материала (оно нужно для VMT) - в подсказке
   for (const spec of Object.values(lastView?.part_materials || {})) {

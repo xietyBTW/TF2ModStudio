@@ -109,10 +109,19 @@ class ViewmodelPreviewWorker(BaseWorker):
         decor_prefix: str = "deco:",
         mod_vpk_path: str = "",
         lang: str = 'en',
+        part_models: Optional[dict] = None,
+        bodygroups: Optional[dict] = None,
+        state_specs: Optional[list] = None,
         parent=None,
     ):
         super().__init__(parent)
         self.weapon_key = weapon_key
+        #: Свои модели деталей и состояний {SMD: свой SMD}, выбранное
+        #: состояние {группа: вариант} и материалы частей (спеки
+        #: part_materials) - как в превью предмета и в моде
+        self.part_models = dict(part_models or {})
+        self.bodygroups = dict(bodygroups or {})
+        self.state_specs = list(state_specs or [])
         #: Чужой мод из VPK, чей меш в руке: текстуры его материалов лежат в
         #: нём, а не в игре - без него модель в руке была белой
         self.mod_vpk_path = mod_vpk_path or ""
@@ -197,6 +206,7 @@ class ViewmodelPreviewWorker(BaseWorker):
             if parts is None:
                 return                       # причину уже сообщили
             weapon_dir, arms_dir, anims_dir = parts
+            weapon_dir = self._with_own_states(weapon_dir)
 
             self.progress.emit(self._p['pose'])
             sequence = self._find_sequence(anims_dir, self._profile)
@@ -415,9 +425,10 @@ class ViewmodelPreviewWorker(BaseWorker):
         merge_bones = list(weapon_qc.bonemerge) if weapon_qc else None
         # Бодигруппы всегда игровые, и отсекать основной меш надо тоже по
         # игровому пути: с кастомной моделью weapon_smd указывает во временную
-        # папку, и оригинал прошёл бы в сцену вторым мешем поверх своего
+        # папку, и оригинал прошёл бы в сцену вторым мешем поверх своего.
+        # Выбранное состояние (надкушенный Далокош) - и в руке
         weapon_extra = _default_body_parts(
-            weapon_dir, smd_service.find_reference_smd(weapon_dir, self._hand_key))
+            weapon_dir, self._main_smd(weapon_dir), choice=self.bodygroups)
         arms_extra = _default_body_parts(arms_dir, arms_smd)
         carrier_smd, carrier_extra, carrier_dir = self._carrier_smd()
 
@@ -461,7 +472,7 @@ class ViewmodelPreviewWorker(BaseWorker):
         ровно то, что попадёт в игру. Не получилось - показываем игровой меш и
         пишем в лог: превью не повод отменять показ
         """
-        game_smd = smd_service.find_reference_smd(weapon_dir, self._hand_key)
+        game_smd = self._main_smd(weapon_dir)
         # Своя модель заменяет сам предмет (рюкзак), а не то, что в руке
         if not self.custom_smd_path or not game_smd or self._hand_key != self.weapon_key:
             return game_smd or ""
@@ -481,6 +492,32 @@ class ViewmodelPreviewWorker(BaseWorker):
         logger.info(f"[fp] {self.weapon_key}: в руке кастомная модель "
                     f"{os.path.basename(self.custom_smd_path)}")
         return merged
+
+    def _main_smd(self, weapon_dir: str) -> str:
+        """Основной меш оружия - выбранного состояния, как в превью предмета:
+        reference бывает не тем вариантом, что игра рисует по умолчанию
+        (у Далокоша - надкушенная плитка)"""
+        from src.services import smd_locator
+        main = smd_service.find_reference_smd(weapon_dir, self._hand_key)
+        if not main or self._hand_key != self.weapon_key:
+            return main or ""
+        return smd_locator.swap_reference_for_choice(main, [], self.bodygroups,
+                                                     qc_skin_parser.load_model)
+
+    def _with_own_states(self, weapon_dir: str) -> str:
+        """Копия разборки оружия со своими моделями деталей и состояний и с
+        их своими материалами - иначе в руке была бы игровая геометрия. Кэш
+        разборки общий, правится копия"""
+        if not (self.part_models or self.state_specs) or self._hand_key != self.weapon_key:
+            return weapon_dir
+        from src.services import part_materials
+        from src.services.preview_3d_worker import with_part_models
+        copy = with_part_models(weapon_dir, self.part_models,
+                                os.path.join(self._preview_dir or "", "weapon"))
+        model = qc_skin_parser.load_model(copy)
+        if self.state_specs and model is not None:
+            part_materials.apply_to_model(model.qc_path, self.state_specs)
+        return copy
 
     def _carrier_smd(self) -> tuple:
         """(меш носителя, его бодигруппы, папка) либо ("", [], "")

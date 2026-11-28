@@ -13,8 +13,6 @@
 
 from __future__ import annotations
 
-import os
-import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -70,12 +68,10 @@ class BuildWithoutTextureTests(unittest.TestCase):
         self.assertTrue(request.main_from_game)
 
     def test_vmt_edit_alone_is_a_change(self):
-        with tempfile.NamedTemporaryFile(suffix='.vmt', delete=False) as f:
-            vmt = f.name
-        try:
-            res, request = _build(_session(), edited_vmt=vmt)
-        finally:
-            os.unlink(vmt)
+        # Правка синего тоже правка: на какой команде её сделали, неважно
+        s = _session()
+        s.preview.vmt.texts = {'c_pistol_blue': '"VertexLitGeneric"\n{\n}\n'}
+        res, request = _build(s)
         self.assertTrue(res.get('started'), res)
         self.assertTrue(request.main_from_game)
 

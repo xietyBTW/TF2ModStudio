@@ -311,10 +311,11 @@ function afterBrace(text) {
  * несохранённые изменения.
  */
 function markVmtState() {
-  const changed = vmtText.value !== vmtState.original;
+  const changed = vmtText.value !== vmtState.saved;
   if (changed) { vmtSay('● Есть несохранённые изменения', 'warn'); return; }
   vmtSay(vmtState.custom ? 'Используется свой VMT'
-                         : 'Показывается оригинал из игры');
+    : vmtState.like ? 'Как у красной: её правка на синей текстуре'
+      : 'Показывается оригинал из игры');
 }
 
 /**
@@ -335,7 +336,9 @@ export async function openVmtEditor({ only } = {}) {
   // `game` - игровой оригинал на всё время окна: `original` после сохранения
   // становится сохранённым текстом, а эффекту нужна родная текстура
   const all = single ? null : allMaterials();
-  vmtState = { material: res.material, original: res.original,
+  // `saved` - что сейчас уходит в сборку: от него считается «есть
+  // несохранённые». У синего без своей правки это правка красного
+  vmtState = { material: res.material, saved: res.content, like: Boolean(res.like_red),
                custom: Boolean(res.edited), game: res.original,
                all: all && all.length > 1 ? all : null,
                // Текст до правки: из разницы с ним остальным материалам
@@ -343,8 +346,10 @@ export async function openVmtEditor({ only } = {}) {
                before: res.content };
   // Куда пойдёт правка - видно сразу: режим задаёт шестерёнка, а её на
   // экране редактора нет
+  // Синий без своей правки показан с правкой красного: сохранишь - станет своим
+  const name = res.like_red ? t(`${res.material} · как красная`) : res.material;
   document.getElementById('vmt-mat').textContent = vmtState.all
-    ? t(`${res.material} · все материалы (${vmtState.all.length})`) : res.material;
+    ? t(`${name} · все материалы (${vmtState.all.length})`) : name;
   vmtText.value = res.content;
   paintVmt();
   markVmtState();
@@ -359,20 +364,19 @@ export async function openVmtEditor({ only } = {}) {
 }
 
 document.getElementById('vmt-save').addEventListener('click', async () => {
-  // Оригинал отправляем вместе с правкой: Python фиксирует его бэкапом один
-  // раз, иначе «как в игре» после второй правки вернуло бы первую
+  // Игровой оригинал отправляем вместе с правкой: Python фиксирует его
+  // бэкапом один раз, по нему работает «как в игре»
   const res = vmtState.all
     ? await api.saveVmtAll(vmtState.material, vmtText.value, vmtState.before,
                            vmtState.game, vmtState.all)
-    : await api.saveVmt(vmtState.material, vmtText.value, vmtState.original);
+    : await api.saveVmt(vmtState.material, vmtText.value, vmtState.game);
   if (res.error) { vmtSay(res.error, 'bad'); return; }
   vmtText.value = res.content;
   paintVmt();
-  // Сохранённое становится новым «оригиналом» окна: иначе маркер «есть
-  // несохранённые» висел бы сразу после сохранения
-  vmtState.original = res.content;
+  vmtState.saved = res.content;
   vmtState.before = res.content;
   vmtState.custom = true;
+  vmtState.like = false;
   document.getElementById('vmt-reset').hidden = false;
   vmtSay(...spreadReport(res.spread));
 });
@@ -401,14 +405,18 @@ document.getElementById('vmt-reset').addEventListener('click', async () => {
   const res = vmtState.all ? await api.resetVmtAll(vmtState.all)
                            : await api.resetVmt(vmtState.material);
   if (res.error) { vmtSay(res.error, 'bad'); return; }
-  // Игровой оригинал, а не `original`: после сохранения там сама правка
-  vmtText.value = vmtState.game;
-  vmtState.original = vmtState.game;
-  vmtState.before = vmtState.game;
+  // Что теперь уйдёт в сборку - у Python: синий без своей правки снова
+  // берёт правку красного, остальные - игровой оригинал
+  const now = await api.openVmt(vmtState.material);
+  vmtText.value = now.error ? vmtState.game : now.content;
+  vmtState.saved = vmtText.value;
+  vmtState.before = vmtText.value;
+  vmtState.like = Boolean(now.like_red);
   paintVmt();
   vmtState.custom = false;
   document.getElementById('vmt-reset').hidden = !vmtState.all;
-  vmtSay('Правка удалена, показан игровой оригинал');
+  vmtSay(vmtState.like ? 'Правка синей удалена: как у красной'
+                       : 'Правка удалена, показан игровой оригинал');
 });
 
 document.getElementById('vmt-insert').addEventListener('click', insertMenu);

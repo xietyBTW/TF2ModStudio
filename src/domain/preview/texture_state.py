@@ -420,17 +420,17 @@ class PreviewTextureState:
     def blu_choices(self) -> Dict[str, str]:
         """{карточка: 'game' | 'red' | 'own'} у карточек со своей синей в
         открытом слоте, пока показана синяя команда - и у игровой командной,
-        и у сделанной командной (_blue_card)"""
+        и у сделанной командной (_blue_card), и у материалов частей"""
         if self.active_team != Team.BLU:
             return {}
         red, blue = self.row_for(Team.RED), self.row_for(Team.BLU)
         out: Dict[str, str] = {}
-        for mat in self.material_names:
+        for mat in [*self.material_names, *self.part_cards]:
             if not self._blue_card(mat, red):
                 continue
             own = self.own_at(mat, blue, Team.BLU)
-            out[mat] = ('own' if own and own != self.own_at(mat, red, Team.RED)
-                        else 'red' if self._like_key(mat, red) in self.blu_like_red else 'game')
+            out[mat] = ('own' if own and own != self.own_at(mat, red, Team.RED)  # копия красной - как красная
+                        else 'red' if own or self._like_key(mat, red) in self.blu_like_red else 'game')
         return out
 
     def has_upload(self, mat: str) -> bool:

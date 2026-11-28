@@ -163,7 +163,7 @@ The buttons on the bottom right of the model view work on the model itself:
 | Button | When it appears | What it does |
 |---|---|---|
 | **Replace model** | Anything with a model except class bodies | Loads your own SMD, OBJ, GLB or glTF instead of the game model. See [Custom models](custom-models.md). |
-| **Scale & fit** | A custom model is loaded | Shows a translucent copy of the original and lets you move, rotate and scale your model to match it. |
+| **Fit the model** | A custom model is loaded | Shows a translucent copy of the original and lets you move, rotate and scale your model to match it. |
 | **Edit QC** | A custom model loaded with its own materials and bones | Opens the model's compile script. |
 | **Make team-colored** | The item has no team variant and can get one | Adds RED and BLU versions. |
 | **Split into parts** | Models that came from decompiling: weapons, cosmetics, bodies, hands | Opens painting by parts. See [Painting by parts](model-parts.md). |

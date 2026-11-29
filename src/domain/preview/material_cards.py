@@ -76,3 +76,14 @@ def misc_material_names(material_names: Iterable[str],
         seen.add(low)
         out.append(name)
     return out
+
+
+def single_name(p) -> str:
+    """Настоящее имя материала одноматериальной модели для подписи карточки
+    (её ключ служебный). В стиле - материал его строки. Пусто - имени нет"""
+    from src.domain.preview.texture_state import SINGLE_TEX_KEY
+
+    table = p.textures.table
+    if p.textures.material_names != [SINGLE_TEX_KEY] or not table:
+        return ''
+    return table.name_at(p.active_style, 0) or table.rows[0][0]

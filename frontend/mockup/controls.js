@@ -20,7 +20,7 @@ import { sel, applyToolsMenu } from './catalog.js';
 import { buildParams, checkName } from './build.js';
 import { openMaterialMaps } from './maps.js';
 import { openVmtEditor } from './vmt.js';
-import { applyView, markEditedStyles } from './preview.js';
+import { applyView, markEditedStyles, cardTitle } from './preview.js';
 import { syncParts } from './parts.js';
 import { syncNormal } from './normals.js';
 import { shootCover, layFlat } from './cover-shot.js';
@@ -277,8 +277,7 @@ async function enterTextureEdit(material) {
   }
   // Показываем то же имя, что на вкладке: служебный ключ человеку ничего
   // не говорит
-  document.getElementById('editmat').textContent =
-    material === SINGLE_TEX ? 'текстура' : material;
+  document.getElementById('editmat').textContent = cardTitle(material);
   // Панель сборки сама не открывается: правку видно по горящей
   // шестерёнке, а открытая панель покажет плашку с именем материала
   editbar.hidden = false;

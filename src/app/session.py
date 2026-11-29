@@ -37,6 +37,7 @@ from src.app.preview_controller import (
     Preview3DController, SkinDetectController, SkyboxController,
     ViewmodelController, VpkModController,
 )
+from src.domain.preview import material_cards
 from src.domain.preview.session import PreviewSession
 from src.domain.preview.vmt_edits import VmtEdits
 from src.data.item_kinds import kind_of
@@ -1786,6 +1787,7 @@ class AppSession:
             'paint': self._paint,
             # Только то, что в кадре: у состояний модели свои материалы
             'materials': self.states.album(self.preview.card_materials()),
+            'single_name': material_cards.single_name(self.preview),
             # Меши, которые носят ВЫБРАННУЮ карточку (маски маскировки: девять
             # текстур на одну голову). Пусто - обычное «карточка = материал»
             'card_mesh': self.preview.card_mesh(),

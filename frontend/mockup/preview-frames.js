@@ -87,13 +87,11 @@ export function setCardTitles(titles) { cardTitles = titles; }
 
 /** Как подписать карточку: служебный ключ и имена мода - особые случаи */
 export function cardTitle(name) {
-  if (name === SINGLE_TEX) return 'текстура';
+  // Ключ служебный, настоящее имя материала знает Python
+  if (name === SINGLE_TEX) return lastView?.single_name || 'текстура';
   // Карточка гирлянды: `deco:<вид>/<материал>` - вид подписью, материал как есть
   const decor = /^deco:([^/]+)\/(.+)$/.exec(name || '');
   if (decor) return t('Гирлянда: {}').replace('{}', decor[2]);
-  // Карточка варианта встаёт на место главной, пока он включён: подпись
-  // называет вариант, а не материал - имя материала есть в подсказке
-  if (/_(gold|australium)$/i.test(name)) return 'Australium';
   // Свой материал состояния (надкушенная плитка из OBJ) - по состоянию
   const state = lastView?.state_cards?.[name];
   if (state) return t(`Состояние: ${state}`);

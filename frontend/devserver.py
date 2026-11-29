@@ -415,6 +415,10 @@ class Handler(SimpleHTTPRequestHandler):
             self._json({"result": result})
         except TypeError as exc:              # не те аргументы - вина вызова
             self._json({"error": f"{name}: {exc}"}, status=400)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            # Страница ушла раньше ответа (перезагрузка, смена раздела):
+            # отвечать некому, и это не ошибка метода
+            return
         except Exception as exc:              # noqa: BLE001 - граница транспорта
             from src.shared.logging_config import get_logger
             get_logger('frontend.server').exception(f"api {name} упал")

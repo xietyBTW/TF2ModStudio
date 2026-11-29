@@ -373,12 +373,13 @@ class EffectCatalog:
             cache = self._unusual_cache = {}
         if lang not in cache:
             paths = self._host.tf2_paths()
-            items_game = get_items_game_path(paths['root'])
             try:
-                text = open(items_game, encoding='utf-8', errors='replace').read()
-            except OSError:
+                # Без папки игры таблицы нет, а редактор частиц работает
+                text = open(get_items_game_path(paths['root']),
+                            encoding='utf-8', errors='replace').read()
+            except (KeyError, OSError):
                 text = ''
-            loc = parse_localization(paths['root'],
-                                     'russian' if lang == 'ru' else 'english')
+            loc = (parse_localization(paths['root'], 'russian' if lang == 'ru' else 'english')
+                   if 'root' in paths else {})
             cache[lang] = unusual_effects.parse(text, loc)
         return cache[lang]

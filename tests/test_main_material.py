@@ -194,6 +194,18 @@ end
         self.assertEqual(weights.get("body"), 2)
         self.assertEqual(weights.get("chute"), 2)
 
+    def test_weights_follow_a_replaced_mesh_beside_the_same_qc(self):
+        """Своя модель детали подменяет SMD рядом с тем же QC: счёт по
+        недописанному файлу не должен остаться в кэше (Полудзатоити)"""
+        import os
+        qc = self.dir / "katana.qc"
+        qc.write_text('$bodygroup "body"\n{\n\tstudio "katana.smd"\n}\n', encoding="utf-8")
+        smd = self._smd("katana.smd", "version 1\nnodes\nend\ntriangles\nend\n")
+        self.assertEqual(mesh_material_weights(str(qc)), {})
+        self._smd("katana.smd", self.SMD)
+        os.utime(smd, (os.path.getatime(smd), os.path.getmtime(smd) + 5))
+        self.assertEqual(mesh_material_weights(str(qc)).get("body"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

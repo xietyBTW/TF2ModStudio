@@ -500,18 +500,22 @@ def mesh_material_weights(qc_path: str) -> Dict[str, int]:
     """
     if not qc_path or not os.path.isfile(qc_path):
         return {}
+    from src.services.model_build_service import ModelBuildService
+    from src.services.smd_service import SMDService
     try:
-        key = (os.path.abspath(qc_path), os.path.getmtime(qc_path))
+        smds = ModelBuildService.extract_all_mesh_smds(qc_path)
+        # Ключ - и сами меши: своя модель детали подменяет SMD рядом с тем же
+        # QC, и счёт по прежнему (или недописанному) файлу оставался в кэше -
+        # пустой счёт пускал в карточки столбцы, которых на модели нет
+        key = (os.path.abspath(qc_path), os.path.getmtime(qc_path),
+               tuple((s, os.path.getmtime(s), os.path.getsize(s)) for s in smds))
     except OSError:
         return {}
     cached = _WEIGHTS_CACHE.get(key)
     if cached is not None:
         return cached
     try:
-        from src.services.model_build_service import ModelBuildService
-        from src.services.smd_service import SMDService
-        weights = SMDService.material_triangle_counts(
-            ModelBuildService.extract_all_mesh_smds(qc_path))
+        weights = SMDService.material_triangle_counts(smds)
     except Exception as exc:
         logger.debug(f"mesh_material_weights({os.path.basename(qc_path)}): {exc}")
         weights = {}

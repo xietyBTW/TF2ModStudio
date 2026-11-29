@@ -23,6 +23,14 @@ from src.services import work_store  # noqa: E402
 
 work_store.WORK_DIR = Path(_RUN_TMP) / 'work'
 
+# Конфиг - тоже: тесты читали настройки человека (его чёрный список материалов
+# прятал «Прочее» у теста превью), а пишущие в конфиг могли их затереть
+from src.config.app_config import AppConfig  # noqa: E402
+
+AppConfig.CONFIG_DIR = Path(_RUN_TMP) / 'config'
+AppConfig.CONFIG_FILE = AppConfig.CONFIG_DIR / AppConfig.CONFIG_FILE.name
+AppConfig.invalidate_cache()
+
 # Запас превью на диске выключен: тесты подменяют декодер VTF и пишут разные
 # модели в один путь, а запись прошлого прогона ответила бы вместо них. Свои
 # тесты запаса включают его во временной папке

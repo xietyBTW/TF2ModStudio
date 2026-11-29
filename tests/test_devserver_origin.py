@@ -87,3 +87,26 @@ class SameOriginTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoneClientTest(unittest.TestCase):
+    """Страница ушла раньше ответа (перезагрузка): это не падение метода"""
+
+    def test_closed_connection_is_not_an_error(self):
+        import io
+        from unittest.mock import patch
+
+        class Gone(io.BytesIO):
+            def write(self, _data):
+                raise ConnectionAbortedError(10053, "разорвано")
+
+        h = devserver.Handler.__new__(devserver.Handler)
+        h.path = "/api/ping_gone"
+        h.headers = {"Host": "127.0.0.1:1", "Content-Length": "2"}
+        h.rfile, h.wfile = io.BytesIO(b"{}"), Gone()
+        h.request_version, h.requestline, h.command = "HTTP/1.1", "POST /", "POST"
+        h.client_address = ("127.0.0.1", 0)
+        h.send_response = h.send_header = h.end_headers = lambda *a, **k: None
+        with patch.dict(devserver.ALLOWED, {"ping_gone": lambda: 1}), \
+                self.assertNoLogs("tf2_skin_generator.frontend.server", level="ERROR"):
+            h.do_POST()

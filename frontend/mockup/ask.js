@@ -106,9 +106,10 @@ export function ask({ title, text = '', value = null, list = null, multi = false
       const first = listEl.querySelector('.ask__item:not([hidden])');
       if (first) first.dispatchEvent(new MouseEvent(multi ? 'click' : 'dblclick'));
     };
-    // Один выбор из списка: пока ничего не выбрано, отвечать нечем - кнопка
-    // выключена, иначе «Ответить» без выбора выглядел бы как ответ
-    okBtn.disabled = Boolean(list && !multi);
+    // Пока ничего не выбрано, отвечать нечем - кнопка выключена, иначе
+    // «Добавить» без выбора закрывал окно и молча ничего не делал. Щелчок по
+    // единственному предвыбранному пункту снимает с него отметку
+    okBtn.disabled = Boolean(list && (multi ? !marks.size : true));
 
     if (list) {
       let lastGroup = null;
@@ -151,6 +152,7 @@ export function ask({ title, text = '', value = null, list = null, multi = false
             if (marks.has(value)) marks.delete(value);
             else marks.add(value);
             b.classList.toggle('is-active', marks.has(value));
+            okBtn.disabled = !marks.size;
             return;
           }
           listEl.querySelectorAll('.ask__item')

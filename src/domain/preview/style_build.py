@@ -1,0 +1,92 @@
+"""
+Строки стилей игровой таблицы скинов в сборке
+
+Правило одно для всех моделей: материал, добавленный в стиль, свой только
+у этого стиля, остальные общие с базой. Таблицу задаёт Valve, поэтому
+сборка переписывает ячейки строк стилей (style_cells):
+  • материал не в стиле, а Valve его там меняет (кровь катаны) - в ячейку
+    базовый материал: человек убрал карточку и ждёт в игре базу;
+  • материал в стиле со своей картинкой, а Valve его там не меняет - своё
+    имя `<материал>_<стиль>`, иначе картинке негде лежать в моде.
+Материал в стиле без своей картинки остаётся игровым оригиналом стиля, а
+на своей геометрии - базой: игровая картинка нарисована под стоковую
+развёртку (PreviewTextureState.underlay и answer)
+"""
+
+from typing import Dict, Iterator, List, Optional, Tuple
+
+from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN, Team
+from src.domain.preview.texture_state import is_decor
+
+
+def answer(t, material: str) -> Optional[str]:
+    """Ответ сборке на материал: на своей геометрии строка стиля без своей
+    картинки получает базу, остальное решает build_answer"""
+    slot = t.build_slot(material)
+    if slot and slot[1] and t.custom_geometry() and not t.own_at(*slot):
+        return t.underlay(*slot)
+    return t.build_answer(material)
+
+
+def _style_rows(p) -> Iterator[Tuple[int, int, str]]:
+    """(стиль, строка таблицы, команда строки) у стилей игровой таблицы:
+    у стиля бывает несколько одинаковых строк и своя синяя"""
+    table = p.textures.table
+    if p.own_styles or p.custom_vpk_mode or not table:
+        return
+    for _label, style in (p.textures.skin_info or {}).get('styles') or ():
+        style = int(style)
+        rows = set(table.style_rows(style)) | {table.blu_row(style)}
+        for row in sorted(rows - {0}):
+            if row < len(table):
+                yield style, row, Team.BLU if table.red_row(row) != row else Team.RED
+
+
+def style_cells(p) -> Tuple[Dict[int, Dict[int, str]], Dict[str, str]]:
+    """({строка: {столбец: материал}}, {новый материал: картинка}) - что
+    переписать в строках стилей $texturegroup и чем заполнить новые имена"""
+    t = p.textures
+    head = t.table.rows[0] if t.table else []
+    cells: Dict[int, Dict[int, str]] = {}
+    files: Dict[str, str] = {}
+    for style, row, team in _style_rows(p):
+        chosen = p.skin_chosen.get(style) or set()
+        line = t.table.rows[row]
+        for card in t.material_names:
+            col = t.col_of(card)
+            if is_decor(card) or not 0 <= col < min(len(head), len(line)):
+                continue
+            base, valve = head[col], line[col]
+            if card not in chosen:
+                if valve.lower() != base.lower():
+                    cells.setdefault(row, {})[col] = base
+                continue
+            own = t.own_at(card, row, team) or t.inherited(card, row, team)
+            if own and valve.lower() == base.lower():
+                name = f"{base}_{p.style_suffix(style)}{'_blue' if team == Team.BLU else ''}".lower()
+                cells.setdefault(row, {})[col] = name
+                files[name] = own
+    return cells, files
+
+
+def materials_to_ask(p) -> List[str]:
+    """
+    Материалы строк стилей, которые есть что положить в мод
+
+    Сборка спрашивает материалы базовой строки, а материал, который есть
+    только в строке стиля (`c_energydrink_purp` Критоколы), обходила - своя
+    картинка стиля в мод не попадала. Ячейки, которые style_cells заменит,
+    в модели уже не встретятся
+    """
+    t = p.textures
+    if not t.table:
+        return []
+    cells, _files = style_cells(p)
+    head = {n.lower() for n in t.table.rows[0]}
+    names: List[str] = []
+    for _style, row, _team in _style_rows(p):
+        names += [n for col, n in enumerate(t.table.rows[row])
+                  if col not in cells.get(row, {})
+                  and n.lower() not in head and n not in names]
+    return [n for n in names if not t.is_variant_material(n)
+            and answer(t, n) not in (None, EXTRA_TEX_USE_MAIN, EXTRA_TEX_USE_GAME_ORIGINAL)]

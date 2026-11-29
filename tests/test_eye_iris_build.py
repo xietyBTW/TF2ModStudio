@@ -74,8 +74,8 @@ class AskTests(unittest.TestCase):
         uploads = {"eyeball_r": "my_iris.png"}
         preview = SimpleNamespace(
             misc_materials=["scout_red_invun", "eyeball_l", "eyeball_r"],
-            eye_materials=["eyeball_l", "eyeball_r"],
-            textures=SimpleNamespace(uploaded_for_mat=uploads.get))
+            eye_materials=["eyeball_l", "eyeball_r"], own_styles=False,
+            textures=SimpleNamespace(uploaded_for_mat=uploads.get, table=None))
         editor = BuildEditor.__new__(BuildEditor)
         editor._host = SimpleNamespace(preview=preview)
         self.assertEqual(editor._misc_to_ask(), ["scout_red_invun", "eyeball_r"])

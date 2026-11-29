@@ -623,8 +623,8 @@ class VpkModelPipeline:
                              if p.stem.lower() not in before],
                             template_cdmaterials, (textures_vpk, tf2_misc_vpk),
                             own_cds=[cdmat0])
-                    kept = VpkModelPipeline._keep_untouched_style_materials(
-                        qc_p, cdmat0, vtf_dir, textures_vpk, tf2_misc_vpk,
+                    kept = VpkModelPipeline.keep_untouched_materials(
+                        qc_p, [cdmat0], vtf_dir, textures_vpk, tf2_misc_vpk,
                         str(st_root / "orig_vmt"))
                     logger.info(f"[HAT STYLE] стиль {wk}: своих текстур {written}, "
                                 f"игровых материалов {kept}")
@@ -635,36 +635,37 @@ class VpkModelPipeline:
                     )
 
     @staticmethod
-    def _keep_untouched_style_materials(
+    def keep_untouched_materials(
         qc_path: str,
-        cdmaterials: str,
+        cdmaterials: List[str],
         vtf_dir: Path,
         textures_vpk: Optional[str],
         misc_vpk: str,
         extract_dir: str,
     ) -> List[str]:
         """
-        Материалы стиля без правки - родным VMT по новому пути модели
+        Материалы $texturegroup без правки - родным VMT по новому пути модели
 
-        Модель стиля собрана заново с $cdmaterials в папке обхода и ищет там
-        все свои материалы, а не только правленые. Без копии родного VMT
+        Модель собрана заново с $cdmaterials в папке обхода и ищет там все
+        свои материалы, а не только правленые. Без копии родного VMT
         нетронутая часть стиля в игре фиолетово-чёрная (у Wanderer's Wool -
-        вторая часть «Merry..? - Bloodless»). Текстура в родном VMT указана
-        игровым путём, поэтому VTF не копируем
+        вторая часть «Merry..? - Bloodless», у Критоколы - её стиль: материала
+        нет в базовой строке, и сборка оружия о нём не спрашивает). Текстура
+        в родном VMT указана игровым путём, поэтому VTF не копируем
 
         Returns:
             Имена записанных материалов
         """
         from src.services.texture_build import game_source
 
-        model = qc_skin_parser.load_model(os.path.dirname(qc_path))
-        names = {m for row in (model.layout.all_rows if model else []) for m in row}
+        # Именно этот QC: рядом бывают другие (стили шапки, гирлянда)
+        names = {m for row in qc_skin_parser.parse_skin_layout(qc_path).all_rows for m in row}
         kept: List[str] = []
         for name in sorted(names, key=str.lower):
             target = vtf_dir / f"{name}.vmt"
             if target.exists():
                 continue
-            for cd in qc_skin_parser.resolve_cdmaterials([cdmaterials]):
+            for cd in qc_skin_parser.resolve_cdmaterials(cdmaterials):
                 src = game_source.extract_original_vmt(
                     cd, name, textures_vpk, misc_vpk, extract_dir)
                 if src and os.path.exists(src):
@@ -673,7 +674,7 @@ class VpkModelPipeline:
                     kept.append(name)
                     break
             else:
-                logger.warning(f"[HAT STYLE] нет родного VMT материала {name}")
+                logger.warning(f"нет родного VMT материала {name}")
         return kept
 
     @staticmethod

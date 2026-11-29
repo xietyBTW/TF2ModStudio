@@ -12,6 +12,7 @@ import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.data.item_kinds import kind_of
+from src.domain.preview import style_build
 from src.shared.logging_config import get_logger
 from src.shared.validators import vpk_file_name
 
@@ -121,6 +122,11 @@ class BuildEditor:
             # Синяя правка хранится под красной карточкой, а в моде это свой
             # VTF - отдаём её под именем синего (mod_uploads)
             extra = t.mod_uploads()
+        # Строки стилей игровой таблицы по карточкам стиля: свой материал
+        # стиля и база вместо снятой карточки (style_build)
+        cells, style_files = (style_build.style_cells(self._host.preview)
+                              if kind_of(mode).is_weapon else ({}, {}))
+        extra.update(style_files)
         # У неба главного материала нет вовсе: «своя текстура» - это панорама
         # (её сборка режет сама) или подменённые грани. Слоты в сборку неба не
         # идут: там свои поля, а грани уже лежат в overrides
@@ -139,7 +145,7 @@ class BuildEditor:
         # масок и мода из VPK текстура - единственное, что они собирают
         main_from_game = False
         if mode != SKYBOX_MODE and not image and self._model_pipeline_mode(mode):
-            weapon_edits = bool(extra) or self._edits_besides_textures(mode, params)
+            weapon_edits = bool(extra or cells) or self._edits_besides_textures(mode, params)
             if not weapon_edits and not decor and not params.get('allow_empty'):
                 # Страница спросит «изменений нет - всё равно собрать?»
                 return {'confirm_empty': True}
@@ -152,7 +158,8 @@ class BuildEditor:
             image=image, extra=extra,
             blu={m: p for m, p in t.blu_uploaded_paths().items() if m not in own_parts},
             decor=decor, parts=self._part_material_specs() or [],
-            styles=self._own_style_data(), sky=sky, main_from_game=main_from_game)
+            styles=self._own_style_data(), sky=sky, main_from_game=main_from_game,
+            style_cells=cells)
 
     def _answer_tint(self, images: Any, mode: str,
                      params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -187,8 +194,12 @@ class BuildEditor:
         главную» на радужку не имеет смысла"""
         p = self._host.preview
         eyes = {e.lower() for e in p.eye_materials}
-        return [m for m in p.misc_materials
+        misc = [m for m in p.misc_materials
                 if m.lower() not in eyes or p.textures.uploaded_for_mat(m)]
+        # Своя модель собирает свою таблицу стилей (_own_style_data)
+        weapon = kind_of(getattr(self._host, '_mode', '')).is_weapon
+        styles = style_build.materials_to_ask(p) if weapon else []
+        return misc + [m for m in styles if m not in misc]
 
     def _build_request(self, images: Any, mode: str, paths: Dict[str, str],
                        params: Dict[str, Any]) -> Any:
@@ -226,6 +237,7 @@ class BuildEditor:
             misc_materials=self._misc_to_ask() or None,
             panel_blu_textures=images.blu or None,
             force_team=bool(self._host.preview.textures.force_team),
+            style_cells=images.style_cells or None,
             isolate_shoulders=bool(params.get('isolate_shoulders')),
             # Карты материала (detail / самосвечение / phong): VTF по ним
             # генерит сборка, а VMT дописывает сама - страница их только
@@ -552,7 +564,7 @@ class BuildEditor:
         """
         from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
         state = self._answers if self._answers is not None else self._host.preview.textures
-        answer = state.build_answer(material)
+        answer = style_build.answer(state, material)
         if answer and answer not in (EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN):
             answer = self._host.parts.baked_path(answer)
         self._answer_texture_request(answer or EXTRA_TEX_USE_GAME_ORIGINAL)

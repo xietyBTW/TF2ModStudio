@@ -32,6 +32,8 @@ class BuildImages:
     sky: Dict[str, Any] = field(default_factory=dict)
     #: Своей главной нет, но мод собирается с игровой
     main_from_game: bool = False
+    #: Ячейки строк стилей игровой таблицы: {строка: {столбец: материал}}
+    style_cells: Dict[int, Dict[int, str]] = field(default_factory=dict)
 
     def decor_paths(self) -> List[str]:
         return [p for d in self.decor for teams in d['textures'].values()

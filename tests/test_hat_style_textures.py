@@ -222,14 +222,45 @@ class UntouchedStyleMaterialsTests(unittest.TestCase):
                 return str(path)
 
             with patch.object(game_source, "extract_original_vmt", fake):
-                kept = VpkModelPipeline._keep_untouched_style_materials(
-                    str(qc), f"models{BS}workshop{BS}player{BS}items{BS}heavy{BS}hat_style2{BS}",
+                kept = VpkModelPipeline.keep_untouched_materials(
+                    str(qc), [f"models{BS}workshop{BS}player{BS}items{BS}heavy{BS}hat_style2{BS}"],
                     out, "tex.vpk", "misc.vpk", str(root / "x"))
 
             self.assertEqual(kept, ["hat_style2_1", "hat_style2_1_blue", "hat_style2_blue"])
             self.assertEqual((out / "hat_style2.vmt").read_text(), "edited")
             self.assertEqual((out / "hat_style2_1.vmt").read_text(), "game hat_style2_1")
             self.assertEqual(asked[0][0], "models/workshop/player/items/heavy/hat_style2")
+
+    def test_weapon_style_only_material(self):
+        """Критокола: материал стиля есть только в строке стиля, сборка о нём
+        не спрашивает - он должен лечь игровым VMT"""
+        from unittest.mock import patch
+        from src.services.texture_build import game_source
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            qc = root / "c_energydrink.qc"
+            qc.write_text('$texturegroup "skinfamilies"\n{\n'
+                          '\t{ "c_energydrink" }\n\t{ "c_energydrink_blu" }\n'
+                          '\t{ "c_energydrink_purp" }\n}\n', encoding="utf-8")
+            out = root / "mat"
+            out.mkdir()
+            for built in ("c_energydrink", "c_energydrink_blu"):
+                (out / f"{built}.vmt").write_text("mod")
+
+            def fake(cd, name, tex_vpk, misc_vpk, dest):
+                path = Path(dest) / f"{name}.vmt"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("game " + name)
+                return str(path)
+
+            with patch.object(game_source, "extract_original_vmt", fake):
+                kept = VpkModelPipeline.keep_untouched_materials(
+                    str(qc), [f"models{BS}weapons{BS}c_models{BS}c_energydrink{BS}"],
+                    out, "tex.vpk", "misc.vpk", str(root / "x"))
+
+            self.assertEqual(kept, ["c_energydrink_purp"])
+            self.assertEqual((out / "c_energydrink.vmt").read_text(), "mod")
 
 
 if __name__ == "__main__":

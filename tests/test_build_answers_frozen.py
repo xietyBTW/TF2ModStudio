@@ -18,6 +18,9 @@ class _State:
     def build_answer(self, material):
         return self.answer
 
+    def build_slot(self, material):
+        return None
+
 
 def test_answer_comes_from_the_item_being_built():
     got = []

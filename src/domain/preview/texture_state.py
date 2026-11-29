@@ -349,7 +349,8 @@ class PreviewTextureState:
         if inherited:
             return inherited
         if row and not is_decor(mat):
-            return self._style_game(mat, row)
+            # Своей геометрии игровой стиль мимо развёртки (style_build)
+            return self.shown_at(mat, 0, team) if self.custom_geometry() else self._style_game(mat, row)
         # Материал части без своей картинки - игровая текстура исходного:
         # картинка на исходном его не касается, это отдельный материал
         return self.game_base(mat, team)

@@ -230,6 +230,26 @@ def _rename_in_qc_and_smds(qc_path, weapon_key, ref_smd, tg_structure, promo, re
             logger.warning(f"[SHOULDER ISO] не удалось переименовать в {sp}: {e}")
 
 
+def apply_style_cells(qc_path, cells) -> None:
+    """
+    Ячейки строк стилей по карточкам стиля (src/domain/preview/style_build.py):
+    база вместо снятой карточки и свой материал стиля там, где Valve материал
+    не меняет. До «сделать командным»: тот строит синие строки уже по ним.
+    Мутирует QC
+    """
+    if not cells:
+        return
+    from src.services import qc_skin_parser
+    rows = qc_skin_parser.parse_texturegroup_rows(qc_path)
+    for row, by_col in cells.items():
+        for col, name in by_col.items():
+            if int(row) < len(rows) and int(col) < len(rows[int(row)]):
+                rows[int(row)][int(col)] = name
+    ModelBuildService.replace_texturegroup_in_qc(
+        qc_path, ModelBuildService.generate_renamed_texturegroup(rows, {}))
+    logger.info(f"[STYLES] ячейки строк стилей: {cells}")
+
+
 def apply_force_team(force_team, mode, qc_path, weapon_key, ctx) -> None:
     """
     «Сделать командным»: для оружия БЕЗ нативной команды делает синей BLU-строку

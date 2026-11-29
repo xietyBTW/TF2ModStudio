@@ -16,7 +16,7 @@ from .model_build_service import ModelBuildService
 from .vpk_texture_builder import VpkTextureBuilder
 from .texture_build.vtf_jobs import VtfJobs
 from .vpk_model_pipeline import VpkModelPipeline
-from .material_plan import MaterialPlan, apply_force_team, plan_materials
+from .material_plan import MaterialPlan, apply_force_team, apply_style_cells, plan_materials
 from .tf2_paths import TF2Paths
 from .debug_service import DebugService
 from .smd_service import SMDService
@@ -578,6 +578,7 @@ class VPKService:
             # команды. Делаем ДО извлечения tg_structure - тогда весь командный
             # путь (blu_row, генерация BLU, рекомпиляция) сработает как у
             # нативно-командного оружия
+            apply_style_cells(qc_path, r.style_cells)
             apply_force_team(r.force_team, r.mode, qc_path, weapon_key, ctx)
             plan = plan_materials(
                 qc_path, r.mode, weapon_key, ctx, src.texture_filename, r.image_path,
@@ -632,6 +633,16 @@ class VPKService:
                 ctx, r, src, plan, out, weapon_key, tools.tf2_misc_vpk,
                 tf2_textures_vpk, part_variants, part_specs, extra_texture_callback,
             )
+            # Руки не трогаем: их таблица - материалы тела класса, у них
+            # своя запись (плечи, зеркала по игровому пути). Своя таблица
+            # своей модели игровых VMT не имеет
+            if not (kind_of(r.mode).is_hands or plan.has_skins or r.replace_keep_materials):
+                kept = VpkModelPipeline.keep_untouched_materials(
+                    qc_path, src.original_cdmaterials_paths, out.vtf_output_path,
+                    tf2_textures_vpk, tools.tf2_misc_vpk,
+                    str(ctx.decompile_dir / 'orig_vmt'))
+                if kept:
+                    logger.info(f"[{weapon_key}] нетронутые материалы игровым VMT: {kept}")
             compile_thread.join()
             if compile_exc[0] is not None:
                 raise compile_exc[0]

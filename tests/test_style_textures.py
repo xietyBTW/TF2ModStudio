@@ -12,6 +12,7 @@ QC гильотины:
 
 import unittest
 
+from src.domain.preview import style_build
 from src.domain.preview.session import PreviewSession
 
 ROWS = [['c_sd_cleaver', 'c_sd_cleaver_bloody'],
@@ -97,6 +98,109 @@ class SingleMaterialModelTests(unittest.TestCase):
         finally:
             import os
             os.unlink(mine)
+
+
+class CustomGeometryStyleTests(unittest.TestCase):
+    """Стиль у своей модели: игровая кровь нарисована под стоковую развёртку.
+    Материал стиля здесь есть только в строке стиля, как `c_energydrink_purp`
+    Критоколы (у настоящей катаны он стоит и в базовой строке)"""
+
+    def _session(self, mine):
+        from src.domain.preview.texture_state import SINGLE_TEX_KEY
+
+        s = PreviewSession()
+        s.textures.material_names = [SINGLE_TEX_KEY]
+        s.textures.skin_info = {'rows': [['c_shogun_katana'], ['c_shogun_katana_blood']],
+                                'styles': [('Blood', 1)]}
+        s.textures.custom_geometry = lambda: True
+        s.textures.textures = {'red': {SINGLE_TEX_KEY: mine}, 'blu': {SINGLE_TEX_KEY: mine}}
+        s.adopt_style_textures({1: {'c_shogun_katana': __file__}})
+        s.textures.active_skin = 1
+        return s, SINGLE_TEX_KEY
+
+    def test_style_without_own_picture_is_the_base(self):
+        s, key = self._session(__file__ + 'x')
+        open(__file__ + 'x', 'w').close()
+        try:
+            self.assertTrue(s.drop_from_style(key))
+            self.assertEqual(s.scene_textures(), {key: __file__ + 'x'})
+            # Строка стиля ведёт в базовый материал, кровь спрашивать незачем
+            self.assertEqual(style_build.style_cells(s), ({1: {0: 'c_shogun_katana'}}, {}))
+            self.assertEqual(style_build.materials_to_ask(s), [])
+            # Оставленная в стиле без своей картинки - тоже база
+            self.assertTrue(s.add_to_style(key))
+            self.assertEqual(style_build.materials_to_ask(s), ['c_shogun_katana_blood'])
+            self.assertEqual(style_build.answer(s.textures, 'c_shogun_katana_blood'),
+                             __file__ + 'x')
+        finally:
+            import os
+            os.unlink(__file__ + 'x')
+
+    def test_stock_geometry_keeps_the_game_style(self):
+        s, key = self._session(__file__)
+        s.textures.custom_geometry = lambda: False
+        s.textures.textures = {}
+        self.assertEqual(s.visible_textures(), {key: __file__})
+        # Нетронутая кровь остаётся игре: спрашивать сборке нечего
+        self.assertEqual(style_build.materials_to_ask(s), [])
+
+    def test_own_blood_on_stock_geometry_reaches_the_build(self):
+        """Материал, которого нет в базовой строке, сборка раньше не
+        спрашивала вовсе, и своя картинка стиля в мод не попадала"""
+        s, key = self._session(__file__)
+        s.textures.custom_geometry = lambda: False
+        s.textures.set_texture(key, __file__)
+        self.assertEqual(style_build.materials_to_ask(s), ['c_shogun_katana_blood'])
+        self.assertEqual(style_build.answer(s.textures, 'c_shogun_katana_blood'), __file__)
+
+
+class StyleCellsTests(unittest.TestCase):
+    """Материал в стиле - свой у стиля, остальные общие с базой. Стиль Valve
+    меняет корпус (body -> body_bloody), линзу не трогает"""
+
+    def _session(self):
+        s = PreviewSession()
+        t = s.textures
+        t.material_names = ['body', 'lens']
+        t.main_material = 'body'
+        t.skin_info = {'rows': [['body', 'lens'], ['body_bloody', 'lens']],
+                       'styles': [('Bloody', 1)]}
+        s.adopt_style_textures({1: {'body': __file__}})
+        t.active_skin = 1
+        return s
+
+    def test_untouched_style_keeps_valve_table(self):
+        s = self._session()
+        self.assertEqual(style_build.style_cells(s), ({}, {}))
+
+    def test_dropped_card_becomes_the_base(self):
+        s = self._session()
+        self.assertTrue(s.drop_from_style('body'))
+        self.assertEqual(style_build.style_cells(s), ({1: {0: 'body'}}, {}))
+        # Модель в стиле показывает базу, а не кровь Valve
+        self.assertNotEqual(s.scene_textures().get('body'), __file__)
+
+    def test_own_picture_on_unchanged_material_gets_own_name(self):
+        s = self._session()
+        self.assertTrue(s.add_to_style('lens'))
+        s.textures.set_texture('lens', __file__)
+        self.assertEqual(style_build.style_cells(s),
+                         ({1: {1: 'lens_bloody'}}, {'lens_bloody': __file__}))
+
+    def test_qc_rows_are_rewritten(self):
+        import os
+        import tempfile
+        from src.services.material_plan import apply_style_cells
+        from src.services.qc_skin_parser import parse_texturegroup_rows
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qc = os.path.join(tmp, 'm.qc')
+            with open(qc, 'w', encoding='utf-8') as f:
+                f.write('$texturegroup "skinfamilies"\n{\n'
+                        '\t{ "body" "lens" }\n\t{ "body_bloody" "lens" }\n}\n')
+            apply_style_cells(qc, {1: {0: 'body', 1: 'lens_bloody'}})
+            self.assertEqual(parse_texturegroup_rows(qc),
+                             [['body', 'lens'], ['body', 'lens_bloody']])
 
 
 class WorkerPairingTests(unittest.TestCase):

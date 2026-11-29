@@ -599,12 +599,12 @@ class PreviewSession:
         # Вариантный стиль показывает СВОЁ поверх базы: материал без
         # переопределения наследует базовую текстуру, а не остаётся пустым.
         # Иначе выбор стиля раздевал модель догола (и вернуться было нечем)
-        style = self.active_style
-
+        style, chosen = self.active_style, self.skin_chosen.get(self.active_style) or set()
         for mat in list(t.material_names) + list(self.misc_materials) + list(t.part_cards):
             if mat in out:
                 continue
-            path = t.style_texture(style, mat) if style else None
+            # Материал не в стиле - общий с базой и в моде (style_build.style_cells)
+            path = t.style_texture(style, mat) if t.part_cards.get(mat, mat) in chosen else None
             if not path:
                 path = t.resolve_base(mat) if style else t.resolve_card(mat)
             if path:

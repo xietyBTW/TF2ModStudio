@@ -11,6 +11,18 @@ logger = get_logger(__name__)
 
 
 
+def resize_straight(img: Image.Image, size: Tuple[int, int], resample) -> Image.Image:
+    """Размер без учёта альфы в цвете. Pillow уменьшает RGBA с домножением на
+    альфу, и там, где она почти ноль, цвет восстанавливается из одного-двух
+    уровней - пятнами. Альфа в VTF - маска блика, а не прозрачность: цвет под
+    ней игра рисует как есть"""
+    if img.mode != "RGBA":
+        return img.resize(size, resample)
+    out = img.convert("RGB").resize(size, resample)
+    out.putalpha(img.getchannel("A").resize(size, resample))
+    return out
+
+
 def _normal_settings(options):
     from src.services.normal_map import NormalSettings
     return NormalSettings.from_options(options)
@@ -150,7 +162,7 @@ class TextureService:
         with Image.open(input_path) as src:
             has_alpha = src.mode in ('RGBA', 'LA') or 'transparency' in src.info
             mode = "RGBA" if has_alpha else "RGB"
-            img = src.convert(mode).resize(size)
+            img = resize_straight(src.convert(mode), size, Image.BICUBIC)
         img.save(output_path)
 
     @staticmethod
@@ -207,7 +219,7 @@ class TextureService:
             for i in range(count):
                 img.seek(i)
                 durations_out.append(int(img.info.get("duration", 0) or 0))
-                frame = img.convert("RGBA").resize(size, Image.LANCZOS)
+                frame = resize_straight(img.convert("RGBA"), size, Image.LANCZOS)
                 if as_normal:
                     frame = Image.fromarray(normal_map.make(
                         np.asarray(frame), settings, stock_normal), "RGBA")

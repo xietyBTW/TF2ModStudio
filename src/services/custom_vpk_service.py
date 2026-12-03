@@ -83,7 +83,7 @@ class CustomVPKService:
             rel_dir     - папка VTF относительно extract_dir (для дизамбигуации)
         """
         from src.services import vmt_parse
-        from src.services.mod_textures import is_base_vtf, texture_key, vmt_references
+        from src.services.mod_textures import is_base_vtf, texture_key, vmt_references, without_icons
 
         extract_path = Path(extract_dir)
         all_files = [f for f in extract_path.rglob('*') if f.is_file()]
@@ -109,8 +109,9 @@ class CustomVPKService:
                 vmt_by_base.setdefault(texture_key(base), str(vf))
 
         entries: List[Dict] = []
+        textures = set(without_icons([rel(f) for f in vtf_files]))
         for vtf in sorted(vtf_files):
-            if not is_base_vtf(rel(vtf), refs):
+            if rel(vtf) not in textures or not is_base_vtf(rel(vtf), refs):
                 continue
             stem = vtf.stem
             try:

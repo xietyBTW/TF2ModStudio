@@ -291,6 +291,36 @@ def vmt_apply_effect(key: str = '', values: Optional[Dict[str, object]] = None,
     return vmt_effects.apply(key, values, text or '', game or '', bounds)
 
 
+@endpoint
+def vmt_changes(text: str = '', game: str = '', lang: str = '') -> Dict[str, object]:
+    """Что в материале сверх игрового: [{id, kind, label, ...}] для списка с
+    «убрать» (vmt_applied.changes). `form` - эффект можно перенастроить"""
+    from src.data.vmt_snippets import VMT_SNIPPETS_EN
+    from src.services import vmt_applied, vmt_effects
+
+    en = _lang(lang) != 'ru'
+    out = []
+    for c in vmt_applied.changes(text or '', game or ''):
+        label = VMT_SNIPPETS_EN.get(c['name'], c['name']) if en else c['name']
+        out.append({**c, 'label': label[0] if isinstance(label, tuple) else label,
+                    'form': c['name'] in vmt_effects.EFFECTS})
+    return {'changes': out}
+
+
+@endpoint
+def vmt_put_effect(key: str = '', text: str = '') -> Dict[str, object]:
+    """Материал с готовым эффектом без настроек. Не сохраняет"""
+    from src.services import vmt_applied
+    return {'text': vmt_applied.put(key, text or '')}
+
+
+@endpoint
+def vmt_drop_change(change: str = '', text: str = '', game: str = '') -> Dict[str, object]:
+    """Материал без одного изменения (id из vmt_changes). Не сохраняет"""
+    from src.services import vmt_applied
+    return {'text': vmt_applied.drop(change, text or '', game or '')}
+
+
 def _sheen_bounds() -> Optional[Dict[str, object]]:
     """Габариты модели для полосы блеска
 

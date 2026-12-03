@@ -19,6 +19,7 @@ Source (x, y, z) -> (x, z, -y)
 from __future__ import annotations
 
 import functools
+import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -40,6 +41,8 @@ HAND_FRAME: Dict[str, List[float]] = {"forward": [0.0, 1.0, 0.0], "up": [0.0, 0.
 #: модели камере не верим. Порог с запасом: часть модели в reference SMD
 #: (бодигруппы) сдвигает центр
 CAMERA_MIN = 0.8
+
+_UPAXIS_Y = re.compile(r'^\s*\$upaxis\s+Y', re.M | re.I)
 
 
 def _to_obj(v) -> List[float]:
@@ -82,6 +85,44 @@ def _looks_at(pos, forward, center: Optional[List[float]]) -> bool:
     return n == 0 or sum(forward[k] * d[k] for k in range(3)) / n >= CAMERA_MIN
 
 
+def is_taunt_prop(qc_path: str) -> bool:
+    """Реквизит насмешки. Его кости prop_bone есть и в скелете игрока, но на
+    тело его не надевают"""
+    from src.data.taunt_props import TAUNT_PROPS
+
+    return Path(qc_path).stem.lower() in TAUNT_PROPS
+
+
+@functools.lru_cache(maxsize=64)
+def _as_in_game(qc_path: str) -> Optional[Dict[str, dict]]:
+    """
+    Оси кадра реквизита насмешки - как он стоит в игре, или None
+
+    Reference реквизита собран верхом по Y, а на ноги модель ставит корневая
+    кость своей анимации. Превью позу корня не берёт (оружие она кладёт, как в
+    руке), и скутер показывался брюхом к зрителю
+    """
+    from src.services import smd_pose
+
+    smd, pose = ma.reference_smd_for_qc(qc_path), smd_pose.find_pose_smd(qc_path)
+    if not smd or not pose:
+        return None
+    parents = smd_pose.parse_nodes(str(smd))
+    bind, played = smd_pose.parse_frame0(str(smd)), smd_pose.parse_frame0(str(pose))
+    root = next((b for b in bind if parents.get(b, -1) < 0 and b in played), None)
+    if root is None:
+        return None
+    m = smd_pose.mul(smd_pose.local_matrix(*played[root]),
+                     smd_pose.rigid_inverse(smd_pose.local_matrix(*bind[root])))
+    rows = [list(m[0:3]), list(m[4:7]), list(m[8:11])]
+    qc = Path(qc_path).read_text(encoding="utf-8", errors="ignore")
+    if _UPAXIS_Y.search(qc):                    # и кадры в тех же осях, что меш
+        rows = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]
+    back = _to_obj(rows[1])
+    return {"basis": {"right": _to_obj(rows[0]), "up": _to_obj(rows[2]),
+                      "back": [-x for x in back]}}
+
+
 @functools.lru_cache(maxsize=64)
 def worn_on_player(qc_path: str) -> bool:
     """
@@ -95,6 +136,8 @@ def worn_on_player(qc_path: str) -> bool:
     """
     from src.data.player_skeleton import BONES
 
+    if is_taunt_prop(qc_path):
+        return False
     try:
         if any(a.name.lower() == ICON_CAMERA for a in ma.attachments_from_qc(qc_path)):
             return False
@@ -123,7 +166,9 @@ def for_weapon(weapon: str) -> Optional[Dict[str, List[float]]]:
     if weapon in ITEM_POSE_BASIS:
         return {"basis": ITEM_POSE_BASIS[weapon]}
     qc = decompile_cache.find_cached_qc_for_weapon(weapon)
-    return pose_hint(qc) if qc else None
+    if not qc:
+        return None
+    return _as_in_game(qc) if is_taunt_prop(qc) else pose_hint(qc)
 
 
 def worn_custom(key: str, mode: str, custom: bool) -> Optional[Dict[str, dict]]:

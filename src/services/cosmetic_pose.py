@@ -33,13 +33,13 @@ from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-#: Игрок в reference-позе смотрит по +Y движка, а камера превью стоит со
-#: стороны −Y (в осях сцены - на +Z): без разворота шапка показывала бы
-#: затылок. Поворот на 180° вокруг вертикали - чистая подача, к позе игры
-#: отношения не имеет
-_FACE_CAMERA: smd_pose.Mat = (-1.0, 0.0, 0.0, 0.0,
-                              0.0, -1.0, 0.0, 0.0,
-                              0.0, 0.0, 1.0, 0.0)
+#: Игрок в таблице костей смотрит по −Y движка, туда же, где камера превью.
+#: Предмет дальше этого за осью тела показан со спины. С запасом: у косичек
+#: подрывника 4,1
+_BACK = 6.0
+_TURNED: smd_pose.Mat = (-1.0, 0.0, 0.0, 0.0,
+                         0.0, -1.0, 0.0, 0.0,
+                         0.0, 0.0, 1.0, 0.0)
 
 #: Кость, за которую игра держит шапку. Смотрим первой: у косметики с целой
 #: цепочкой позвоночника корень - таз, а собран он против СВОЕГО класса, и
@@ -76,8 +76,23 @@ def anchor_transform(ref_smd: str) -> Optional[smd_pose.Mat]:
         return None
     logger.info(f"[cosmetic] {os.path.basename(ref_smd)}: ставим на игрока "
                 f"за {names[anchor]}")
-    return smd_pose.mul(_FACE_CAMERA,
-                        smd_pose.mul(BONES[names[anchor]], smd_pose.rigid_inverse(w_bind)))
+    placed = smd_pose.mul(BONES[names[anchor]], smd_pose.rigid_inverse(w_bind))
+    return smd_pose.mul(_TURNED, placed) if _behind(ref_smd, placed) else placed
+
+
+def _behind(ref_smd: str, placed: smd_pose.Mat) -> bool:
+    """За спиной ли предмет: ранец спереди показал бы изнанку и лямки"""
+    total, n, inside = 0.0, 0, False
+    with open(ref_smd, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if not inside:
+                inside = line.strip() == 'triangles'
+                continue
+            parts = line.split()
+            if len(parts) >= 9:
+                total += smd_pose.transform_point(placed, [float(x) for x in parts[1:4]])[1]
+                n += 1
+    return bool(n) and total / n > _BACK
 
 
 def on_player(ref_smd: str,

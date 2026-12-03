@@ -31,7 +31,7 @@ logger = get_logger(__name__)
 
 # Правило «основная или служебная» одно на приложение - mod_textures.
 # Имя оставлено здесь: его импортирует библиотека модов
-from src.services.mod_textures import is_base_vtf, vmt_references  # noqa: E402,F401
+from src.services.mod_textures import is_base_vtf, vmt_references, without_icons  # noqa: E402,F401
 
 
 # Утилиты
@@ -194,6 +194,7 @@ class PreviewVpkModWorker(BaseWorker):
                     vmt_files.append(filepath)
                 elif fp_low.endswith(".vtf"):
                     vtf_files.append(filepath)
+            vmt_files, vtf_files = without_icons(vmt_files), without_icons(vtf_files)
 
             logger.info(
                 f"VPK мод «{os.path.basename(self.user_vpk_path)}»: "

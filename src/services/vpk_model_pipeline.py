@@ -345,6 +345,7 @@ class VpkModelPipeline:
         part_specs: Optional[list] = None,
         part_source_qc: str = "",
         part_names: Iterable[str] = (),
+        style_cells: Optional[dict] = None,
     ) -> None:
         """
         Собирает модель для остальных классов мультиклассовой шапки при замене модели
@@ -424,6 +425,8 @@ class VpkModelPipeline:
             f"{[(_cls_of(p) or Path(p).stem) for p in to_build]}"
         )
 
+        from src.services.material_plan import apply_style_cells
+
         for mdl_rel in to_build:
             cls = _cls_of(mdl_rel)
             wk = Path(mdl_rel).stem
@@ -457,6 +460,9 @@ class VpkModelPipeline:
                     if keep_user_materials:
                         ModelBuildService.define_missing_bones(qc_p, ref_smd)
 
+                # Строки стилей - как у основной модели: стиль шапки один на
+                # все классы
+                apply_style_cells(qc_p, style_cells, part_source_qc)
                 if part_specs and part_source_qc:
                     try:
                         VpkModelPipeline._class_part_materials(

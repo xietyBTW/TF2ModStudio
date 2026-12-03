@@ -66,6 +66,29 @@ def test_back_item_is_worn_on_player(tmp_path):
     assert pose_hint(_model(tmp_path, bone="bip_spine_3")) is None
 
 
+def test_taunt_prop_stands_as_the_game_puts_it(tmp_path, monkeypatch):
+    """Скутер: кость prop_bone есть и у игрока, но на тело его не надевают, а
+    на колёса ставит корень своей анимации (поворот вокруг X)"""
+    from src.data import taunt_props
+
+    qc = _model(tmp_path, bone="prop_bone")
+    assert worn_on_player(qc) is True
+    (tmp_path / "ref.smd").write_text(
+        SMD.format(bone="prop_bone").replace("0 0 0 0 0 0 0\nend\ntri",
+                                             "0 0 0 0 1.570796 0 0\nend\ntri"), encoding="utf-8")
+    with open(qc, "a", encoding="utf-8") as f:
+        f.write('$sequence "ref" { "ref.smd" }\n')
+    item_pose_hint.worn_on_player.cache_clear()
+    item_pose_hint._as_in_game.cache_clear()
+    monkeypatch.setitem(taunt_props.TAUNT_PROPS, "w", {})
+    assert worn_on_player(qc) is False
+    monkeypatch.setattr("src.services.decompile_cache.find_cached_qc_for_weapon", lambda _k: qc)
+    basis = item_pose_hint.for_weapon("w")["basis"]
+    # Верх модели - её Y, в осях OBJ это -Z
+    assert [round(v, 4) + 0.0 for v in basis["up"]] == [0, 0, -1]
+    assert [round(v, 4) + 0.0 for v in basis["back"]] == [0, 1, 0]
+
+
 def test_held_or_iconed_item_is_not_worn(tmp_path):
     assert worn_on_player(_model(tmp_path)) is False
     shield = '$attachment "icon_camera" "bip_spine_3" -10 0 0 rotate 0 0 0'

@@ -1794,7 +1794,7 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
         self.assertEqual(c.kwargs, {
             "target_mdl_paths": ["models/player/items/all_class/hat_heavy.mdl"],
             "bypass_prefix": _MOD_PREFIX, "part_specs": None,
-            "part_source_qc": qc, "part_names": {}})
+            "part_source_qc": qc, "part_names": {}, "style_cells": None})
         s = self.mocks[sty].call_args
         self.assertEqual(s.args[1], [{"style": 1}])
         self.assertEqual(s.args[7:11], ((4, 4), "DXT1", [], {}))

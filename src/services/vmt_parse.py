@@ -271,13 +271,31 @@ def animated_framerate(text: str) -> Optional[float]:
     `animatedtexturevar` и VMT без прокси ищутся по-старому, по всему дереву
     """
     doc = parse(text)
+    fps = basetexture_fps(doc)
+    if fps is not None:
+        return fps
+    fps = doc.number("animatedtextureframerate", deep=True)
+    return max(0.1, fps) if fps is not None else None
+
+
+def basetexture_fps(doc: VmtDoc) -> Optional[float]:
+    """Скорость прокси, который листает `$basetexture`, None - его нет"""
     for node in blocks_named(doc.root, "animatedtexture"):
         if _key(node.get("animatedtexturevar") or "") == "basetexture":
             fps = _number(node.get("animatedtextureframerate"))
             if fps is not None:
                 return max(0.1, fps)
-    fps = doc.number("animatedtextureframerate", deep=True)
-    return max(0.1, fps) if fps is not None else None
+    return None
+
+
+def basetexture_scroll(doc: VmtDoc) -> Optional[Tuple[float, float]]:
+    """(скорость, угол) прокси TextureScroll, который двигает `$basetexture`"""
+    for node in blocks_named(doc.root, "texturescroll"):
+        if _key(node.get("texturescrollvar") or "") == "basetexturetransform":
+            rate = _number(node.get("texturescrollrate"))
+            if rate:
+                return rate, _number(node.get("texturescrollangle")) or 0.0
+    return None
 
 
 def blocks_named(node: VmtNode, name: str):

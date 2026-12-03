@@ -136,138 +136,143 @@ vmtText.addEventListener('keydown', hideTip);
  * «Готовые эффекты»: свечение, блики, прозрачность, анимация, особые
  * материалы, шаблоны
  *
- * Набор общий с данными Python (`src/data/vmt_snippets.py`) - держать второй
- * список в JS значило бы его разъезд. Выбор - в панели категорий
- * (vmt-effects.js). Пункт-ШАБЛОН заменяет весь документ, поэтому о нём
- * спрашивают, эффект с формой приходит готовым текстом - о замене он
- * предупредил в самой форме.
+ * Набор и вставка - в Python (`src/data/vmt_snippets.py`, vmt_applied.py),
+ * выбор - в панели категорий (vmt-effects.js). Пункт-ШАБЛОН заменяет весь
+ * документ, поэтому о нём спрашивают, эффект с формой приходит готовым текстом -
+ * о замене он предупредил в самой форме
  */
 async function insertMenu(e) {
   if (closeEffects()) return;             // повторный щелчок - закрыть
   const anchor = e.currentTarget;         // после await его у события уже нет
-  const data = await api.vmtSnippets();
-  const res = await pickEffect(anchor, data, () => vmtText.value, vmtState.game);
-  if (!res) return;
-  if (res.text !== undefined) {
-    vmtText.value = res.text;
-    paintVmt();
-    vmtText.focus();
-    vmtText.setSelectionRange(0, 0);
-    vmtText.scrollTop = 0;
-    markVmtState();
+  const [data, on] = await Promise.all([api.vmtSnippets(), readChanges()]);
+  const applied = on.filter((c) => c.kind === 'effect').map((c) => c.name);
+  const res = await pickEffect(anchor, data, () => vmtText.value, vmtState.game, { applied });
+  if (res) await usePicked(res, data);
+}
+
+/** Выбор из панели эффектов: готовый текст, «убрать» или пункт меню */
+async function usePicked(res, data) {
+  if (res.drop) { await dropChange(`effect:${res.drop}`); return; }
+  if (res.text !== undefined) { replaceText(res.text); return; }
+  const picked = res.item;
+  if (!picked.template) {
+    const put = await api.vmtPutEffect(picked.key, vmtText.value);
+    replaceText(put.text);
     return;
   }
-  const picked = res.item;
-
-  if (picked.template) {
-    const body = (data.templates || {})[picked.key] || '';
-    if (!body) return;
-    if (vmtText.value.trim()) {
-      const go = await ask({ title: 'Заменить весь материал',
-                             text: 'Текущий VMT заменится этим шаблоном.',
-                             ok: 'Заменить' });
-      if (!go) return;
-    }
-    vmtText.value = body;
-  } else if (picked.merge) {
-    // Слияние (австралий): у ключей, что уже есть, меняется значение - в
-    // VMT последний одноимённый ключ перекрывает первые, и вставка в начало
-    // блока ничего не дала бы, мешающие ключи гасятся комментарием
-    vmtText.value = mergeSnippet(vmtText.value, picked.snippet, picked.remove || []);
-  } else {
-    insertSnippet(picked.snippet);
+  const body = (data.templates || {})[picked.key] || '';
+  if (!body) return;
+  if (vmtText.value.trim()) {
+    const go = await ask({ title: 'Заменить весь материал',
+                           text: 'Текущий VMT заменится этим шаблоном.',
+                           ok: 'Заменить' });
+    if (!go) return;
   }
-  paintVmt();
+  replaceText(body);
+}
+
+/**
+ * Меняет текст так, чтобы Ctrl+Z его вернул
+ *
+ * Запись в value стирает историю правок поля, а вставка командой ввода ложится
+ * в неё наравне с набранным. Меняется только отличие: поле остаётся на месте
+ */
+function replaceText(text) {
+  const next = text.replace(/\r\n?/g, '\n');
+  const now = vmtText.value;
+  if (next === now) return;
+  let from = 0;
+  while (from < now.length && now[from] === next[from]) from++;
+  let tail = 0;
+  while (tail < Math.min(now.length, next.length) - from
+         && now[now.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
   vmtText.focus();
+  vmtText.setSelectionRange(from, now.length - tail);
+  const piece = next.slice(from, next.length - tail);
+  // Не insertText: он вставляет построчно, и четыреста строк свечения крита
+  // вешали окно на четыре секунды
+  document.execCommand(piece ? 'insertHTML' : 'delete', false, escapeHtml(piece));
+  if (vmtText.value !== next) vmtText.value = next;
+  paintVmt();
   markVmtState();
 }
 
-/**
- * Вставляет сниппет в документ
- *
- * Параметры - под курсор, если его ставил человек. Окно открывается с
- * кареткой в нуле, и вставка «под курсор» уехала бы ПЕРЕД шейдером: битый VMT
- * с первого нажатия. Поэтому по умолчанию - сразу за открывающей скобкой
- *
- * Блок "Proxies" вливается в уже существующий: материал читает только первый
- * "Proxies" (KeyValues::FindKey), а у почти каждого VMT из игры он уже есть -
- * второй блок молча не работал бы, и «краска» или «анимация» не включались.
- * В КОНЕЦ блока: прокси выполняются по порядку, и в оружии TF2 уже стоит
- * Equals $glowcolor -> $color2 - встав раньше, краска была бы им затёрта.
- */
-function insertSnippet(snippet) {
-  const { plain, proxies } = splitProxies(snippet);
-  let docProxies = proxies ? findProxiesBrace(vmtText.value) : -1;
-  // Блок не закрыт (человек его как раз пишет) - вливать некуда
-  if (docProxies >= 0 && matchingBrace(vmtText.value, docProxies) < 0) docProxies = -1;
-  // Своего блока у документа нет - сниппет встаёт целиком, со своим
-  const body = proxies && docProxies < 0 ? snippet : plain;
-  let text = vmtText.value;
-  let caret = null;
-  if (body.trim()) {
-    const at = insertPoint(text);
-    const block = '\n\t' + body.trim();
-    text = text.slice(0, at) + block + text.slice(at);
-    caret = at + block.length;
+// Что изменено
+// Всё, чем материал отличается от игрового, - метками под текстом. Крестик
+// снимает одну, остальное не трогает. Список читается из самого текста
+// (vmt_applied.py), поэтому верен и после ручных правок
+
+const changesBox = document.getElementById('vmt-changes');
+let changesSeq = 0;
+let changesTimer = 0;
+
+async function readChanges() {
+  const res = await api.vmtChanges(vmtText.value, vmtState.game || '').catch(() => null);
+  return res?.changes || [];
+}
+
+/** Список после паузы в наборе: на каждую букву его не пересчитывать */
+function refreshChanges(wait = 200) {
+  clearTimeout(changesTimer);
+  const seq = ++changesSeq;
+  changesTimer = setTimeout(async () => {
+    const list = await readChanges();
+    if (seq === changesSeq) renderChanges(list);
+  }, wait);
+}
+
+function renderChanges(list) {
+  changesBox.hidden = !list.length;
+  const title = Object.assign(document.createElement('span'),
+    { className: 'label vmt__changes-title', textContent: t(`Изменено: ${list.length}`) });
+  changesBox.replaceChildren(title, ...list.map(changeChip));
+}
+
+function changeChip(c) {
+  const chip = document.createElement('span');
+  chip.className = `vmt__change is-${c.kind}`;
+  const name = document.createElement('button');
+  name.type = 'button';
+  name.className = 'vmt__change-name';
+  name.textContent = c.kind === 'all' ? t('Весь материал') : c.label;
+  if (c.kind === 'key') {
+    const gone = t('нет');
+    name.title = [t(`Было: ${c.was || gone}`), t(`Стало: ${c.now || gone}`)].join('\n');
+    name.addEventListener('click', () => showKey(c.name));
+  } else if (c.form) {
+    name.title = t('Изменить настройки');
+    name.addEventListener('click', () => retune(name, c.name));
   }
-  if (proxies && docProxies >= 0) {
-    // Позиция блока - по уже изменённому тексту: вставка выше могла её сдвинуть
-    const close = matchingBrace(text, findProxiesBrace(text));
-    let end = close;
-    while (end > 0 && /\s/.test(text[end - 1])) end--;      // за последним прокси
-    text = text.slice(0, end) + proxies.trimEnd() + text.slice(end);
-  }
-  vmtText.value = text;
-  if (caret !== null) vmtText.selectionStart = vmtText.selectionEnd = caret;
+  const off = document.createElement('button');
+  off.type = 'button';
+  off.className = 'vmt__change-off';
+  off.title = t('Убрать');
+  off.setAttribute('aria-label', t('Убрать'));
+  off.textContent = '×';
+  off.addEventListener('click', () => dropChange(c.id));
+  chip.append(name, off);
+  return chip;
 }
 
-/** Делит сниппет на обычные строки и содержимое его блока "Proxies" */
-function splitProxies(snippet) {
-  const at = snippet.search(/"?proxies"?\s*\{/i);
-  if (at < 0) return { plain: snippet, proxies: '' };
-  const open = snippet.indexOf('{', at);
-  const close = matchingBrace(snippet, open);
-  if (close < 0) return { plain: snippet, proxies: '' };
-  return { plain: snippet.slice(0, at), proxies: snippet.slice(open + 1, close) };
+/** Метка эффекта с настройками открывает его форму */
+async function retune(anchor, key) {
+  if (closeEffects()) return;
+  const data = await api.vmtSnippets();
+  const res = await pickEffect(anchor, data, () => vmtText.value, vmtState.game,
+                               { applied: [key], open: key });
+  if (res) await usePicked(res, data);
 }
 
-/** Позиция «{» блока "Proxies" документа, нет блока - -1. Строки-комментарии
- *  не в счёт: `//"Proxies"` начинается не с кавычки и не с имени */
-function findProxiesBrace(text) {
-  // Между именем и скобкой бывают пустые строки и комментарии: в VMT из игры
-  // встречается "Proxies", пустая строка, потом «{»
-  const m = /^[ \t]*"?proxies"?(?:\s|\/\/[^\n]*)*\{/im.exec(text);
-  return m ? m.index + m[0].length - 1 : -1;
-}
-
-/** Парная «}» к «{» на `open`; скобки в строках и комментариях не в счёт */
-function matchingBrace(text, open) {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      const end = text.indexOf('"', i + 1);
-      if (end < 0) return -1;
-      i = end;
-    } else if (c === '/' && text[i + 1] === '/') {
-      const end = text.indexOf('\n', i);
-      if (end < 0) return -1;
-      i = end;
-    } else if (c === '{') depth++;
-    else if (c === '}' && --depth === 0) return i;
-  }
-  return -1;
-}
-
-/**
- * Куда вставлять: туда, где стоит каретка, если её ставил человек. После
- * записи в поле браузер уводит каретку в конец текста - за корневую «}», и
- * вставка туда дала бы битый VMT. Поэтому каретка в нуле или за последней
- * «}» считается «не выбрана»: вставка идёт сразу за открывающей скобкой.
- */
-function insertPoint(text) {
-  const at = vmtText.selectionStart;
-  return at > 0 && at <= text.lastIndexOf('}') ? at : afterBrace(text);
+//: Быстрые щелчки по крестикам идут по очереди: второй, посчитанный из
+//: прежнего текста, вернул бы то, что убрал первый
+let dropping = Promise.resolve();
+function dropChange(id) {
+  dropping = dropping.then(async () => {
+    const before = vmtText.value;
+    const res = await api.vmtDropChange(id, before, vmtState.game || '');
+    if (vmtText.value === before) replaceText(res.text);
+  }).catch((err) => vmtSay(err.message, 'bad'));
+  return dropping;
 }
 
 //: Строка «"$ключ" значение» в начале строки (с любыми отступами, кавычки
@@ -275,30 +280,6 @@ function insertPoint(text) {
 //: обязателен пробел либо закрывающая кавычка
 const keyLine = (key) => new RegExp(
   '^([ \t]*)"?' + key.replace(/[$]/g, '[$]') + '"?[ \t]+[^\n]*$', 'im');
-
-/**
- * Вливает сниппет в документ: одноимённые ключи заменяются на месте,
- * остальные встают за открывающей скобкой, `remove` комментируются.
- */
-function mergeSnippet(text, snippet, remove) {
-  let out = text;
-  for (const key of remove) {
-    out = out.replace(keyLine(key), (line, indent) => indent + '// ' + line.trim());
-  }
-  const fresh = [];
-  for (const raw of snippet.split('\n')) {
-    const line = raw.trim();
-    const m = line.match(/^"?(\$[a-z0-9_]+)"?/i);
-    if (!m) continue;
-    const re = keyLine(m[1]);
-    if (re.test(out)) out = out.replace(re, (_, indent) => indent + line);
-    else fresh.push(line);
-  }
-  if (!fresh.length) return out;
-  const at = afterBrace(out);
-  const block = '\n\t' + fresh.join('\n\t');
-  return out.slice(0, at) + block + out.slice(at);
-}
 
 /** Позиция сразу после открывающей скобки блока, её нет - конец файла */
 function afterBrace(text) {
@@ -311,6 +292,7 @@ function afterBrace(text) {
  * несохранённые изменения.
  */
 function markVmtState() {
+  refreshChanges();
   const changed = vmtText.value !== vmtState.saved;
   if (changed) { vmtSay('● Есть несохранённые изменения', 'warn'); return; }
   vmtSay(vmtState.custom ? 'Используется свой VMT'
@@ -351,6 +333,7 @@ export async function openVmtEditor({ only } = {}) {
   document.getElementById('vmt-mat').textContent = vmtState.all
     ? t(`${name} · все материалы (${vmtState.all.length})`) : name;
   vmtText.value = res.content;
+  changesBox.hidden = true;
   paintVmt();
   markVmtState();
   // В общем режиме правки могут быть у других материалов, даже если у
@@ -371,13 +354,13 @@ document.getElementById('vmt-save').addEventListener('click', async () => {
                            vmtState.game, vmtState.all)
     : await api.saveVmt(vmtState.material, vmtText.value, vmtState.game);
   if (res.error) { vmtSay(res.error, 'bad'); return; }
-  vmtText.value = res.content;
+  replaceText(res.content);
   paintVmt();
-  vmtState.saved = res.content;
-  vmtState.before = res.content;
-  vmtState.custom = true;
+  vmtState.saved = vmtText.value;
+  vmtState.before = vmtText.value;
+  vmtState.custom = Boolean(res.edited);
   vmtState.like = false;
-  document.getElementById('vmt-reset').hidden = false;
+  document.getElementById('vmt-reset').hidden = !vmtState.custom && !vmtState.all;
   vmtSay(...spreadReport(res.spread));
 });
 
@@ -386,8 +369,7 @@ function spreadReport(spread) {
   if (!spread) return ['Сохранено', 'good'];
   const parts = [t(`Сохранено, ещё в ${spread.updated.length} мат.`)];
   if (spread.notes.length) {
-    parts.push(t('не перенесено: ') + spread.notes.map((n) => (n === 'proxies'
-      ? t('правки в Proxies') : t('снятие эффекта'))).join(', '));
+    parts.push(t('не перенесено: ') + t('правки в Proxies'));
   }
   if (spread.skipped.length) {
     parts.push(t('не легло: ') + spread.skipped.map((x) => `${x.material} (${x.reason})`).join('; '));
@@ -408,11 +390,10 @@ document.getElementById('vmt-reset').addEventListener('click', async () => {
   // Что теперь уйдёт в сборку - у Python: синий без своей правки снова
   // берёт правку красного, остальные - игровой оригинал
   const now = await api.openVmt(vmtState.material);
-  vmtText.value = now.error ? vmtState.game : now.content;
+  replaceText(now.error ? vmtState.game : now.content);
   vmtState.saved = vmtText.value;
   vmtState.before = vmtText.value;
   vmtState.like = Boolean(now.like_red);
-  paintVmt();
   vmtState.custom = false;
   document.getElementById('vmt-reset').hidden = !vmtState.all;
   vmtSay(vmtState.like ? 'Правка синей удалена: как у красной'
@@ -420,6 +401,12 @@ document.getElementById('vmt-reset').addEventListener('click', async () => {
 });
 
 document.getElementById('vmt-insert').addEventListener('click', insertMenu);
+for (const [id, command] of [['vmt-undo', 'undo'], ['vmt-redo', 'redo']]) {
+  document.getElementById(id).addEventListener('click', () => {
+    vmtText.focus();
+    document.execCommand(command);
+  });
+}
 // Окно закрыли с открытой панелью - она не должна пережить его
 vmtDlg.addEventListener('close', closeEffects);
 
@@ -471,8 +458,14 @@ function renderRef() {
  * строку с пустым значением и курсором внутри кавычек.
  */
 function useParam(param) {
+  showKey(param, true);
+}
+
+/** Ставит курсор на значение ключа. `add` - нет такого, добавить строку */
+function showKey(param, add = false) {
   const text = vmtText.value;
   const found = keyLine(param).exec(text);
+  if (!found && !add) return;
   let caret;
   let until = null;
   if (found) {
@@ -490,14 +483,12 @@ function useParam(param) {
     }
     caret = from;
     until = from + value.length;
-    vmtSay('Уже есть в материале - курсор на нём');
+    if (add) vmtSay('Уже есть в материале - курсор на нём');
   } else {
     const at = afterBrace(text);
     const block = `\n\t"${param}" ""`;
-    vmtText.value = text.slice(0, at) + block + text.slice(at);
+    replaceText(text.slice(0, at) + block + text.slice(at));
     caret = at + block.length - 1;
-    paintVmt();
-    markVmtState();
   }
   vmtText.focus();
   vmtText.setSelectionRange(caret, until ?? caret);

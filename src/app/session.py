@@ -31,7 +31,8 @@ from src.app.parts_editor import PartsEditor
 from src.app.sheen_editor import SheenEditor
 from src.app.particles_editor import ParticlesEditor
 from src.app.sounds_editor import SoundsEditor
-from src.app.texture_animation import TextureAnimations
+from src.app.texture_animation import TextureAnimations, model_gifs_on
+from src.data import hat_skins
 from src.app.tools_editor import ToolsEditor
 from src.app.preview_controller import (
     Preview3DController, SkinDetectController, SkyboxController,
@@ -41,7 +42,7 @@ from src.domain.preview import material_cards
 from src.domain.preview.session import PreviewSession
 from src.domain.preview.vmt_edits import VmtEdits
 from src.data.item_kinds import kind_of
-from src.services import item_pose_hint
+from src.services import item_pose_hint, texture_frames
 from src.shared.file_utils import existing_file
 from src.shared.logging_config import get_logger
 
@@ -184,6 +185,8 @@ class AppSession:
         #: другой моделью, и работа у них одна: ключ работы берётся отсюда,
         #: а не из модели показанного стиля
         self._hat_key = ''
+        #: Номер предмета: одну модель делят несколько (значки, медали)
+        self._hat_id = ''
         #: Индекс показанного стиля. Он же - «не собирать отдельно»: активный
         #: стиль уходит в мод основным путём
         self._hat_style: int = 0
@@ -217,8 +220,6 @@ class AppSession:
         c = self.controller
         c.progress.connect(lambda text: self._put('progress', text=text))
         c.model_ready.connect(self._on_model_ready)
-        c.animated.connect(
-            lambda frames, fps: self._put('animated', frames=list(frames), fps=fps))
         c.materials.connect(lambda m: self._put('materials', materials=dict(m or {})))
         c.blu_ready.connect(
             lambda frames, fps: self._put('blu_ready', frames=list(frames), fps=fps))
@@ -431,7 +432,7 @@ class AppSession:
                      per_class: Optional[Dict[str, str]] = None,
                      style: Optional[int] = None,
                      restore: bool = False,
-                     hat: str = '') -> Dict[str, Any]:
+                     hat: str = '', hat_id: str = '') -> Dict[str, Any]:
         """
         Начинает загрузку 3D-превью предмета
 
@@ -441,13 +442,15 @@ class AppSession:
         обрез, и вернуться к игровому было нечем
 
         hat - ключ шапки из каталога: у стилевой шапки модель у каждого стиля
-        своя, а работа одна, и ключ работы берётся по шапке, а не по модели
+        своя, а работа одна, и ключ работы берётся по шапке, а не по модели.
+        hat_id - номер предмета: одну модель делят несколько (hat_skins)
 
         Возвращает не результат, а факт запуска: модель приезжает событиями.
         Ошибку конфигурации (нет TF2) отдаём сразу - гонять ради неё воркер
         незачем, а страница должна показать её на месте
         """
         with self._load_lock:
+            self._hat_id = hat_id
             return self._load_preview(mode, lang, model_key, per_class, style,
                                       restore, hat)
 
@@ -495,7 +498,15 @@ class AppSession:
         # Состояние сеанса чистит переход, а не контроллер: правила «что
         # забыть» живут в домене. Смена ПРЕДМЕТА забывает и пользовательские
         # текстуры - иначе скин одного оружия переезжает на другое
+        worn = (self._hat_catalog_item(paths['root'], lang, {hat, weapon_key})
+                if kind.styles_are_models else None)
         with self._lock:
+            # Одну модель делят предметы с разными строками скина (золотой и
+            # бронзовый значок): правки одного не переходят другому
+            row = hat_skins.start_row(worn) if worn else 0
+            if row != hat_skins.start_row(self.preview.worn_item):
+                self.preview.weapon_key = None
+            self.preview.worn_item = worn
             self.preview.begin_item(weapon_key, mode)
             # begin_game_model гасит custom_vpk_mode - мод перестаёт быть
             # источником сборки, и его путь тоже надо забыть
@@ -897,7 +908,7 @@ class AppSession:
         self.viewmodel.stop()
         self.taunt.load_wear(models, paths['misc_vpk'], paths['textures_vpk'],
                              paths['root'], tf2_class=tf2_class, slot=slot,
-                             lang=lang, hidden_bodygroups=self._hat_hides(item),
+                             lang=lang, hidden_bodygroups=self._hat_hides(item), item=item,
                              # Своя модель - та же, что уйдёт в мод
                              custom_smd=self.preview.custom_smd_path or '',
                              custom_keep=bool(self.preview.custom_keep_materials))
@@ -914,14 +925,17 @@ class AppSession:
         from src.data.hats_parser import parse_hats
         from src.shared.game_paths import game_path as norm
 
+        found = None
         keys = {norm(k) for k in (keys or (self._hat_key, self.preview.weapon_key))} - {''}
         for h in parse_hats(tf2_root, lang):
             own = {norm(h.mdl_path), *map(norm, (h.per_class_models or {}).values())}
             for st in h.styles or ():
                 own.update(map(norm, (st.get('per_class_models') or {}).values()))
             if keys & own:
-                return h
-        return None
+                if not self._hat_id or h.defindex == self._hat_id:
+                    return h
+                found = found or h
+        return found
 
     def _hat_hides(self, item) -> Dict[str, int]:
         """
@@ -975,7 +989,10 @@ class AppSession:
         return out
 
     def _put_skybox(self) -> None:
-        """Сообщает странице состояние неба целиком
+        self._put('skybox', **self._sky_state())
+
+    def _sky_state(self) -> Dict[str, Any]:
+        """Состояние неба целиком
 
         Панорама едет отдельным полем: у неё своя карточка в ленте, и без неё
         человеку некуда положить фото 360° (ключ `SKY_PANO_KEY`, гранью он не
@@ -983,9 +1000,8 @@ class AppSession:
         """
         from src.data.skyboxes import SKY_PANO_KEY
 
-        self._put('skybox', faces=self._skybox_faces(),
-                  pano=self.preview.textures.skybox_pano() or '',
-                  pano_key=SKY_PANO_KEY)
+        return {'faces': self._skybox_faces(), 'pano_key': SKY_PANO_KEY,
+                'pano': self.preview.textures.skybox_pano() or ''}
 
     def _after_skybox_texture(self, material: str, path) -> None:
         """Реакция на подмену грани или панорамы в режиме неба
@@ -1028,6 +1044,9 @@ class AppSession:
             # Небо - предмет: у другого неба свои грани и панорама, и работа
             # пишется под его именем, а не под прошлым оружием
             self.preview.begin_item(sky_name, SKYBOX_MODE)
+            # У неба команд и вариантов нет: кадры прошлого оружия возвращали
+            # переключатель RED/BLU
+            self.preview.reset_team_frames()
             self._forget_model()
         if restore:
             self._restore_work()
@@ -1341,9 +1360,13 @@ class AppSession:
     def _work_key(self) -> str:
         """Ключ работы по текущему предмету (правило - в work_keeper)"""
         from src.services import work_keeper
-        return work_keeper.key_for(getattr(self, '_mode', ''),
-                                   self._hat_key or self.preview.weapon_key,
-                                   self._vpk_mod_path or '')
+        mode = getattr(self, '_mode', '')
+        key = self._hat_key or self.preview.weapon_key
+        # У предметов на общей модели работа своя у каждой строки скина
+        row = int(getattr(self.preview.worn_item, 'skin', 0) or 0)
+        if key and row and kind_of(mode).styles_are_models:
+            key = f'{key}_skin{row}'
+        return work_keeper.key_for(mode, key, self._vpk_mod_path or '')
 
     @staticmethod
     def _autosave_on() -> bool:
@@ -1505,7 +1528,7 @@ class AppSession:
                 'per_class': dict(self._hat_models),
                 # Показанный стиль и его модель: работа открывается на нём же,
                 # а открытая на другом стиле - знает, чей снимок её правки
-                'style': self._hat_style,
+                'style': self._hat_style, 'hat_id': self._hat_id,
                 'model': self.preview.weapon_key or '',
                 # Мод из VPK предметом каталога не опознаётся - только файлом
                 'mod': self._vpk_mod_path or ''}
@@ -1760,7 +1783,10 @@ class AppSession:
         любого изменения (смена команды, вариант, стиль) и применяет ответ
         целиком. Правила разрешения при этом остаются в домене
         """
+        from src.data.skyboxes import SKY_PANO_KEY, SKYBOX_MODE
+
         t = self.preview.textures
+        sky = self._sky_state() if getattr(self, '_mode', '') == SKYBOX_MODE else None
         is_hands = kind_of((self.preview.current_object or ('', '', ''))[0]).is_hands
         shown = self._painted(self.preview.visible_textures())
         scene = self._painted(self.preview.scene_textures())
@@ -1768,14 +1794,23 @@ class AppSession:
         return {
             'textures': shown,
             'stamps': _stamps(shown, scene),
-            # Гифки на материалах: кадры для вьювера, он сам гифку не крутит
-            'animations': {**self.vpk_mod.animations(scene),
+            # Анимированные материалы: кадры для вьювера, сам он ни гифку, ни
+            # кадры игровой текстуры не крутит
+            'animations': {**texture_frames.for_pictures(scene),
+                           **self.vpk_mod.animations(scene),
                            **self.animations.for_scene(scene)},
+            # То же для карточек альбома. Гифку человека крутит сам браузер
+            'card_animations': {**texture_frames.for_pictures(shown),
+                                **self.vpk_mod.animations(shown)},
+            'play_gifs': model_gifs_on(),
             # Где на карточке не игровой оригинал - там меню предлагает
             # экспортировать и его
             'own_cards': self.tools.changed_cards(shown),
             # Где лежит своя картинка - меню предлагает вернуть игровую
-            'uploaded_cards': [m for m in shown if t.has_upload(m)],
+            'uploaded_cards': [m for m in ((SKY_PANO_KEY, *sky['faces']) if sky else shown)
+                               if t.has_upload(m)],
+            # Небо - грани куба, а не материалы модели: альбом у него свой
+            'sky': sky,
             # Меши красятся ПОЛНЫМ набором: карточки отфильтрованы, а служебная
             # геометрия без текстуры осталась бы серой
             'scene': scene,

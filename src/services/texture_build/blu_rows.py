@@ -7,6 +7,7 @@
 """
 
 import os
+from pathlib import Path
 
 from src.services import qc_skin_parser
 from src.services.texture_service import TextureService
@@ -14,6 +15,7 @@ from src.services.vmt_service import VMTService
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
 from src.shared.file_utils import copy_file_safe
 from src.shared.logging_config import get_logger
+from src.shared.team_names import is_blue
 
 from . import game_source
 
@@ -62,7 +64,7 @@ def build_blu_row_textures(
                             slots, tex, animated_fps)
         elif qc_skin_parser.is_shared_column(red_tex_name, blu_tex_name):
             if blu_tex_name.lower() != (texture_filename or "").lower():
-                _shared_column(blu_tex_name, ask, main_vtf, slots, tex, animated_fps)
+                _shared_column(blu_tex_name, ask, main_vtf, ctx, slots, tex, animated_fps)
         else:
             _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
                          animated_fps, is_normal_map, extra_materials_vtf_paths)
@@ -119,7 +121,23 @@ def _variant_column(blu_tex_name, col_idx, ask, main_vtf, texture_filename,
             VMTService.enable_animated_basetexture(str(variant_vmt_path), animated_fps)
 
 
-def _shared_column(blu_tex_name, ask, main_vtf, slots, tex, animated_fps) -> None:
+def _own_look(name, fallback, ctx, slots):
+    """
+    VMT, с которого писать материал строки скина
+
+    У косметики строка - свой предмет или стиль (бронзовый значок рядом с
+    золотым), и блеск у него свой: родной VMT. У оружия и у синей пары - как
+    раньше, от `fallback`: туда уходят и правки основного материала
+    """
+    cosmetic = any('player/items' in str(p).replace(chr(92), '/').lower()
+                   for p in slots.original_cdmaterials_paths or [])
+    if not cosmetic or is_blue(name):
+        return fallback
+    found = game_source.find_original_vmt(name, ctx, slots)
+    return Path(found) if found else fallback
+
+
+def _shared_column(blu_tex_name, ask, main_vtf, ctx, slots, tex, animated_fps) -> None:
     """
     BLU имя совпадает с RED - общая (нейтральная) скиновая текстура (sniper_lens,
     c_arrow и т.п.): спрашиваем пользователя, как для extra_materials.
@@ -164,8 +182,13 @@ def _shared_column(blu_tex_name, ask, main_vtf, slots, tex, animated_fps) -> Non
 
     # VTF существует -> создаём VMT если нет
     if not shared_vmt_path.exists():
-        game_source.write_material_vmt(shared_vmt_path, slots.vmt_path,
-                                       slots.patched_cdmaterials_path, blu_tex_name)
+        game_source.write_material_vmt(
+            shared_vmt_path, _own_look(blu_tex_name, slots.vmt_path, ctx, slots),
+            slots.patched_cdmaterials_path, blu_tex_name)
+        if game_source.edited_vmt(blu_tex_name):
+            game_source.put_edited_vmt(blu_tex_name, shared_vmt_path,
+                                       game_source.find_original_vmt(blu_tex_name, ctx, slots),
+                                       slots.patched_cdmaterials_path)
     if animated_fps:
         VMTService.enable_animated_basetexture(str(shared_vmt_path), animated_fps)
 
@@ -232,8 +255,9 @@ def _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
         return
 
     # Создаем VMT для BLU (копируем RED VMT и обновляем $basetexture)
-    game_source.write_material_vmt(blu_vmt_path, slots.vmt(red_tex_name),
-                                   slots.patched_cdmaterials_path, blu_tex_name)
+    game_source.write_material_vmt(
+        blu_vmt_path, _own_look(blu_tex_name, slots.vmt(red_tex_name), ctx, slots),
+        slots.patched_cdmaterials_path, blu_tex_name)
     if game_tex:
         dir_, _, file_ = game_tex.rpartition('/')
         VMTService.update_vmt_basetexture_path(str(blu_vmt_path), dir_, file_)

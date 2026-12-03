@@ -176,6 +176,8 @@ class PreviewSession:
     #: {превью: {frames, fps}} кадров, что крутит AnimatedTexture, и {меш: превью}
     #: игровых текстур мода (не scene_extra: ту чистит выход из FP)
     mod_frames: Dict[str, dict] = field(default_factory=dict)
+    #: Строка каталога показанной шапки (HatItem): какая строка скина её
+    worn_item: Optional[Any] = None
     mod_game_textures: Dict[str, str] = field(default_factory=dict)
     #: {материал: {size, format, flags, options}} - СВОИ настройки сборки.
     #: Разреженно: есть запись ⟺ материал собирается не как все остальные
@@ -1026,13 +1028,11 @@ class PreviewSession:
 
     def reset_custom_vpk(self) -> None:
         """Забывает, что заменял прошлый мод"""
-        self.custom_vpk_weapon = None
-        self.custom_vpk_smd = None
+        self.custom_vpk_weapon = self.custom_vpk_smd = None
         self.custom_vpk_own_model = False
         self.custom_vpk_sky = {}
         self.custom_vpk_unused = False
-        self.custom_vpk_kind = ''
-        self.custom_vpk_mdl = ''
+        self.custom_vpk_kind = self.custom_vpk_mdl = ''
         self.custom_vpk_variant = None
         self.mod_maps = {}
         self.mod_vmts, self.mod_frames, self.mod_game_textures = {}, {}, {}

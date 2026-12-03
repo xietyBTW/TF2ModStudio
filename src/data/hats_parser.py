@@ -20,7 +20,7 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import List, Dict, Optional, Callable
 
-from src.data import items_game_kv
+from src.data import hat_skins, items_game_kv
 from src.data.weapon_model_index import get_items_game_path
 from src.shared.paths import data_dir
 from src.data.tf2_classes import CLASSES, model_token
@@ -37,7 +37,8 @@ logger = logging.getLogger(__name__)
 # v12: collection - коллекция игры (фильтр каталога).
 # v13: убран event (сезон): фильтр прячет только хэллоуинские по ограничению.
 # Смена версии форсирует одноразовый перепарс старого кэша.
-_CACHE_VERSION = "v15"  # v15: hidden_bodygroups слит с префабами, как в игре
+# v15: hidden_bodygroups слит с префабами, как в игре.
+_CACHE_VERSION = "v16"  # v16: строки скина предмета (hat_skins)
 _CACHE_DIR = data_dir() / "cache"
 
 #: Как называется файл локализации у языка приложения. Один словарь на модуль:
@@ -109,6 +110,12 @@ class HatItem:
     # бодигруппа "hat", и шапка на голову переключает её в пустой вариант,
     # иначе каска торчала бы сквозь шапку. Пусто = ничего не прячет.
     hidden_bodygroups: Dict[str, int] = field(default_factory=dict)
+    # Своя строка скина, стили-текстуры [[имя, строка]], часть модели по классу
+    # и переодевание персонажа в зомби - см. hat_skins.
+    skin: int = 0
+    skin_styles: List[list] = field(default_factory=list)
+    class_bodygroups: bool = False
+    zombie: bool = False
 
     @property
     def region(self) -> str:
@@ -602,6 +609,7 @@ def _parse_items_game(filepath: str,
             regions=_extract_regions(block, game),
             hidden_bodygroups=_bodygroup_pairs(
                 game.merged_block(block, "player_bodygroups")),
+            **hat_skins.fields(game, block, localization),
         ))
 
         if progress_cb and items_parsed % 500 == 0:

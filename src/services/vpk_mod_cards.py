@@ -13,7 +13,7 @@ import os
 import re
 from typing import Callable, Dict, List, Optional, Tuple
 
-from src.services import game_texture_index, vpk_mod_models
+from src.services import game_texture_index, texture_frames, vpk_mod_models
 from src.services.mod_textures import is_base_vtf, texture_key
 from src.shared.logging_config import get_logger
 from src.shared.team_names import is_blue
@@ -60,12 +60,7 @@ def frames(vtf_data: bytes, key: str, vmt_text: str,
     return paths, float(fps)
 
 
-def vtf_frame_count(vtf_data: bytes) -> int:
-    """Число кадров VTF из заголовка (uint16 по смещению 24): до разбора
-    всех кадров, который стоит секунды"""
-    if len(vtf_data) < 26 or vtf_data[:4] != b"VTF\0":
-        return 1
-    return int.from_bytes(vtf_data[24:26], "little")
+vtf_frame_count = texture_frames.count
 
 
 def build(pak, vtf_files: List[str], vmt_files: List[str], vmt_texts: Dict[str, str],

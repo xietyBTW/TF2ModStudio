@@ -34,7 +34,7 @@ Source он ВСЕГДА ограничен маской: блестит ств�
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
 from src.services import vmt_parse
 from src.shared.logging_config import get_logger
@@ -59,6 +59,8 @@ class RenderSpec:
     opacity: float = 1.0
     alpha_test: float = 0.0
     two_sided: bool = False
+    #: Прокси TextureScroll: (повторов в секунду, угол в градусах)
+    scroll: Optional[Tuple[float, float]] = None
 
     @property
     def is_transparent(self) -> bool:
@@ -69,7 +71,7 @@ class RenderSpec:
     def is_plain(self) -> bool:
         """Ничего особенного - вьюверу можно не передавать"""
         return (self.blend == BLEND_OPAQUE and self.opacity >= 1.0
-                and not self.two_sided)
+                and not self.two_sided and not self.scroll)
 
     def as_dict(self) -> dict:
         """Компактный JSON для вьювера (только значимые поля)"""
@@ -80,6 +82,8 @@ class RenderSpec:
             out["alphaTest"] = round(self.alpha_test, 3)
         if self.two_sided:
             out["twoSided"] = True
+        if self.scroll:
+            out["scroll"] = list(self.scroll)
         return out
 
 
@@ -127,4 +131,5 @@ def from_doc(doc: vmt_parse.VmtDoc) -> RenderSpec:
         opacity=opacity,
         alpha_test=alpha_test,
         two_sided=doc.flag("nocull"),
+        scroll=vmt_parse.basetexture_scroll(doc),
     )

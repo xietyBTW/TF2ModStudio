@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import os
-from typing import Dict, Iterable, Optional, Set
+from typing import Dict, Iterable, List, Optional, Sequence, Set
 
 from src.services import vmt_parse
 from src.shared.game_paths import texture_key  # noqa: F401  ключ текстуры для модулей мода
@@ -86,6 +86,21 @@ def all_references(vmt_texts: Iterable[str]) -> Set[str]:
     for text in vmt_texts:
         walk(vmt_parse.parse(text or '').root)
     return found
+
+
+def is_icon(path: str) -> bool:
+    """Иконка инвентаря (materials/backpack/, в том числе в папке-обходе)"""
+    return 'backpack' in texture_key(path).split('/')[:2]
+
+
+def without_icons(paths: Sequence[str]) -> List[str]:
+    """
+    Текстуры мода без иконок рюкзака
+
+    Иконка не текстура модели, и её карточки стояли в альбоме рядом с
+    настоящими. В моде из одних иконок больше править нечего: остаются они
+    """
+    return [p for p in paths if not is_icon(p)] or list(paths)
 
 
 def is_base_vtf(vtf_path: str, refs: Optional[Dict[str, Set[str]]] = None) -> bool:

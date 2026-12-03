@@ -152,14 +152,17 @@ The editor highlights the syntax, and hovering a `$parameter` shows what it does
 | Button | What it does |
 |---|---|
 | **Presets ▾** | Ready blocks for common effects, grouped by purpose. See below. |
+| **Undo**, **Redo** | One step back or forward through the text edits, presets included (<kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd>). |
 | **Reference** | A searchable list of material parameters by group. A click inserts the parameter at the cursor; if it's already in the material, the cursor jumps to it. |
 | **As in the game** | Deletes your edit. The material goes back to the game's original. |
 | **Close** | Closes the editor. |
 | **Save** | Saves the edit. A VMT with broken syntax (an unclosed brace or quote, no shader name) isn't saved: in game such a material turns invisible, and the reason would be hard to find. |
 
+Below the text is everything that differs from the game's material: presets and single parameters. The cross on a tag removes that one change and brings back the game's value, the rest stays. Clicking a preset's name opens its settings, clicking a parameter puts the cursor on it.
+
 ### Presets
 
-The presets are merged into the material you already have instead of replacing it. Values replace parameters with the same name, and proxies are added to the end of the existing `Proxies` block. The game reads only the first such block, and the order of proxies matters, so they always go there.
+The presets are merged into the material you already have instead of replacing it. Values replace parameters with the same name, and proxies are added to the end of the existing `Proxies` block. The game reads only the first such block, and the order of proxies matters, so they always go there. A preset already in the material is marked in the list: another click removes it, and a preset with settings has **Remove effect** in its form.
 
 | Group | Presets |
 |---|---|

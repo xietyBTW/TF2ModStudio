@@ -13,10 +13,17 @@
 развёртку (PreviewTextureState.underlay и answer)
 """
 
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
+from src.data.item_kinds import kind_of
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN, Team
 from src.domain.preview.texture_state import is_decor
+
+
+def applies(mode: str) -> bool:
+    """У кого бывают стили строкой скина: оружие и шапки (hat_skins)"""
+    kind = kind_of(mode)
+    return kind.is_weapon or kind.is_hat
 
 
 def answer(t, material: str) -> Optional[str]:
@@ -67,6 +74,53 @@ def style_cells(p) -> Tuple[Dict[int, Dict[int, str]], Dict[str, str]]:
                 cells.setdefault(row, {})[col] = name
                 files[name] = own
     return cells, files
+
+
+def shown_material(p, mode: str, card: str) -> str:
+    """Материал шапки, который рисует карточка в открытой строке скина, '' -
+    тот же, что в базе. Стиль и своя строка предмета ведут каждый в свой VMT"""
+    t = p.textures
+    row, col = t.style_row, t.col_of(card) if card else 0
+    if not (kind_of(mode).is_hat and row and 0 <= row < len(t.table) and col >= 0):
+        return ''
+    name = t.table.name_at(row, col)
+    return name if name and name.lower() != t.table.name_at(0, col).lower() else ''
+
+
+def own_row_kept(p) -> Dict[int, Dict[str, str]]:
+    """Картинки строки, которая и есть предмет (бронзовый значок): для него это
+    база, и смена геометрии того же предмета их не снимает"""
+    own = int(getattr(p.worn_item, 'skin', 0) or 0)
+    return {r: dict(m) for r, m in p.textures.skin_overrides.items() if own and r == own}
+
+
+def own_row_keys(p, mode: str, by_card: Dict[str, dict]) -> Dict[str, dict]:
+    """Настройки карточек под именами материалов сборки. У предмета со своей
+    строкой скина главная карточка ('') - не главный материал модели: у него
+    это материал соседнего предмета"""
+    own = int(getattr(p.worn_item, 'skin', 0) or 0)
+    if not own or p.textures.style_row != own:
+        return dict(by_card)
+    return {shown_material(p, mode, card) or card: value for card, value in by_card.items()}
+
+
+def gold_images(p, mode: str, is_gold: Callable[[str], bool]) -> Dict[str, str]:
+    """
+    {материал `_gold` строки стиля: своя картинка} у шапок
+
+    Сборка считает такое имя австралием и о нём не спрашивает, а у медали это
+    её обычная строка (ESL, первое место)
+    """
+    out: Dict[str, str] = {}
+    if not kind_of(mode).is_hat:
+        return out
+    for _style, row, _team in _style_rows(p):
+        for name in p.textures.table.rows[row]:
+            slot = p.textures.build_slot(name) if is_gold(name) else None
+            own = p.textures.own_at(*slot) if slot and slot[1] == row else None
+            if own:
+                out[name] = own
+    return out
 
 
 def materials_to_ask(p) -> List[str]:

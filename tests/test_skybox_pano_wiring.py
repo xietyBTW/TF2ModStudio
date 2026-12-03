@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 from src.app.session import AppSession
 from src.data.skyboxes import SKY_PANO_KEY, SKYBOX_MODE
+from src.shared.constants import Team
 
 
 class SkyboxPanoWiringTests(unittest.TestCase):
@@ -60,6 +61,16 @@ class SkyboxPanoWiringTests(unittest.TestCase):
 
         split.assert_not_called()
         put.assert_called_once()
+
+    def test_view_state_carries_the_faces(self):
+        """Ответ на замену грани - небо целиком, а не пустой альбом модели"""
+        t = self.session.preview.textures
+        t.textures[Team.RED]['lf'] = __file__
+        t.skybox_stock_faces = {'ft': __file__}
+        state = self.session.view_state()
+        self.assertEqual(state['sky']['faces'], {'lf': __file__, 'ft': __file__})
+        self.assertEqual(state['uploaded_cards'], ['lf'])
+        self.assertFalse(state['has_teams'])
 
     def test_foreign_material_is_not_our_business(self):
         """Материал модели в режиме неба - не грань и не панорама"""

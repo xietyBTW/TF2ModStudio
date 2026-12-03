@@ -9,7 +9,7 @@ import numpy as np
 
 from src.data.material_maps import detect_maps, normalize_maps
 from src.services import lightwarp
-from src.services.mod_textures import is_base_vtf, is_service_name, vmt_references
+from src.services.mod_textures import is_base_vtf, is_service_name, vmt_references, without_icons
 from src.services.vmt_service import VMTService
 
 VMT = '''"VertexLitGeneric"
@@ -44,6 +44,13 @@ class ServiceTextureTests(unittest.TestCase):
         # «grain» по имени основная, но VMT кладёт её в $detail
         self.assertFalse(is_base_vtf('materials/models/w/grain.vtf', refs))
         self.assertFalse(is_base_vtf('materials/models/w/m9_exp.vtf', refs))
+
+    def test_inventory_icons_are_not_textures(self):
+        gun = 'materials/models/w/backpack_gun.vtf'
+        icons = ['materials/backpack/weapons/w.vtf', 'materials/console/backpack/w_large.vtf']
+        self.assertEqual(without_icons([*icons, gun]), [gun])
+        # Мод из одних иконок правят как есть
+        self.assertEqual(without_icons(icons), icons)
 
     def test_basetexture_wins_over_service_reference(self):
         other = '"VertexLitGeneric" { "$basetexture" "models/w/grain" }'

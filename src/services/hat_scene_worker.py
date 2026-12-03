@@ -27,11 +27,11 @@ import os
 from src.shared.file_utils import make_preview_dir
 from typing import Dict, Optional
 
-from src.data import stock_loadout
+from src.data import hat_skins, stock_loadout
 from src.data.viewmodel_anims import CLASS_MODEL_STEM
 from src.services import anim_store
 from src.services import model_decompile_service as mds
-from src.services import scene_textures, smd_service, viewmodel_animation
+from src.services import qc_skin_parser, scene_textures, smd_service, viewmodel_animation
 from src.services import weapon_anim_catalog as anim_catalog
 from src.services.base_worker import BaseWorker, Signal
 from src.services.game_vpk_reader import GameVpkReader
@@ -40,6 +40,10 @@ from src.services.taunt_worker import body_smd, root_rotation
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+#: Порядок классов игры (TF_CLASS_SCOUT = 1 …): по нему стоят варианты частей
+_CLASS_ORDER = ('scout', 'sniper', 'soldier', 'demoman', 'medic', 'heavy',
+                'pyro', 'spy', 'engineer')
 
 
 class HatScenePreviewWorker(BaseWorker):
@@ -90,8 +94,10 @@ class HatScenePreviewWorker(BaseWorker):
                  hidden_bodygroups: Optional[Dict[str, int]] = None,
                  weapon_key: str = '',
                  custom_smd: str = '', custom_keep: bool = False,
-                 mod_vpk_path: str = '', parent=None):
+                 mod_vpk_path: str = '', parent=None, item=None):
         super().__init__(parent)
+        #: Строка каталога шапки (HatItem), если предмет - шапка
+        self.item = item
         #: Показанный мод из VPK: его файлы - первыми, как в игре
         self.mod_vpk_path = mod_vpk_path or ''
         #: Надеваемое оружие вместо шапки (ботинки, щит): ключ предмета
@@ -183,6 +189,7 @@ class HatScenePreviewWorker(BaseWorker):
                 arms_extra_smds=_default_body_parts(player_dir, player_ref,
                                                     self.hidden_bodygroups),
                 weapon_ref_smd=hat_ref,
+                weapon_extra_smds=self._class_parts(hat_dir, hat_ref, cls),
                 # Оружие в руке - фон сцены: видно, но не правится
                 weapon_carrier_smd=weapon_ref or '',
                 anim_smd=sequence.smd_path,
@@ -215,6 +222,32 @@ class HatScenePreviewWorker(BaseWorker):
             reader.close()
 
     # Шаги
+
+    def _class_parts(self, hat_dir: str, hat_ref: str, cls: str) -> list:
+        """Часть предмета по классу носящего (эмблема на значке)
+
+        Игра ставит второй бодигруппе номер класса (CEconEntity,
+        UsesPerClassBodygroups), у своей модели таких частей нет
+        """
+        if self.custom_smd or not getattr(self.item, 'class_bodygroups', False):
+            return []
+        from src.services.model_build_service import ModelBuildService
+        from src.services.viewmodel_worker import _default_body_parts
+
+        model = qc_skin_parser.load_model(hat_dir)
+        groups = ModelBuildService.extract_bodygroups(model.qc_path) if model else []
+        if len(groups) < 2 or cls not in _CLASS_ORDER:
+            return []
+        return _default_body_parts(hat_dir, hat_ref, {groups[1][0]: _CLASS_ORDER.index(cls)})
+
+    def _player_skin(self, player_dir: str) -> Dict[str, str]:
+        """{материал меша: материал, которым его рисует игра} у персонажа в
+        проклятой душе: зомби с дырами, сквозь которые видны кости предмета"""
+        model = (qc_skin_parser.load_model(player_dir)
+                 if getattr(self.item, 'zombie', False) else None)
+        rows = model.layout.all_rows if model else []
+        row = hat_skins.zombie_row(rows)
+        return {a: b for a, b in zip(rows[0], row) if a and b and a != b} if row else {}
 
     def _decompile(self, cache_key: str, mdl: str, slow: str = '') -> Optional[str]:
         """Папка распакованной модели; `slow` - подпись на случай, когда
@@ -303,9 +336,13 @@ class HatScenePreviewWorker(BaseWorker):
         # разбором (мод из VPK) - первой: имена у мода те же, что у игры, и
         # игровая папка забирала их раньше
         own = os.path.dirname(self.custom_smd) if self.custom_smd else ''
+        worn = self._player_skin(dirs[-1])
         textures, hints = scene_textures.resolve(
             MaterialResolver(reader, self._preview_dir, eyes=True),
-            [(names, _cdmaterials(d)) for d in (own, *dirs) if d])
+            [([worn.get(n, n) for n in names], _cdmaterials(d)) for d in (own, *dirs) if d])
+        for mesh, shown in worn.items():
+            textures.update({mesh: textures[shown]} if shown in textures else {})
+            hints.update({mesh: hints[shown]} if shown in hints else {})
 
         self.render_hints.emit(hints)
         self.animated_ready.emit(scene)

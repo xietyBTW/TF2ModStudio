@@ -73,11 +73,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertEqual(text, no_sheen)
 
+    def test_removed_effect_leaves_other_materials(self):
+        with_fx = fx.apply(fx.SHEEN, SHEEN, GAME, GAME)["text"]
+        other = fx.apply(fx.SHEEN, SHEEN, OTHER, OTHER)["text"]
+        p = vs.plan(with_fx, GAME, GAME)
+        self.assertEqual(p.dropped, [fx.SHEEN])
+        self.assertEqual(vs.apply_plan(p, other, OTHER), (OTHER, []))
+
+    def test_quoted_braces_are_part_of_the_value(self):
+        text = GAME.replace('"$phong" "1"', '"$colortint_base" "{183 56 61}"')
+        self.assertEqual(vs.top_keys(text)["$colortint_base"][1], '"{183 56 61}"')
+
     def test_what_cannot_move_is_named(self):
         manual = GAME.replace('"animatedtexturevar"', '"animatedtextureframerate" "10"\n\t\t\t"animatedtexturevar"')
         self.assertEqual(vs.plan(GAME, manual, GAME).notes, ["proxies"])
-        with_fx = fx.apply(fx.SHEEN, SHEEN, GAME, GAME)["text"]
-        self.assertIn("effect_removed", vs.plan(with_fx, GAME, GAME).notes)
 
     def test_nothing_changed_is_an_empty_plan(self):
         self.assertTrue(vs.plan(GAME, GAME, GAME).empty)

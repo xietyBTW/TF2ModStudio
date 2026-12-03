@@ -19,10 +19,11 @@ from src.services.base_worker import Signal
 from src.data.item_kinds import kind_of
 from src.services import model_decompile_service
 from src.services import (item_pose_hint, qc_skin_parser, smd_locator, team_twins,
-                          texture_locator, vmt_tint)
+                          texture_frames, texture_locator, vmt_tint)
 from src.services.base_worker import BaseWorker
 from src.services.game_vpk_reader import GameVpkReader
 from src.services.material_resolver import MaterialResolver
+from src.services.vtf_preview_service import read_vmt_framerate
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -140,9 +141,11 @@ class Preview3DWorker(BaseWorker):
         bodygroups: Optional[dict] = None,
         part_models: Optional[dict] = None,
         ghost_smd: Optional[str] = None,
+        style_rows: Optional[list] = None,
     ):
         super().__init__(parent)
         self.weapon_key        = weapon_key
+        self.style_rows = list(style_rows or ())   # строки скина шапки (hat_skins)
         self.ghost_smd = ghost_smd or None   # игровая деталь призраком: ориентир подгонки
         self.mode              = mode
         #: Выбранные варианты бодигрупп {имя группы: номер}: переключатель
@@ -471,6 +474,9 @@ class Preview3DWorker(BaseWorker):
             frame_paths, _ = self._extract_hat_texture_frames()
             self.ready.emit(obj_path, frame_paths[0] if frame_paths else "")
 
+        style_textures = self._extract_style_textures() if self.style_rows else None
+        if style_textures:
+            self.skin_textures.emit(style_textures)
         if self.isInterruptionRequested():
             return
 
@@ -483,10 +489,8 @@ class Preview3DWorker(BaseWorker):
                 tex_map = {m: png for m, (png, _n) in raw.items() if png}
                 name_map = {m: n for m, (_p, n) in raw.items() if n}
                 self.blu_multi_material.emit((tex_map, name_map))
-                logger.info(
-                    f"[3D] BLU шапки по материалам: {len(tex_map)} текстур "
-                    f"из {len(mat_names)}"
-                )
+                logger.info(f"[3D] BLU шапки по материалам: {len(tex_map)} текстур "
+                            f"из {len(mat_names)}")
                 # Одноматериальная шапка (Battle Balaclava «No Gloves»):
                 # карточек нет, и панель ищет BLU не по имени материала, а
                 # кадром. Без этого поле синей команды оставалось пустым.
@@ -697,8 +701,9 @@ class Preview3DWorker(BaseWorker):
                 # Краска материала ($blendtintbybasealpha) - у пяти стоковых
                 # пушек (Cow Mangler, Lollichop, праздничные) окрашиваемые
                 # места в текстуре тоже лежат почти чёрными
-                vmt_tint.apply_to_png(
-                    png_path, self.materials.tint_for(mat_name, cdmats))
+                info = self.materials.describe(mat_name, cdmats)
+                vmt_tint.apply_to_png(png_path, info.tint)
+                texture_frames.keep(png_path, vtf_data, info.fps, info.tint)
                 result[mat_name] = png_path
                 logger.debug(f"[3D] Материал '{mat_name}' → {os.path.basename(png_path)}")
 
@@ -723,10 +728,8 @@ class Preview3DWorker(BaseWorker):
         if model is None:
             return {}
         if not model.layout.second_row or not model.cdmaterials:
-            logger.debug(
-                "[3D] _extract_blu_multi_textures_via_qc: "
-                "второй скин в QC не найден → нет BLU варианта"
-            )
+            logger.debug("[3D] _extract_blu_multi_textures_via_qc: "
+                         "второй скин в QC не найден → нет BLU варианта")
             return {}
 
         result: dict = {}
@@ -749,11 +752,11 @@ class Preview3DWorker(BaseWorker):
                 png_path = self._vtf_data_to_png(vtf_data, f"blu_{mat_name}")
                 if not png_path:
                     continue
+                texture_frames.keep(png_path, vtf_data, self.materials.describe(
+                    blu_tex_name, model.cdmaterials).fps)
                 result[mat_name] = (png_path, blu_tex_name)
-                logger.debug(
-                    f"[3D] BLU multi: '{mat_name}' → '{blu_tex_name}' "
-                    f"({os.path.basename(png_path)})"
-                )
+                logger.debug(f"[3D] BLU multi: '{mat_name}' → '{blu_tex_name}' "
+                             f"({os.path.basename(png_path)})")
 
         except Exception as exc:
             logger.warning(f"[3D] _extract_blu_multi_textures_via_qc: {exc}", exc_info=True)
@@ -834,8 +837,8 @@ class Preview3DWorker(BaseWorker):
             from src.data.item_skin_styles import item_skin_styles
             from src.data.weapon_model_index import tf2_root_from_misc_vpk
             root = tf2_root_from_misc_vpk(self.misc_vpk_path)
-            item_rows = item_skin_styles(root).get((self.weapon_key or "").lower(), {}) \
-                if root else {}
+            item_rows = getattr(self, 'style_rows', None) or (item_skin_styles(root).get(
+                (self.weapon_key or "").lower(), {}) if root else {})
             wanted, names = texture_locator.style_pairs(model.layout, list(item_rows))
             if not wanted:
                 return {}
@@ -979,10 +982,9 @@ class Preview3DWorker(BaseWorker):
                         vmt_tint.apply_to_png(frame, blu_look[1])
 
                 fps = red_framerate if len(frame_paths) > 1 else 0.0
-                logger.info(
-                    f"[3D] BLU via QC: {len(frame_paths)} frame(s) "
-                    f"@ {fps:.1f} fps для {self.weapon_key}"
-                )
+                texture_frames.put(frame_paths[0], frame_paths, fps)
+                logger.info(f"[3D] BLU via QC: {len(frame_paths)} frame(s) "
+                            f"@ {fps:.1f} fps для {self.weapon_key}")
                 return frame_paths, fps
 
         except Exception as exc:
@@ -1303,13 +1305,12 @@ class Preview3DWorker(BaseWorker):
             # Framerate из VMT
             framerate = 0.0
             if len(frame_paths) > 1:
-                from src.services import vtf_preview_service as _vps
-                framerate = _vps.read_vmt_framerate(
-                    paks_tex[0] if paks_tex else None, vmt_search)
-                logger.info(
-                    f"Анимированная текстура: {len(frame_paths)} кадров "
-                    f"@ {framerate:.1f} fps для {self.weapon_key}"
-                )
+                framerate = (
+                    self.materials.describe(qc_mat, self._model(self._decomp_dir).cdmaterials).fps
+                    if qc_mat else read_vmt_framerate(pak, vmt_search, 0.0)) or 0.0
+                texture_frames.put(frame_paths[0], frame_paths, framerate)
+                logger.info(f"Анимированная текстура: {len(frame_paths)} кадров "
+                            f"@ {framerate:.1f} fps для {self.weapon_key}")
 
             return frame_paths, framerate
 

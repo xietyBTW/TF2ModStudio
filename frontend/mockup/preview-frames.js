@@ -39,11 +39,30 @@ const shownSrc = new Map();
 /** <img> карточки, помечен `is-new`, если картинка не та, что была */
 function frameImage(name, png) {
   const img = document.createElement('img');
-  img.src = api.opaqueUrl(png);
+  // Гифку крутит сам браузер, а без альфы сервер отдаёт один кадр
+  img.src = lastView?.play_gifs && /\.gif$/i.test(png) ? api.fileUrl(png) : api.opaqueUrl(png);
   img.alt = name;
   if (shownSrc.get(name) !== img.src) img.classList.add('is-new');
   shownSrc.set(name, img.src);
+  playFrames(img, lastView?.card_animations?.[name]);
   return img;
+}
+
+/** Листает кадры игровой анимации на карточке. Таймер живёт, пока картинка на
+ *  странице: альбом пересобирается на каждый ответ Python */
+function playFrames(img, anim) {
+  if (!anim || anim.frames.length < 2 || document.documentElement.dataset.motion === 'off') return;
+  const urls = anim.frames.map(api.opaqueUrl);
+  // Загружены заранее: иначе карточка мигала бы пустотой на первом круге
+  const loaded = urls.map((src) => Object.assign(new Image(), { src }));
+  let at = 0;
+  const timer = setInterval(() => {
+    if (!img.isConnected) { clearInterval(timer); return; }
+    const next = loaded[(at + 1) % loaded.length];
+    if (!next.complete) return;
+    at = (at + 1) % loaded.length;
+    img.src = urls[at];
+  }, Math.max(33, 1000 / anim.fps));
 }
 
 export function frameNode(name) {

@@ -269,7 +269,7 @@ def _num(value, lo: float, hi: float, default: float) -> float:
 
 def present(key: str, text: str) -> bool:
     """Эффект уже стоит в материале (те же признаки, что у `values`)"""
-    marks = {GHOST: ("$additive", "1"), GLASS: (MARK + "glass", None),
+    marks = {GHOST: ("$selfillumfresnelminmaxexp", "[0.1 0.2 1]"), GLASS: (MARK + "glass", None),
              SHEEN: (MARK + "sheen", None), CRIT: (MARK + "critred", None)}
     var, want = marks.get(key, ("", None))
     got = _value(text, var) if var else None

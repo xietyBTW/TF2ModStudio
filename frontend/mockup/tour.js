@@ -415,7 +415,7 @@ function show(dir = 1) {
   const last = seek(steps, i + 1, 1) < 0;
   card.querySelector('.tour__next').textContent = t(last ? 'Готово' : 'Далее');
   // Появившаяся карточка встаёт на место сразу, а не въезжает из угла
-  if (card.hidden) card.classList.add('is-placing');
+  if (card.hidden) settle(); else glide();
   spot.hidden = false;
   card.hidden = false;
   if (!frame) frame = requestAnimationFrame(tick);
@@ -443,6 +443,26 @@ function aim(el) {
   if (target) target.removeAttribute('data-tour-target');
   target = el;
   if (target) target.setAttribute('data-tour-target', '');
+  if (!card.hidden) glide();
+}
+
+// Плавно подсветка только переезжает на новую цель. За той же целью она идёт
+// без перехода: при смене размера окна цель сдвигается каждый кадр, переход
+// каждый раз начинался заново, и подсветка с карточкой тащились следом рывками
+const GLIDE_MS = 300;
+let glideTimer = 0;
+const gliding = (on) => {
+  spot.classList.toggle('is-gliding', on);
+  card.classList.toggle('is-gliding', on);
+};
+function settle() {
+  clearTimeout(glideTimer);
+  gliding(false);
+}
+function glide() {
+  clearTimeout(glideTimer);
+  gliding(true);
+  glideTimer = setTimeout(settle, GLIDE_MS);
 }
 
 function hide() {
@@ -527,9 +547,6 @@ function layout(r) {
   card.dataset.side = side;
   card.style.left = `${x}px`;
   card.style.top = `${y}px`;
-  if (card.classList.contains('is-placing')) {
-    requestAnimationFrame(() => card.classList.remove('is-placing'));
-  }
 }
 
 // Навигация

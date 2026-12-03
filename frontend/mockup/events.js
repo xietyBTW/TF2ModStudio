@@ -110,13 +110,6 @@ api.subscribe((ev) => {
       integrityNote(ev);
       break;
 
-    case 'animated':
-      // Многокадровый VTF: анимацию крутит сам вьювер
-      withViewer((w) => w.loadAnimatedTexture(
-        ev.frames.map(api.fileUrl), ev.fps, ''));
-      showMaterials(['текстура'], { 'текстура': ev.frames[0] });
-      break;
-
     case 'cp_model':
       // Модель для точек частиц разобрана (или не удалась)
       showCpModel(ev);

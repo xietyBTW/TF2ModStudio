@@ -158,12 +158,12 @@ def target(files: Sequence[str], vmt_texts: Dict[str, str], wanted: str,
     if mdls:
         key = next((k for k in map(weapon_key, mdls) if k), None)
         return pick(mdls, wanted, key), True
-    vtfs = [f for f in files if f.lower().endswith('.vtf')]
+    from src.services import game_texture_index
+    from src.services.mod_textures import is_base_vtf, vmt_references, without_icons
+
+    vtfs = without_icons([f for f in files if f.lower().endswith('.vtf')])
     if not (vtfs and misc_vpk):
         return '', False
-    from src.services import game_texture_index
-    from src.services.mod_textures import is_base_vtf, vmt_references
-
     refs = vmt_references(vmt_texts.values())
     base = [v for v in vtfs if is_base_vtf(v, refs)]
     return game_texture_index.model_for(vtfs, base, game_texture_index.load(misc_vpk)), False

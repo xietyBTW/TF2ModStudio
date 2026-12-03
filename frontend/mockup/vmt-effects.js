@@ -31,6 +31,8 @@ let lastGroup = 0;
 let finish = null;
 //: Игровой оригинал материала: из него эффект берёт родную текстуру
 let gameText = '';
+//: Эффекты, которые уже стоят в материале
+let appliedKeys = new Set();
 
 /** Панель открыта - повторный щелчок по кнопке её закрывает */
 export function closeEffects() {
@@ -41,10 +43,13 @@ export function closeEffects() {
 
 /**
  * Показывает панель над кнопкой `anchor`. `getText` - текущий текст
- * материала (форма эффекта читает из него значения). Отдаёт выбор или null.
+ * материала (форма эффекта читает из него значения). `applied` - эффекты,
+ * которые уже стоят: у них «Убрать». `open` - сразу открыть форму этого
+ * эффекта. Отдаёт выбор или null.
  */
-export function pickEffect(anchor, data, getText, game = '') {
+export function pickEffect(anchor, data, getText, game = '', { applied = [], open = '' } = {}) {
   gameText = game;
+  appliedKeys = new Set(applied);
   if (finish) finish(null);
   return new Promise((resolve) => {
     const onAway = (e) => {
@@ -74,9 +79,12 @@ export function pickEffect(anchor, data, getText, game = '') {
     finish = done;
 
     const groups = data.groups || [];
-    lastGroup = Math.min(lastGroup, Math.max(0, groups.length - 1));
+    const at = groups.findIndex((g) => g.items.some((it) => it.key === open));
+    lastGroup = Math.min(at >= 0 ? at : lastGroup, Math.max(0, groups.length - 1));
     renderCats(groups, done, getText);
     showGroup(groups, lastGroup, done, getText);
+    const item = groups[at]?.items.find((it) => it.key === open);
+    if (item) openForm(item, () => showGroup(groups, at, done, getText), done, getText);
 
     panel.hidden = false;
     panel.showPopover();
@@ -126,12 +134,22 @@ function showGroup(groups, index, done, getText) {
     hint.className = 'fxpick__hint';
     hint.textContent = it.hint;
     b.append(name, hint);
+    const on = appliedKeys.has(it.key);
+    if (on) {
+      b.classList.add('is-on');
+      name.append(' ', Object.assign(document.createElement('span'),
+        { className: 'label fxpick__on', textContent: t('стоит') }));
+    }
+    // Стоящий эффект без настроек тем же щелчком снимается: ставить второй
+    // раз нечего
     b.addEventListener('click', () => {
-      if (it.fields.length) openForm(it, () => showGroup(groups, index, done, getText),
+      if (on && !it.fields.length) done({ drop: it.key });
+      else if (it.fields.length) openForm(it, () => showGroup(groups, index, done, getText),
                                      done, getText);
       else done({ item: it });
     });
     list.append(b);
+    if (on && !it.fields.length) hint.textContent = t('Щелчок уберёт эффект.');
   }
   pane.replaceChildren(list);
   pane.scrollTop = 0;
@@ -203,7 +221,15 @@ async function openForm(item, back, done, getText) {
     if (res.error) { hint.textContent = res.error; return; }
     done({ text: res.text, replace: res.replace });
   });
-  form.append(apply);
+  const acts = Object.assign(document.createElement('div'), { className: 'fxpick__acts' });
+  acts.append(apply);
+  if (appliedKeys.has(item.key)) {
+    const off = Object.assign(document.createElement('button'),
+      { type: 'button', className: 'textbtn', textContent: t('Убрать эффект') });
+    off.addEventListener('click', () => done({ drop: item.key }));
+    acts.append(off);
+  }
+  form.append(acts);
   pane.replaceChildren(form);
   pane.scrollTop = 0;
 }

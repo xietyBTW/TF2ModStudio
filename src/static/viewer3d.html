@@ -268,7 +268,7 @@ import * as THREE        from 'three';
 import { OBJLoader }     from 'three/addons/loaders/OBJLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { makeMeshMaterial as _makeMeshMaterial,
+import { makeMeshMaterial as _makeMeshMaterial, hintFor as _hintFor,
          lightLikeGame as _lightLikeGame } from './js/viewer_materials.js';
 import { firstPersonCamera as _firstPersonCamera } from './js/viewer_camera.js';
 import { firstEditableHit as _firstEditableHit } from './js/viewer_meshes.js';
@@ -280,6 +280,7 @@ import * as _select from './js/viewer_select.js';
 import * as _tex from './js/viewer_textures.js';
 import { createAnims as _createAnims } from './js/viewer_anims.js';
 import { createFire as _createFire } from './js/viewer_fire.js';
+import { createScroll as _createScroll } from './js/viewer_scroll.js';
 import { createFitPivot as _createFitPivot, fitPose as _fitPoseOf, fitFromNode as _fitFromNode,
          vectorInParent as _inParent, quatInParent as _quatInParent } from './js/viewer_fit_pivot.js';
 import { buildSoldierGroup } from './js/viewer/soldier.js';
@@ -1434,7 +1435,12 @@ window.setMaterialHints = function(hints) {
   _rawHints = hints || {};
   _matHints = _withPartHints(_rawHints);
   _refreshMaterials(currentModel);
+  _scrollFor(_matHints);
 };
+// Бегущие текстуры (TextureScroll): js/viewer_scroll.js
+const _scrollFor = _createScroll(THREE, {
+  each: fn => currentModel && currentModel.traverse(o => o.isMesh && fn(o)),
+  hintOf: name => _hintFor(_matHints, name), still: () => _noMotion(), requestRender });
 
 // Применяет текстуру к одному мешу, всегда создавая новый материал.
 // In-place (map=tex) ненадёжен для материалов, созданных без map -
@@ -1651,18 +1657,6 @@ window.loadModelFromContent = function(objContent, texDataUrl, cx, cy, cz, scale
       // До раздачи текстур: куски своих материалов получают их по имени
       _splitParts();
       hideStatus();
-
-      // Диагностика: логируем все меши и имена материалов
-      let _meshLog = '[OBJ meshes] total children=' + object.children.length + ' | ';
-      object.traverse(child => {
-        if (child.isMesh) {
-          const mn = child.material ? (Array.isArray(child.material)
-            ? child.material.map(m => m.name).join(',')
-            : child.material.name) : 'null';
-          _meshLog += 'mesh="' + child.name + '" mat="' + mn + '" | ';
-        }
-      });
-      console.log(_meshLog);
 
       // Грузим после OBJ и только на ту же модель. Свои картинки материалов
       // (работа) могли приехать раньше игровой, она их не перекрывает

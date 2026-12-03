@@ -231,6 +231,7 @@ def save_edit(edit_key: str, content: str,
         (успех, сообщение об ошибке, сохранённое содержимое)
     """
     from src.services.edited_vmt_service import EditedVMTService
+    from src.services import vmt_first
     from src.services.vmt_service import VMTService
 
     valid, error, line = VMTService.validate_vmt_syntax(content, lang)
@@ -239,6 +240,7 @@ def save_edit(edit_key: str, content: str,
             error += f' (строка {line})' if lang == 'ru' else f' (line {line})'
         return False, error, content
 
+    content = vmt_first.on_top(content)
     if edit_key:
         if original is not None and not EditedVMTService.has_original_backup(edit_key):
             EditedVMTService.save_original_backup(edit_key, original)

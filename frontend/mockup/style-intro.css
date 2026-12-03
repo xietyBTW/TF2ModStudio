@@ -38,6 +38,8 @@
   pointer-events: none;
   border-radius: 6px;
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 200vmax rgba(6, 6, 5, .62);
+}
+.tour__spot.is-gliding {
   transition: left var(--dur-panel), top var(--dur-panel),
               width var(--dur-panel), height var(--dur-panel);
 }
@@ -63,9 +65,8 @@
   background: var(--overlay);
   color: var(--ink);
   box-shadow: 0 24px 60px rgba(0, 0, 0, .38), 0 2px 8px rgba(0, 0, 0, .18);
-  transition: left var(--dur-panel), top var(--dur-panel);
 }
-.tour__card.is-placing { transition: none; }
+.tour__card.is-gliding { transition: left var(--dur-panel), top var(--dur-panel); }
 
 /* Прогресс - тонкая полоса по верхнему краю вместо ещё одной строки */
 .tour__bar { height: 3px; background: var(--hairline); overflow: hidden; }

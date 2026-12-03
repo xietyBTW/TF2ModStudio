@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from src.domain.preview import style_build
 from src.shared.constants import Team
 from src.shared.logging_config import get_logger
 
@@ -173,7 +174,9 @@ class CustomModelEditor:
             p.custom_source_path = source
             p.custom_fit = fit.to_dict() if fit else None
             p.custom_mesh_materials = list(materials)
+            own_row = {} if keep else style_build.own_row_kept(p)
             p.reset_skins()
+            p.textures.skin_overrides.update(own_row)
             # Командные кадры и вариант остались от ИГРОВОЙ модели - на чужой
             # геометрии они показывали бы не то. Для «только геометрии» их
             # вернёт воркер карточек
@@ -520,7 +523,9 @@ class CustomModelEditor:
             return {**res, 'dropped': True} if 'error' not in res else res
         with self._host._lock:
             restore_displaced(p)
+            own_row = {} if p.custom_keep_materials else style_build.own_row_kept(p)
             p.begin_game_model()
+            p.textures.skin_overrides.update(own_row)
             p.custom_qc_text = None
         self._pending_model = None
         self._imported_mesh = None

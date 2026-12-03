@@ -79,7 +79,7 @@ def is_australium(texture_name: str) -> bool:
     return variant_kind(texture_name) == 'australium'
 
 
-def _is_own_material(name: str, row: List[str]) -> bool:
+def _is_own_material(name: str, row: List[str], variants: bool = True) -> bool:
     """
     Столбец несёт СВОЙ материал, а не командную/вариантную копию соседнего
 
@@ -93,7 +93,7 @@ def _is_own_material(name: str, row: List[str]) -> bool:
     name = (name or '').lower()
     if not name or _team_form(name)[1]:
         return False
-    if variant_kind(name):
+    if variants and variant_kind(name):
         present = {(n or '').lower() for n in row}
         for suffix in VARIANT_SUFFIXES:
             if name.endswith(suffix) and name[: -len(suffix)] in present:
@@ -361,9 +361,13 @@ def _style_label(row: List[str], idx: int) -> str:
 
 
 def classify_rows(rows: List[List[str]],
-                  weights: Optional[Dict[str, int]] = None) -> SkinLayout:
+                  weights: Optional[Dict[str, int]] = None,
+                  variants: bool = True) -> SkinLayout:
     """
     Классифицирует строки $texturegroup
+
+    variants=False - у модели вариантов не бывает (косметика): `id_badge_gold` -
+    обычная строка значка, а не австралий, как у оружия
 
     weights - {материал: сколько треугольников} из мешей модели (необязательно).
     Только они отличают корпус от стекла и лампочки, без них раскладка честно
@@ -390,7 +394,7 @@ def classify_rows(rows: List[List[str]],
     # 1-2: базовые строки и варианты
     base_rows: List[List[str]] = []
     for row in rows:
-        kind = variant_kind(row[0]) if row else None
+        kind = variant_kind(row[0]) if row and variants else None
         if kind is None:
             base_rows.append(row)
         else:
@@ -421,7 +425,7 @@ def classify_rows(rows: List[List[str]],
     # сапёра в строке лежит материал обычного сапёра, но на модели его нет
     layout.extra_materials = [
         m for i, m in enumerate(base_rows[0])
-        if i != layout.main_index and _is_own_material(m, base_rows[0])
+        if i != layout.main_index and _is_own_material(m, base_rows[0], variants)
         and (not weights or weights.get(m.lower(), 0) > 0)
     ]
 
@@ -466,7 +470,7 @@ def classify_rows(rows: List[List[str]],
         if raw_idx != 0 and key in seen_keys:
             continue  # padding/дубль базового скина
         seen_keys.add(key)
-        kind = variant_kind(row[0])
+        kind = variant_kind(row[0]) if variants else None
         if raw_idx == 0:
             role = 'RED' if has_team else 'Skin 0'
         elif kind:
@@ -525,6 +529,18 @@ def mesh_material_weights(qc_path: str) -> Dict[str, int]:
     return weights
 
 
+#: Косметика - по пути модели в самом QC: имя файла о виде предмета не говорит
+_COSMETIC = re.compile(r'\$modelname\s+"[^"]*player[/\\]items[/\\]', re.IGNORECASE)
+
+
+def _is_cosmetic(qc_path: str) -> bool:
+    try:
+        with open(qc_path, encoding='utf-8', errors='replace') as f:
+            return bool(_COSMETIC.search(f.read()))
+    except OSError:
+        return False
+
+
 def parse_skin_layout(qc_path: str,
                       weights: Optional[Dict[str, int]] = None) -> SkinLayout:
     """
@@ -536,7 +552,8 @@ def parse_skin_layout(qc_path: str,
     """
     if weights is None:
         weights = mesh_material_weights(qc_path)
-    layout = classify_rows(parse_texturegroup_rows(qc_path), weights)
+    layout = classify_rows(parse_texturegroup_rows(qc_path), weights,
+                           variants=not _is_cosmetic(qc_path))
     logger.debug(f"skin layout {os.path.basename(qc_path)}: {layout.describe()}")
     return layout
 

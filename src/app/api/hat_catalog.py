@@ -204,13 +204,14 @@ def _english_names(root: str) -> Dict[str, str]:
 
 
 @endpoint
-def hat_item(key: str = '', lang: str = '') -> Dict[str, object]:
+def hat_item(key: str = '', lang: str = '', hat_id: str = '') -> Dict[str, object]:
     """
     Предмет косметики по ключу - как строка `hats()`, но мимо фильтров
 
     Нужен сохранённой работе: у стилевой шапки без списка стилей нечем
     переключить стиль. Ключом бывает и модель стиля или класса - так писались
-    старые работы
+    старые работы. `hat_id` - какой именно предмет, когда модель у них общая
+    (золотой и бронзовый значок)
     """
     from src.app.session import session
     from src.data.hats_parser import parse_hats
@@ -220,19 +221,23 @@ def hat_item(key: str = '', lang: str = '') -> Dict[str, object]:
     want = str(key or '').replace(chr(92), '/').lower()
     if 'error' in paths or not want:
         return {}
+    fallback = None
     for h in parse_hats(paths['root'], lang):
         own = [h.mdl_path, *(h.per_class_models or {}).values()]
         for st in h.styles or ():
             own.extend((st.get('per_class_models') or {}).values())
         if any(str(p).replace(chr(92), '/').lower() == want for p in own):
-            return _hat_row(h, _t(lang))
-    return {}
+            if not hat_id or h.defindex == str(hat_id):
+                return _hat_row(h, _t(lang))
+            fallback = fallback or h
+    return _hat_row(fallback, _t(lang)) if fallback else {}
 
 
 def _hat_row(h, t) -> Dict[str, object]:
     """Строка каталога косметики"""
     return {
         'key': h.mdl_path,
+        'hat_id': h.defindex,
         'name': h.name,
         'cls': ', '.join(h.classes),
         'type': 'hat',

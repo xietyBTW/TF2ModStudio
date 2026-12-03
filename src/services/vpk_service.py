@@ -1048,6 +1048,7 @@ class VPKService:
                         s.get('existing') for s in part_specs or ())) else None,
                     part_source_qc=qc_path,
                     part_names=part_variants,
+                    style_cells=r.style_cells,
                 )
 
         # Этап 3: доп. ИЗМЕНЁННЫЕ стили-модели шапки - каждый своей

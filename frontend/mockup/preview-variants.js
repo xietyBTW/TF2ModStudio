@@ -310,12 +310,16 @@ export function showSkins(info) {
   const styles = (info && info.styles) || [];
   // Что нарисовано - для сверки с ответом Python (applyView)
   row.dataset.styles = JSON.stringify(styles);
-  row.hidden = styles.length === 0;
+  // Строка 0 бывает чужим предметом (золотой значок у бронзового): base null,
+  // и выбирать её нечего
+  const base = info?.base === undefined ? 'Базовый' : info.base;
+  const entries = [...(base === null ? [] : [[base, 0]]), ...styles];
+  row.hidden = styles.length === 0 || entries.length < 2;
   if (row.hidden) return;
 
   // Базовый стиль - первой кнопкой. Без него из варианта не выйти: в списке
   // styles его нет (там только варианты), и полоса становилась ловушкой
-  for (const entry of [['Базовый', 0], ...styles]) {
+  for (const entry of entries) {
     // (подпись, сырой индекс скина в модели) - индекс именно сырой, по нему
     // выбирают скин и превью, и сборка
     const [label, index] = Array.isArray(entry) ? entry : [String(entry), 0];
@@ -342,7 +346,8 @@ export function showSkins(info) {
  */
 export function showStyleBar(st) {
   const bar = document.getElementById('stylebar');
-  const style = st.style || 0;
+  // Своя строка предмета - не стиль: добавлять и убирать материалы не у чего
+  const style = st.skins?.base === null ? 0 : st.style || 0;
   bar.hidden = !style;
   if (!style) return;
 

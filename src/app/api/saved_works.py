@@ -54,7 +54,8 @@ def _named(rows: List[dict], lang: str) -> List[dict]:
         mode, _, slug = str(row['key']).partition('__')
         mode = item.get('mode') or mode
         key = item.get('key') or ''
-        name, icon = hats.get(key.lower(), ('', ''))
+        # Одну модель делят несколько предметов: сперва по номеру
+        name, icon = hats.get(str(item.get('hat_id') or '')) or hats.get(key.lower(), ('', ''))
         out.append({**row,
                     'work_mode': mode,
                     'work_item': slug,
@@ -63,6 +64,7 @@ def _named(rows: List[dict], lang: str) -> List[dict]:
                     'item_key': key,
                     'per_class': dict(item.get('per_class') or {}),
                     'style': int(item.get('style') or 0),
+                    'hat_id': item.get('hat_id') or '',
                     'mod': item.get('mod') or '',
                     # Иконка косметики объявлена в items_game: по имени модели
                     # её не найти - у покласcовой шапки оно с суффиксом класса
@@ -101,6 +103,7 @@ def _hat_index(lang: str) -> Dict[str, tuple]:
         for path in (hat.per_class_models or {}).values():
             index[str(path).lower()] = entry
         index[hat.mdl_path.lower()] = entry
+        index[hat.defindex] = entry
     return index
 
 

@@ -80,7 +80,8 @@ class PackagingService:
         # Маски своих узоров блеска, на которые ссылаются VMT мода: файл
         # задаётся именем и строится здесь - через это место идут все сборки.
         # Не вышло - сборка падает: без маски на оружии была бы «шахматка»
-        from src.services import sheen_patterns
+        from src.services import sheen_patterns, vmt_first
+        vmt_first.in_mod(Path(vpkroot_dir))
         # Своя подпапка по имени мода: два мода не делят один путь маски
         sheen_patterns.materialize(Path(vpkroot_dir), namespace=Path(filename).stem)
 

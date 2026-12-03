@@ -11,12 +11,14 @@
   * остальное - изменённые, добавленные и удалённые ключи корня материала.
     Пути текстур не переносятся: они у каждого материала свои
 
-Ручные правки внутри "Proxies" и снятие эффекта не переносятся - о них
-сообщается, чтобы человек поправил остальные материалы сам
+Снятый эффект снимается и там: ключам возвращаются значения игры ЭТОГО
+материала. Ручные правки внутри "Proxies" не переносятся - о них сообщается,
+чтобы человек поправил остальные материалы сам
 """
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -40,28 +42,43 @@ class Plan:
 
     #: (эффект, значения формы) - собрать заново в каждом материале
     effects: List[Tuple[str, dict]] = field(default_factory=list)
+    #: Готовые эффекты, которые сняли (ключи vmt_applied)
+    dropped: List[str] = field(default_factory=list)
+    #: Поставленные сниппеты с прокси: ключи без прокси уходят в `keys`
+    snippets: List[str] = field(default_factory=list)
     #: {ключ: строка значения как в тексте} - поставить
     keys: Dict[str, str] = field(default_factory=dict)
     #: Ключи, которые убрали
     removed: List[str] = field(default_factory=list)
-    #: Что перенести нельзя: "effect_removed" (сняли эффект), "proxies"
-    #: (ручная правка прокси). Текст для человека - на странице
+    #: Что перенести нельзя: "proxies" (ручная правка прокси). Текст для
+    #: человека - на странице
     notes: List[str] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
-        return not (self.effects or self.keys or self.removed)
+        return not (self.effects or self.dropped or self.snippets
+                    or self.keys or self.removed)
 
 
 def plan(before: str, after: str, game: str = "",
          bounds: Optional[dict] = None) -> Plan:
     """Разбирает правку `before` -> `after` одного материала"""
+    from src.services import vmt_applied
+
     out = Plan()
     staged = before
+    was, now = vmt_applied.effects(before, game), vmt_applied.effects(after, game)
+    for key in was:
+        # Бликов нет в списке и тогда, когда их накрыл австралий
+        if key not in now and not vmt_applied.stands(key, after, game):
+            staged = vmt_applied.drop(f'effect:{key}', staged, game)
+            out.dropped.append(key)
+    for key in now:
+        if key not in was and vmt_applied.has_proxies(key):
+            staged = vmt_applied.put(key, staged)
+            out.snippets.append(key)
     for key in vmt_effects.EFFECTS:
         if not vmt_effects.present(key, after):
-            if vmt_effects.present(key, before) and "effect_removed" not in out.notes:
-                out.notes.append("effect_removed")
             continue
         vals = vmt_effects.values(key, after)
         if vmt_effects.present(key, before) and vals == vmt_effects.values(key, before):
@@ -86,7 +103,13 @@ def plan(before: str, after: str, game: str = "",
 def apply_plan(p: Plan, text: str, game: str = "",
                bounds: Optional[dict] = None) -> Tuple[str, List[str]]:
     """Текст другого материала с правкой, второе - что не легло и почему"""
+    from src.services import vmt_applied
+
     problems = []
+    for key in p.dropped:
+        text = vmt_applied.drop(f'effect:{key}', text, game)
+    for key in p.snippets:
+        text = vmt_applied.put(key, text)
     for key, vals in p.effects:
         res = vmt_effects.apply(key, vals, text, game, bounds)
         if "text" in res:
@@ -113,8 +136,9 @@ def _lines(text: str) -> List[Tuple[str, int, Optional[str]]]:
     return out
 
 
-def _code(line: str) -> str:
-    """Строка без комментария и без скобок внутри кавычек"""
+def _code(line: str, braces: bool = False) -> str:
+    """Строка без комментария; скобки внутри кавычек - только по просьбе: у
+    цвета краски `"{255 255 255}"` они часть значения"""
     out, quoted = [], False
     i = 0
     while i < len(line):
@@ -123,19 +147,21 @@ def _code(line: str) -> str:
             quoted = not quoted
         elif not quoted and line.startswith("//", i):
             break
-        if not (quoted and c in "{}"):
+        if braces or not (quoted and c in "{}"):
             out.append(c)
         i += 1
     return "".join(out)
 
 
+@functools.lru_cache(maxsize=64)
 def top_keys(text: str) -> Dict[str, Tuple[str, str]]:
     """{ключ: (как написан, значение)} корня материала, последний выигрывает,
-    как в игре. Ключи вложенных блоков (Proxies, >=DX90) не в счёт"""
+    как в игре. Ключи вложенных блоков (Proxies, >=DX90) не в счёт. Словарь общий
+    на всех, кто спросил тот же текст, - не менять на месте"""
     found = {}
     for line, depth, key in _lines(text):
         if depth == 1 and key:
-            m = _KEY_RE.match(_code(line))
+            m = _KEY_RE.match(_code(line, braces=True))
             found[key] = (m.group(1), m.group(2))
     return found
 

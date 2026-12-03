@@ -480,6 +480,10 @@
           <!-- Модельные стили шапки: у каждого своя геометрия. Список приходит
                из каталога вместе с предметом -->
           <div class="vcorner__group" id="hatstyles" hidden title="Стиль шапки"></div>
+          <!-- Чья модель в кадре: у мультиклассовой шапки она своя у каждого -->
+          <div class="vcorner__group" id="hatclass" hidden title="Класс, чья модель показана">
+            <button class="tag" type="button" id="hatclasspick"></button>
+          </div>
           <!-- Стили оружия (skin_info) приходят от воркера: у каждой модели
                свой набор. Пусто до события -->
           <div class="vcorner__group" id="skinbar" data-cond="styles" hidden title="Стиль"></div>
@@ -1623,6 +1627,8 @@
         <div class="vmt__refs" id="vmt-refs"></div>
       </aside>
     </div>
+    <!-- Чем материал отличается от игрового: метки с крестиком (vmt.js) -->
+    <div class="vmt__changes" id="vmt-changes" hidden></div>
     <!-- Подсказка у курсора: что делает $параметр под мышью -->
     <div class="vmt__tip" id="vmt-tip" hidden></div>
     <!-- «Готовые эффекты»: категории слева, пункты справа. Длинное меню на
@@ -1641,6 +1647,8 @@
       <!-- Не «Вставить»: слово не говорило, что именно вставится. Здесь
            готовые блоки - свечение, блики, прозрачность, анимация -->
       <button class="textbtn" type="button" id="vmt-insert">Готовые эффекты ▾</button>
+      <button class="textbtn" type="button" id="vmt-undo" title="Ctrl+Z">Отменить</button>
+      <button class="textbtn" type="button" id="vmt-redo" title="Ctrl+Y">Повторить</button>
       <button class="textbtn" type="button" id="vmt-help">Справочник</button>
       <button class="textbtn" type="button" id="vmt-reset">Как в игре</button>
       <button class="textbtn" type="button" id="vmt-close">Закрыть</button>

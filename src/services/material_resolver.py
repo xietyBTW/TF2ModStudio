@@ -24,7 +24,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from src.services import vmt_parse, vmt_render, vmt_tint
+from src.services import texture_frames, vmt_parse, vmt_render, vmt_tint
 from src.services.game_vpk_reader import GameVpkReader, GameVtf
 from src.shared.logging_config import get_logger
 
@@ -43,6 +43,8 @@ class ResolvedMaterial:
     png_path: Optional[str] = None     # готовая картинка для превью
     tint: Optional[vmt_tint.TintSpec] = None
     shader: str = ""
+    #: Скорость, с которой игра листает кадры $basetexture, None - не листает
+    fps: Optional[float] = None
     #: Как материал рисуется: прозрачность, смешивание, блик (см. vmt_render).
     #: Без этого превью рисует стекло банки серым пластиком
     render: vmt_render.RenderSpec = field(default_factory=vmt_render.RenderSpec)
@@ -212,7 +214,7 @@ class MaterialResolver:
             name=mat_lower, vmt_path=vmt_path, basetexture=basetexture,
             iris=doc.path("iris"),
             tint=vmt_tint.preview_tint(vmt_text), shader=doc.shader,
-            render=vmt_render.from_doc(doc),
+            render=vmt_render.from_doc(doc), fps=vmt_parse.basetexture_fps(doc),
             params=vmt_parse.fingerprint(doc, skip=("basetexture",)))
 
     def _resolve_uncached(self, mat_name: str, cdmaterials: List[str],
@@ -229,12 +231,14 @@ class MaterialResolver:
             return info
 
         png_path = self._to_png(vtf_data, out_name or info.name)
-        if png_path and self._apply_tint:
-            vmt_tint.apply_to_png(png_path, info.tint)
+        tint = info.tint if self._apply_tint else None
+        if png_path and tint:
+            vmt_tint.apply_to_png(png_path, tint)
+        texture_frames.keep(png_path, vtf_data, info.fps, tint)
         return ResolvedMaterial(
             name=info.name, vmt_path=info.vmt_path,
             basetexture=info.basetexture, iris=info.iris, png_path=png_path,
-            tint=info.tint, shader=info.shader, render=info.render,
+            tint=info.tint, shader=info.shader, render=info.render, fps=info.fps,
             params=info.params)
 
     def _find_vmt(self, mat_lower: str, cdmaterials: List[str]):

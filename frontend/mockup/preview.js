@@ -25,11 +25,11 @@ import { refreshNormal } from './normals.js';
 import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
   from './custom-model.js';
 import { syncInspect } from './inspect.js';
-import { hatModels, showHatClasses, showHatStyles, markEditedStyles } from './preview-hats.js';
+import { forgetHatClass, hatModels, showHatClasses, showHatStyles, markEditedStyles } from './preview-hats.js';
 import { showMaterials, setCardTitles } from './preview-frames.js';
 import { showBodygroups, decorFittable, showFestive, forgetDecor, showSkins, showStyleBar }
   from './preview-variants.js';
-import { resetView, forgetSpecialScene, applySpecialTexture, showModSky }
+import { resetView, forgetSpecialScene, applySpecialTexture, showModSky, showSkybox }
   from './preview-scenes.js';
 
 // Области превью - свои модули: шапки (preview-hats), карточки альбома
@@ -85,6 +85,7 @@ export function clearPreview() {
   for (const id of ['festivebar', 'makefestive', 'skinbar', 'bodybar']) {
     document.getElementById(id).hidden = true;
   }
+  forgetHatClass();
   showHatClasses(null);
   // Части считаны по ПРОШЛОЙ модели: у новой под тем же номером другой кусок
   closeParts();
@@ -127,7 +128,7 @@ export async function startPreview(item, { restore = false } = {}) {
   const res = await api.loadPreview(item.mode, null,
                                     item.type === 'hat' ? item.key : null,
                                     models || null, item.skin ?? null, false,
-                                    item.type === 'hat' ? item.key : '');
+                                    item.type === 'hat' ? item.key : '', item.hat_id || '');
   if (res.error) {
     sayError(res.error);
     withViewer((w) => w.stopLoading());
@@ -145,7 +146,7 @@ export async function startPreview(item, { restore = false } = {}) {
 export async function startHatWork(work) {
   clearPreview();
   say('Открываю работу…');
-  const item = await api.hatItem(work.item_key);
+  const item = await api.hatItem(work.item_key, work.hat_id || '');
   if (!item.key) {
     const res = await api.loadPreview('hat', null, work.item_key || null,
                                       work.per_class || null, null, true);
@@ -158,7 +159,7 @@ export async function startHatWork(work) {
   showHatStyles(item, index);
   const first = (models && Object.values(models)[0]) || item.key;
   const res = await api.loadPreview('hat', null, first, models || null,
-                                    index, true, item.key);
+                                    index, true, item.key, item.hat_id);
   if (res.error) sayError(res.error);
   else markEditedStyles(res.edited_styles);
 }
@@ -286,13 +287,20 @@ export let lastView = null;
 
 export function applyView(st) {
   lastView = st;
+  // Грани неба - не материалы модели: общий показ стёр бы их карточки
+  if (st.sky) {
+    showSkybox(st.sky);
+    restoreBadges();
+    updateDockSummary();
+    return;
+  }
   // До перерисовки альбома: showMaterials пересобирает его и синхронизирует на
   // первую карточку, а та сразу надевается на меш (wearCard из album.js)
   cardMesh = st.card_mesh || [];
   cardTex = st.textures || {};
 
   showMaterials(st.materials.length ? st.materials : Object.keys(st.textures),
-                st.textures, Boolean(st.style));
+                st.textures, Boolean(st.style) && st.skins?.base !== null);
   showBluChoices(st.blu_choices || {}, st.variant_choice);
   showStyleBar(st);
 

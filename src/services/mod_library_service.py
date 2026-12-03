@@ -224,10 +224,10 @@ def _main_vtf(pak) -> Optional[bytes]:
     так текстуру находит сама игра), и только потом догадка по именам файлов
     """
     from src.services.game_vpk_reader import GameVpkReader
-    from src.services.preview_vpk_mod_worker import is_base_vtf
+    from src.services.mod_textures import is_base_vtf, without_icons
 
     paths = list(pak)
-    for vmt in (p for p in paths if p.lower().endswith('.vmt')):
+    for vmt in without_icons([p for p in paths if p.lower().endswith('.vmt')]):
         try:
             content = pak[vmt].read().decode('utf-8', errors='ignore')
         except (KeyError, OSError):
@@ -238,7 +238,7 @@ def _main_vtf(pak) -> Optional[bytes]:
             return data
 
     # VMT может не быть вовсе (мод из одних текстур) - берём первую неслужебную
-    for vtf in sorted(p for p in paths if p.lower().endswith('.vtf')):
+    for vtf in sorted(without_icons([p for p in paths if p.lower().endswith('.vtf')])):
         if is_base_vtf(vtf):
             try:
                 return pak[vtf].read()

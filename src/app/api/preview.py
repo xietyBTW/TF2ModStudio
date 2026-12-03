@@ -62,7 +62,7 @@ def load_preview(mode: str, lang: str = '',  # noqa: PLR0913 - зеркало с
                  per_class: Optional[Dict[str, str]] = None,
                  style: Optional[int] = None,
                  restore: bool = False,
-                 hat: str = '') -> Dict[str, object]:
+                 hat: str = '', hat_id: str = '') -> Dict[str, object]:
     """Начинает загрузку 3D-превью. Модель приезжает событиями, не ответом
 
     restore - открыть с сохранённой работой. Из каталога предмет открывается
@@ -73,7 +73,8 @@ def load_preview(mode: str, lang: str = '',  # noqa: PLR0913 - зеркало с
     lang = _lang(lang)
     return session().load_preview(mode, lang=lang, model_key=model_key,
                                   per_class=per_class, style=style,
-                                  restore=restore, hat=hat or '')
+                                  restore=restore, hat=hat or '',
+                                  hat_id=str(hat_id or ''))
 
 
 @endpoint
@@ -116,6 +117,14 @@ def set_bodygroup(name: str = '', variant: int = 0, lang: str = '') -> Dict[str,
     """Показывает вариант бодигруппы модели (разбитая бутылка) - только показ"""
     from src.app.session import session
     return session().set_bodygroup(name, int(variant), lang=_lang(lang))
+
+
+@endpoint
+def set_hat_class(tf2_class: str = '', lang: str = '') -> Dict[str, object]:
+    """Показывает модель мультиклассовой шапки для этого класса"""
+    from src.app import hat_class
+    from src.app.session import session
+    return hat_class.show(session(), tf2_class, lang=_lang(lang))
 
 
 @endpoint

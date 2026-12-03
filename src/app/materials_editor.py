@@ -15,6 +15,7 @@ import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.data.item_kinds import kind_of
+from src.domain.preview import style_build
 from src.shared.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -465,7 +466,9 @@ class MaterialsEditor:
         # Ключ хранения правки - имя материала: у главного он совпадает с
         # texture_filename, который сборка и ищет. На синей команде - синий
         # материал, как у картинки на карточке
-        red = self._host._card_key(material) or weapon_key
+        card = self._host._card_key(material)
+        # У строки скина шапки свой материал, а карточка названа базовым
+        red = style_build.shown_material(self._host.preview, mode, card) or card or weapon_key
         return weapon_key, (self._team_key(red) if team else red)
 
     def _team_key(self, red: str) -> str:
@@ -622,7 +625,10 @@ class MaterialsEditor:
         """VMT из архива показанного мода - оригинал для его редактора"""
         import vpk as vpklib
         try:
+            # Как у файлов игры, читаемых текстом: поле редактора CRLF не
+            # держит, и материал числился бы изменённым сразу
             data = vpklib.open(self._host._vpk_mod_path)[vmt_rel].read()
+            data = data.replace(b'\r\n', b'\n')
         except Exception as exc:                             # noqa: BLE001
             logger.warning(f'VMT мода не прочитан ({vmt_rel}): {exc}')
             return None
@@ -637,11 +643,17 @@ class MaterialsEditor:
         сохраняется. `autosave` - сразу шагом работы (у правки во все
         материалы шаг один, на всю правку)"""
         from src.services import vmt_source_service
+        from src.services.edited_vmt_service import EditedVMTService
 
         target = self.vmt_target(material, team)
         if isinstance(target, dict):
             return target
         _weapon_key, edit_key = target
+        # Всё снято - правки нет. Синему со своей правкой красного такой текст
+        # нужен: без него он снова взял бы правку красной
+        if (original and content.replace('\r\n', '\n') == original.replace('\r\n', '\n')
+                and not EditedVMTService.get_text(self._red_of(edit_key) or '')):
+            return {**self.reset_vmt(material, autosave, team), 'content': original}
 
         with self._host._lock:
             ok, error, saved = vmt_source_service.save_edit(

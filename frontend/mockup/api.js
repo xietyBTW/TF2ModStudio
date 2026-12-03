@@ -191,9 +191,10 @@ export const modeFor      = (category, subtype = null) => call('mode_for', { cat
 // hat - ключ шапки из каталога: у стилей модели разные, а работа одна
 export const loadPreview  = (mode, lang = null, model_key = null,
                              per_class = null, style = null, restore = false,
-                             hat = '') =>
-  call('load_preview', { mode, lang, model_key, per_class, style, restore, hat });
-export const hatItem      = (key) => call('hat_item', { key });
+                             hat = '', hat_id = '') =>
+  call('load_preview', { mode, lang, model_key, per_class, style, restore, hat, hat_id });
+export const setHatClass  = (tf2_class) => call('set_hat_class', { tf2_class });
+export const hatItem      = (key, hat_id = '') => call('hat_item', { key, hat_id });
 export const works        = () => call('works', {});
 export const stopPreview  = () => call('stop_preview');
 export const viewState    = () => call('view_state');
@@ -327,6 +328,9 @@ export const clearModelCache = () => call('clear_model_cache');
 //: Меню «Вставить» в редакторе VMT: набор не меняется за сеанс
 export const vmtSnippets  = () => cached('vmt_snippets', {});
 export const vmtEffectValues = (key, text) => call('vmt_effect_values', { key, text });
+export const vmtChanges    = (text, game) => call('vmt_changes', { text, game });
+export const vmtPutEffect  = (key, text) => call('vmt_put_effect', { key, text });
+export const vmtDropChange = (change, text, game) => call('vmt_drop_change', { change, text, game });
 export const vmtApplyEffect  = (key, values, text, game) => call('vmt_apply_effect', { key, values, text, game });
 // Конструктор узора блеска
 export const sheenBuilderSchema = () => cached('sheen_builder_schema', { lang: lang() });

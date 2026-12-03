@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.data.item_kinds import kind_of
 from src.domain.preview import style_build
+from src.services import qc_skin_parser
 from src.shared.logging_config import get_logger
 from src.shared.validators import vpk_file_name
 
@@ -125,8 +126,10 @@ class BuildEditor:
         # Строки стилей игровой таблицы по карточкам стиля: свой материал
         # стиля и база вместо снятой карточки (style_build)
         cells, style_files = (style_build.style_cells(self._host.preview)
-                              if kind_of(mode).is_weapon else ({}, {}))
+                              if style_build.applies(mode) else ({}, {}))
         extra.update(style_files)
+        extra.update(style_build.gold_images(
+            self._host.preview, mode, qc_skin_parser.is_australium))
         # У неба главного материала нет вовсе: «своя текстура» - это панорама
         # (её сборка режет сама) или подменённые грани. Слоты в сборку неба не
         # идут: там свои поля, а грани уже лежат в overrides
@@ -197,8 +200,8 @@ class BuildEditor:
         misc = [m for m in p.misc_materials
                 if m.lower() not in eyes or p.textures.uploaded_for_mat(m)]
         # Своя модель собирает свою таблицу стилей (_own_style_data)
-        weapon = kind_of(getattr(self._host, '_mode', '')).is_weapon
-        styles = style_build.materials_to_ask(p) if weapon else []
+        styles = (style_build.materials_to_ask(p)
+                  if style_build.applies(getattr(self._host, '_mode', '')) else [])
         return misc + [m for m in styles if m not in misc]
 
     def _build_request(self, images: Any, mode: str, paths: Dict[str, str],
@@ -242,10 +245,12 @@ class BuildEditor:
             # Карты материала (detail / самосвечение / phong): VTF по ним
             # генерит сборка, а VMT дописывает сама - страница их только
             # набирает
-            material_maps=(dict(self._host.preview.texture_maps) or None),
+            material_maps=(style_build.own_row_keys(
+                self._host.preview, mode, self._host.preview.texture_maps) or None),
             # Свои настройки материала (разрешение, формат, флаги): сборка
             # накладывает их поверх глобальных сама
-            material_settings=(dict(self._host.preview.texture_overrides) or None),
+            material_settings=(style_build.own_row_keys(
+                self._host.preview, mode, self._host.preview.texture_overrides) or None),
             # Показанный мод из VPK: сборка берёт его содержимое за основу
             custom_vpk_source_path=(self._host._vpk_mod_path
                                     if self._host.preview.custom_vpk_mode else None),
@@ -488,6 +493,10 @@ class BuildEditor:
             found.append('part_materials')
         if t.force_team:
             found.append('team')
+        # Картинка одного лишь стиля: в слотах базы её нет
+        if any(os.path.isfile(path or '') for by_mat in t.skin_overrides.values()
+               for path in by_mat.values()):
+            found.append('styles')
         if self._host.decor.baked():
             found.append('festive')           # гирлянда вшита в модель оружия
         if (params.get('options') or {}).get('normal'):

@@ -54,6 +54,8 @@
 .vcorner > .vcorner__group { min-height: 31px; }
 .vcorner__part .tag { align-self: stretch; }
 .vcorner__group[hidden] { display: none; }
+/* На персонаже класс выбирают кнопкой под сценой */
+[data-scene]:not([data-scene="item"]) #hatclass { display: none; }
 /* Слова внутри меток не переносятся: «После взрыва» ломалось на две строки */
 .vcorner .tag { white-space: nowrap; }
 /* Группы состояний модели (целая/разбитая, снаряд в оружии) - подпись и

@@ -241,6 +241,9 @@ export function showTauntClasses(classes) {
   markClass();
 }
 
+/** Класс, на котором откроется сцена персонажа */
+export function setTauntClass(name) { tauntClass = name; }
+
 //: Классы, из которых выбирает кнопка класса
 let tauntClasses = [];
 const classBtn = document.getElementById('classpick');

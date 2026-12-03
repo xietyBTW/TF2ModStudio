@@ -22,6 +22,7 @@ from src.services.base_worker import Signal
 
 from src.services import decompile_cache, model_decompile_service
 from src.services.base_worker import BaseWorker
+from src.data import hat_skins
 from src.services.model_build_service import ModelBuildService
 from src.shared.logging_config import get_logger
 
@@ -44,12 +45,15 @@ class SkinDetectWorker(BaseWorker):
         misc_vpk_path: str,
         lang: str = 'en',
         parent=None,
+        item=None,
     ):
         super().__init__(parent)
         self.weapon_key = weapon_key
         self.mode = mode
         self.misc_vpk_path = misc_vpk_path
         self._lang = lang
+        #: Строка каталога шапки (HatItem)
+        self.item = item
 
     def run(self) -> None:
         try:
@@ -83,9 +87,9 @@ class SkinDetectWorker(BaseWorker):
         from src.data.item_skin_styles import styled_skins
         from src.data.weapon_model_index import tf2_root_from_misc_vpk
 
-        # Стиль шапки - своя модель, строк скина игры у неё не спрашивают
+        # У шапки строки скина названы в её предмете: модель делят несколько
         if kind_of(self.mode).styles_are_models:
-            return info
+            return hat_skins.skin_info(info, self.item) if self.item else info
         root = tf2_root_from_misc_vpk(self.misc_vpk_path)
         named = styled_skins(self.weapon_key, root, self._lang) if root else []
         rows = info.get('rows') or []

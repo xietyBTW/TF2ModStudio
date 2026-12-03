@@ -89,9 +89,28 @@ class CosmeticPoseTests(unittest.TestCase):
             t = cosmetic_pose.anchor_transform(str(smd))
         # Голова после переноса стоит ровно на голове игрока
         moved = smd_pose.transform_point(t, (0, 0, 30))
-        canon = smd_pose.mul(cosmetic_pose._FACE_CAMERA, BONES["bip_head"])
+        canon = BONES["bip_head"]
         for u, v in zip(moved, (canon[3], canon[7], canon[11])):
             self.assertAlmostEqual(u, v, places=4)
+
+
+    def test_item_behind_the_back_is_shown_from_behind(self):
+        """Ранец: спереди видна изнанка. Значок на груди остаётся лицом"""
+        def placed(y):
+            with TemporaryDirectory() as d:
+                smd = Path(d) / "m.smd"
+                head = BONES["bip_head"]
+                tri = [f"0 0 0 {v} 0 0 1 0 0" for v in (-y, -y, -y)]
+                smd.write_text("\n".join([
+                    "version 1", "nodes", '0 "bip_head" -1', "end",
+                    "skeleton", "time 0", "0 0 0 0 0 0 0", "end",
+                    "triangles", "mat", *(f"0 0 0 {y - head[7]} 0 0 1 0 0" for _ in tri), "end", "",
+                ]), encoding="utf-8")
+                return cosmetic_pose.anchor_transform(str(smd))
+
+        front, back = placed(-5), placed(12)
+        self.assertAlmostEqual(front[0], BONES["bip_head"][0], places=5)
+        self.assertAlmostEqual(back[0], -BONES["bip_head"][0], places=5)
 
 
 if __name__ == "__main__":

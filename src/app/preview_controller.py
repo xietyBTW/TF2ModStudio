@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Callable, List, Optional, Tuple
 
+from src.data import hat_skins
+from src.data.item_kinds import kind_of
 from src.domain.preview.session import PreviewSession
 from src.services.base_worker import Signal
 from src.shared.constants import Team
@@ -139,6 +141,10 @@ class Preview3DController:
             textures_vpk_path=textures_vpk,
             lang=lang,
             bodygroups=bodygroups,
+            # Строка каталога - про показанную шапку: и у перезагрузок того же
+            # предмета (отмена, своя модель, возврат игровой)
+            style_rows=hat_skins.style_rows(self._session.worn_item)
+            if kind_of(mode).styles_are_models else None,
             # Своя модель снаряда - правка предмета: в кадре она при любом
             # пути загрузки (выбор, состояние, отмена)
             part_models=part_models,
@@ -372,11 +378,13 @@ class SkinDetectController:
     def detect(self, weapon_key: str, mode: str, misc_vpk: str,
                lang: str = 'en', start_skin: int = 0) -> None:
         self.stop()
+        item = self._session.worn_item if kind_of(mode).styles_are_models else None
+        start_skin = hat_skins.start_row(item) if item else start_skin
         self._start_skin = int(start_skin or 0)
         from src.services.skin_detect_worker import SkinDetectWorker
 
         w = SkinDetectWorker(weapon_key=weapon_key, mode=mode,
-                             misc_vpk_path=misc_vpk, lang=lang)
+                             misc_vpk_path=misc_vpk, lang=lang, item=item)
         w.detected.connect(self._on_detected)
         # failed не пробрасываем: «стилей нет» - норма, а не поломка
         w.failed.connect(lambda why: logger.debug(f"стили не найдены: {why}"))
@@ -539,7 +547,7 @@ class ViewmodelController:
                   lang: str = 'en', hidden_bodygroups: dict = None,
                   weapon_key: str = '',
                   custom_smd: str = '', custom_keep: bool = False,
-                  mod_vpk_path: str = '') -> None:
+                  mod_vpk_path: str = '', item=None) -> None:
         """
         Сцена «На персонаже»: персонаж в стойке, на нём предмет - шапка или
         надеваемое оружие (`weapon_key`)
@@ -563,6 +571,7 @@ class ViewmodelController:
             custom_smd=custom_smd,
             custom_keep=custom_keep,
             mod_vpk_path=mod_vpk_path,
+            item=item,
         )
         w.progress.connect(self.progress.emit)
         w.animated_ready.connect(self.animated.emit)

@@ -379,6 +379,9 @@
 .fxpick__field { display: flex; flex-direction: column; gap: 7px; }
 .fxpick__label { color: var(--ink-mute); }
 .fxpick__ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fxpick__item.is-on { border-left: 2px solid var(--accent); padding-left: 12px; color: var(--ink); }
+.fxpick__on { color: var(--accent); }
+.fxpick__acts { display: flex; align-items: center; gap: 18px; }
 /* Свой цвет - кнопка с подписью и кодом, отдельно от готовых плашек */
 .fxpick__own {
   display: inline-flex;
@@ -412,4 +415,29 @@
 .vmt__text--plain { color: var(--ink); caret-color: var(--accent); }
 .vmt__text--plain::selection { background: var(--hairline-strong); color: var(--ink); }
 
-
+/* Чем материал отличается от игрового: метка с крестиком на каждое изменение.
+   Меток бывает много - ряд прокручивается, окно не растёт */
+.vmt__changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 84px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+.vmt__changes[hidden] { display: none; }
+.vmt__changes-title { margin-right: 6px; color: var(--ink-mute); }
+.vmt__change { display: inline-flex; border: 1px solid var(--hairline-strong); }
+.vmt__change.is-effect, .vmt__change.is-all { border-color: var(--accent); }
+.vmt__change-name, .vmt__change-off {
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 11px;
+  cursor: pointer;
+}
+.vmt__change-name { max-width: 260px; padding: 3px 2px 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vmt__change.is-key .vmt__change-name { font-family: var(--mono); }
+.vmt__change-off { padding: 3px 8px 3px 6px; font-size: 13px; line-height: 1; color: var(--ink-mute); }
+.vmt__change-name:hover, .vmt__change-off:hover { color: var(--ink); }

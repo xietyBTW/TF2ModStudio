@@ -230,19 +230,30 @@ def _rename_in_qc_and_smds(qc_path, weapon_key, ref_smd, tg_structure, promo, re
             logger.warning(f"[SHOULDER ISO] не удалось переименовать в {sp}: {e}")
 
 
-def apply_style_cells(qc_path, cells) -> None:
+def apply_style_cells(qc_path, cells, table_qc: str = '') -> None:
     """
     Ячейки строк стилей по карточкам стиля (src/domain/preview/style_build.py):
     база вместо снятой карточки и свой материал стиля там, где Valve материал
     не меняет. До «сделать командным»: тот строит синие строки уже по ним.
     Мутирует QC
+
+    table_qc - модель, по чьей таблице посчитаны ячейки: у модели другого класса
+    столбцы бывают в другом порядке (Deadliest Duckling), их находит имя базы
     """
     if not cells:
         return
     from src.services import qc_skin_parser
     rows = qc_skin_parser.parse_texturegroup_rows(qc_path)
+    head = ((qc_skin_parser.parse_texturegroup_rows(table_qc) or [[]])[0]
+            if table_qc else [])
+    mine = [m.lower() for m in rows[0]] if rows else []
     for row, by_col in cells.items():
         for col, name in by_col.items():
+            if int(col) < len(head):
+                base = head[int(col)].lower()
+                if base not in mine:
+                    continue
+                col = mine.index(base)
             if int(row) < len(rows) and int(col) < len(rows[int(row)]):
                 rows[int(row)][int(col)] = name
     ModelBuildService.replace_texturegroup_in_qc(

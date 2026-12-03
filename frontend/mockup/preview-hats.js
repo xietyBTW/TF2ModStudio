@@ -5,7 +5,9 @@
 import * as api from './api.js';
 import { say, sayError } from './stage.js';
 import { work } from './layout.js';
-import { tauntClass, wearSlot } from './preview-scenes.js';
+import { contextMenu } from './menu.js';
+import { applyView } from './preview.js';
+import { setTauntClass, tauntClass, wearSlot } from './preview-scenes.js';
 
 /** Покласcовые модели шапки: у стилевой они в стиле, у обычной - в предмете */
 export function hatModels(item, index) {
@@ -20,9 +22,39 @@ export function hatModels(item, index) {
 //: спрашивает сборка (build.js) - отдельная строка кнопок перегружала экран
 let hatClassList = [];
 
+//: Класс, чья модель в кадре
+let shownClass = '';
+const classBox = document.getElementById('hatclass');
+const classBtn = document.getElementById('hatclasspick');
+
 export function showHatClasses(item) {
-  hatClassList = Object.keys((item && item.per_class) || {});
+  const models = (item && item.per_class) || {};
+  hatClassList = Object.keys(models);
+  // Другой стиль той же шапки открывается на том же классе
+  if (!hatClassList.includes(shownClass)) shownClass = hatClassList[0] || '';
+  // Модель одна на всех (значок) - выбирать нечего
+  classBox.hidden = new Set(Object.values(models)).size < 2;
+  classBtn.textContent = `${shownClass} ▾`;
 }
+
+/** Модель стиля или шапки для показанного класса */
+export const classModel = (models) => (models && (models[shownClass] || Object.values(models)[0]));
+
+/** Другая шапка - снова с первого класса */
+export function forgetHatClass() { shownClass = ''; }
+
+classBtn.addEventListener('click', async (e) => {
+  const name = await contextMenu(e, hatClassList.map((c) => ({ label: c, value: c })));
+  if (!name || name === shownClass) return;
+  say(`Загрузка модели: ${name}…`);
+  const res = await api.setHatClass(name);
+  if (res.error) { sayError(res.error); return; }
+  shownClass = name;
+  classBtn.textContent = `${name} ▾`;
+  // «На персонаже» откроется на нём же
+  setTauntClass(name);
+  applyView(res);
+});
 
 /** Классы показанной шапки, пусто - шапка не мультиклассовая */
 export function hatClasses() {
@@ -53,12 +85,12 @@ export function showHatStyles(item, active = 0) {
         (x) => x.classList.toggle('is-active', x === b));
       const models = hatModels(item, index) || {};
       showHatClasses({ per_class: models });
-      const first = Object.values(models)[0] || item.key;
+      const first = classModel(models) || item.key;
       say(`Загрузка стиля: ${style.name}…`);
       // Индекс нужен сеансу: по нему он и запоминает правки стиля, и понимает,
       // что это стиль ТОЙ ЖЕ шапки, а не новый предмет
       const res = await api.loadPreview('hat', null, first, models, index,
-                                        false, item.key);
+                                        false, item.key, item.hat_id);
       if (res.error) { sayError(res.error); return; }
       markEditedStyles(res.edited_styles);
       // На «На персонаже» сцену надо собрать заново: загрузка стиля её погасила

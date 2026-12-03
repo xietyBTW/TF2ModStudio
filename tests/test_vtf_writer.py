@@ -55,6 +55,19 @@ class VtfWriterTests(unittest.TestCase):
         for fmt in ("DXT3", "RGBA8888", "IA88", "UVLX8888"):
             self.assertEqual(vtf_writer.alpha_flags(fmt), VTFFlags.EIGHTBITALPHA.value, fmt)
 
+    def test_dxt1_keeps_colour_under_low_alpha(self):
+        # Маска блеска в альфе: точки с альфой ниже 128 выходили чёрными
+        source = Image.new("RGBA", (64, 64), (200, 100, 50, 20))
+        for fmt in ("DXT1", "DXT5"):
+            vtf, _ = self._write(source, fmt)
+            for frame in (vtf.get(), vtf.get(mipmap=3), vtf._low_res):
+                frame.load()
+                r, g, b, _a = frame.to_PIL().getpixel((0, 0))
+                self.assertGreater(min(r, g * 2, b * 4), 180, fmt)
+        self.assertEqual(source.getpixel((0, 0))[3], 20)
+        vtf, _ = self._write(source, "DXT1_ONEBITALPHA")
+        self.assertEqual(vtf.get().to_PIL().getpixel((0, 0))[3], 0)
+
     def test_non_square_mips_reach_1x1(self):
         # Так у всех стоковых неквадратных текстур TF2
         vtf, _ = self._write(_gradient(128, 32), "DXT5")

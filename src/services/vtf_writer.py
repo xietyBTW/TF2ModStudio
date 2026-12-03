@@ -93,6 +93,10 @@ def write_vtf(image: Image.Image, out_file, fmt: str, flags: int = 0, *,
     rgba = image.convert("RGBA")
     if gamma:
         rgba = gamma_correct(rgba, gamma)
+    if fmt == "DXT1":
+        # libsquish в DXT1 делает точки с альфой ниже 128 чёрными, а маска блеска
+        # в альфе оружия обычно тёмная: в игре вся модель была бы чёрной
+        rgba.putalpha(255)
     flags |= alpha_flags(fmt)
     out_file = Path(out_file)
 
@@ -125,7 +129,9 @@ def write_vtf(image: Image.Image, out_file, fmt: str, flags: int = 0, *,
     tw, th = thumb_size(width, height) if thumbnail else (0, 0)
     vtf._low_res = Frame(tw, th)
     if thumbnail:
-        vtf._low_res.copy_from(rgba.resize((tw, th), Image.BOX).tobytes())
+        # Превью всегда в DXT1, поэтому тоже без альфы
+        low = rgba.convert("RGB").resize((tw, th), Image.BOX)
+        vtf._low_res.copy_from(low.convert("RGBA").tobytes())
 
     # save() зовёт compute_mipmaps, а тот всегда перерисовывает превью из мипа,
     # где у 565 и серых форматов каналы уже переложены. Кадры все заполнены

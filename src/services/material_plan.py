@@ -36,6 +36,7 @@ class MaterialPlan:
     blu_mode: str
     has_skins: bool
     shoulder_iso: list
+    sleeves: list
     image_path: object
     skin_build_data: object
     game_vmt_name: str
@@ -75,20 +76,22 @@ def apply_shoulder_isolation(
         return [], image_path
 
     rename = {s: SMDService._sanitize_material_name(f"vm_{s}") for s in shoulders}
-    blue_iso = _blue_shoulders(shoulders, tg_structure, rename, orig_main_pre_restrict)
+    blue_iso = _blue_shoulders(shoulders, tg_structure, rename)
     _rename_in_qc_and_smds(qc_path, weapon_key, ref_smd, tg_structure, promo, rename, shoulders)
 
     shoulder_iso = [(rename[s], s, srcs[s]) for s in shoulders]
-    # Синие плечи: источник - пользовательская BLU-картинка
-    # (если плечи были главной) либо оригинал {orig_blue} из игры
-    blue_main_src = (
-        blu_image_path
-        if (blu_image_path and blu_image_path != EXTRA_TEX_USE_GAME_ORIGINAL
-            and os.path.isfile(str(blu_image_path)))
-        else None
-    )
-    for vm_blue, orig_blue, is_main in blue_iso:
-        shoulder_iso.append((vm_blue, orig_blue, blue_main_src if is_main else None))
+    # Синие плечи: картинка своей карточки, у главных - главная синяя, иначе
+    # оригинал {orig_blue} из игры
+    blu_panel = {k.lower(): v for k, v in (panel_blu_textures or {}).items()}
+    blue_srcs = {s.lower(): blu_panel.get(s.lower()) for s in shoulders}
+    if str(orig_main_pre_restrict).lower() in blue_srcs:
+        blue_srcs[str(orig_main_pre_restrict).lower()] = (
+            blue_srcs[str(orig_main_pre_restrict).lower()] or blu_image_path)
+    for vm_blue, orig_blue, red in blue_iso:
+        src = blue_srcs.get(red)
+        if src == EXTRA_TEX_USE_GAME_ORIGINAL or not os.path.isfile(str(src)):
+            src = None
+        shoulder_iso.append((vm_blue, orig_blue, src))
     if blue_iso:
         logger.info(f"[SHOULDER ISO] синие плечи: {[b[0] for b in blue_iso]}")
     # Командные варианты нейтральных (из «+») - пишем их VTF/VMT
@@ -121,6 +124,22 @@ def _shoulder_candidates(ctx, mode, qc_path, weapon_key, tg_structure):
         mesh_mats or tg_structure.get('red_row', []), whitelist
     )
     return ref_smd, [s for s in shoulders if is_editable_material(s)]
+
+
+def _untouched_sleeves(ctx, mode, qc_path, weapon_key, tg_structure):
+    """
+    Плечи, которые не правили, со всех строк скина. Отдельно они не пишутся,
+    а модель ищет их под console - без записи оригиналом рукава фиолетовые.
+    Изолированные сюда не попадают: в SMD они уже vm_*, таких столбцов нет
+    """
+    if not kind_of(mode).is_hands:
+        return []
+    shoulders = {s.lower() for s in
+                 _shoulder_candidates(ctx, mode, qc_path, weapon_key, tg_structure)[1]}
+    rows = tg_structure.get('all_rows') or [tg_structure.get('red_row') or []]
+    cols = [i for i, m in enumerate(rows[0]) if (m or '').lower() in shoulders]
+    found = {row[c].lower(): row[c] for row in rows for c in cols if c < len(row) and row[c]}
+    return list(found.values())
 
 
 def _shoulder_source(s, panel_extra, orig_main, image_path):
@@ -169,7 +188,7 @@ def _team_promotions(qc_path, panel_blu_textures, shoulders):
     return promo, variant_entries
 
 
-def _blue_shoulders(shoulders, tg_structure, rename, orig_main):
+def _blue_shoulders(shoulders, tg_structure, rename):
     """
     Синяя команда: BLU-вариант плеча по соглашению имён (engineer_red ->
     engineer_blue), фолбэк - та же колонка blu-строки texturegroup. Тоже
@@ -177,7 +196,7 @@ def _blue_shoulders(shoulders, tg_structure, rename, orig_main):
     Дописывает переименования в rename
 
     Returns:
-        [(vm_blue, orig_blue, плечи_были_главной)]
+        [(vm_blue, orig_blue, красное_плечо)]
     """
     red_row = tg_structure.get('red_row', []) or []
     blu_row = tg_structure.get('blu_row', []) or []
@@ -196,7 +215,7 @@ def _blue_shoulders(shoulders, tg_structure, rename, orig_main):
         if not bv or bv.lower() == sl:
             continue   # команд-нейтральный материал
         rename[bv] = SMDService._sanitize_material_name(f"vm_{bv}")
-        blue_iso.append((rename[bv], bv, sl == str(orig_main).lower()))
+        blue_iso.append((rename[bv], bv, sl))
     return blue_iso
 
 
@@ -299,6 +318,22 @@ def apply_force_team(force_team, mode, qc_path, weapon_key, ctx) -> None:
             logger.warning(f"[FORCE TEAM] не удалось синтезировать команду: {_fte}")
 
 
+def main_image(image_path, main, extra_materials, panel_extra_textures):
+    """Картинка главного материала сборки
+
+    Главная карточка страницы - первая по порядку, а главный сборки - тот, что
+    покрывает модель. У мутировавшего молока это стекло и сам хлебный монстр:
+    картинка стекла ложилась на монстра, а его собственная пропадала
+    """
+    own = {k.lower(): v for k, v in (panel_extra_textures or {}).items()}
+    if own.get((main or '').lower()):
+        return own[main.lower()]
+    cards = {k for k, v in own.items() if v == image_path}
+    if cards and cards <= {m.lower() for m in extra_materials}:
+        return EXTRA_TEX_USE_GAME_ORIGINAL
+    return image_path
+
+
 def plan_materials(
     qc_path, mode, weapon_key, ctx, texture_filename, image_path, blu_image_path,
     panel_extra_textures, panel_blu_textures, isolate_shoulders, blu_mode,
@@ -336,6 +371,9 @@ def plan_materials(
         texture_filename, extra_materials, blu_row = _restrict_to_own(
             weapon_key, texture_filename, extra_materials, blu_row, tg_structure)
 
+    image_path = main_image(image_path, texture_filename, extra_materials,
+                            panel_extra_textures)
+
     # Изоляция плеч вьюмодели (опционально)
     # Материал плеч/тела arms-модели общий с мировым персонажем.
     # Переименовываем его на уникальный (engineer_red -> vm_engineer_red)
@@ -355,6 +393,7 @@ def plan_materials(
     # ни «оригиналом»: игра и так берёт их из своих файлов
     from src.data.weapon_quirks import is_own_material
     blacklisted_extra = [m for m in blacklisted_extra if is_own_material(weapon_key, m)]
+    sleeves = _untouched_sleeves(ctx, mode, qc_path, weapon_key, tg_structure)
     # blu_row НЕ фильтруем удалением - он индексируется по колонкам
     # вместе с red_row. Служебные blu-материалы пропускаются ВНУТРИ
     # цикла (по col_idx), чтобы не сместить выравнивание
@@ -413,7 +452,7 @@ def plan_materials(
         tg_structure=tg_structure, blu_row=blu_row, extra_materials=extra_materials,
         blu_is_team=blu_is_team, blacklisted_extra=blacklisted_extra,
         texture_filename=texture_filename, blu_mode=blu_mode, has_skins=has_skins,
-        shoulder_iso=shoulder_iso, image_path=image_path,
+        shoulder_iso=shoulder_iso, sleeves=sleeves, image_path=image_path,
         skin_build_data=skin_build_data, game_vmt_name=game_vmt_name,
     )
 
@@ -508,7 +547,7 @@ def _split_asked_and_silent(tg_structure, extra_materials, texture_filename, mis
     blacklisted_extra = [m for m in all_tg_mats
                          if m.lower() not in asked
                          and (is_hidden_at_build(m) or not is_editable_material(m)
-                              or is_australium(m))]
+                              or is_australium(m, tg_structure.get('all_rows')))]
     if blacklisted_extra:
         logger.info(f"Служебные/ЧС материалы (без карточек, пишем оригиналом): {blacklisted_extra}")
     return extra_materials, blacklisted_extra

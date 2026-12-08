@@ -218,6 +218,10 @@ class BodygroupsEditor:
             self._show(g, int(variant))
             if int(variant) == g['default']:
                 restore_displaced(h.preview)     # картинка прежней модели не по этой развёртке
+            if main:
+                # Перезагрузка карточки не пересобирает, а у формы на всё
+                # оружие материал один: остались бы карточки игровой модели
+                h.preview.reset_misc()
             card = self._card(_materials(part)) if main and texture else None
             if card is not None:
                 place_displacing(h.preview, card, texture)
@@ -356,7 +360,8 @@ class BodygroupsEditor:
         from src.domain.preview.texture_state import SINGLE_TEX_KEY
 
         names = self._host.preview.textures.material_names
-        if names == [SINGLE_TEX_KEY]:
+        # Пусто - форма на всё оружие сбросила карточки (load_state_model)
+        if not names or names == [SINGLE_TEX_KEY]:
             return SINGLE_TEX_KEY
         return next((n for n in names if n.lower() in materials), None)
 

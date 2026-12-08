@@ -67,7 +67,7 @@ def variant_kind(texture_name: str) -> Optional[str]:
     return None
 
 
-def is_australium(texture_name: str) -> bool:
+def is_australium(texture_name: str, rows=None) -> bool:
     """
     Золотой вариант (_gold/_australium, в том числе синий _blue_gold)
 
@@ -75,8 +75,21 @@ def is_australium(texture_name: str) -> bool:
     обычно РОДНОЕ имя модели (c_wrangler_xmas и его синяя пара), а не копия
     базы. По таблицам всех моделей оружия игры у каждого австралиевого имени
     база лежит в той же модели, у праздничных - лишь у 9 из 35
+
+    Args:
+        rows: строки $texturegroup. Без базы в них золото в имени - просто имя
+              (медаль etf2l_2018_gold), а не вариант
     """
-    return variant_kind(texture_name) == 'australium'
+    if variant_kind(texture_name) != 'australium':
+        return False
+    if not rows:
+        return True
+    names = {(n or '').lower() for row in rows for n in row}
+    base = _team_form(texture_name.lower())[0]
+    for suffix, kind in VARIANT_SUFFIXES.items():
+        if kind == 'australium' and base.endswith(suffix):
+            base = base[: -len(suffix)]
+    return any(_team_form(n)[0] == _team_form(base)[0] for n in names)
 
 
 def _is_own_material(name: str, row: List[str], variants: bool = True) -> bool:

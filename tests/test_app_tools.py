@@ -504,6 +504,14 @@ class MissingTextureAnswerTests(unittest.TestCase):
         self.assertEqual(events, [])
         self.assertEqual(s.answers, [EXTRA_TEX_USE_GAME_ORIGINAL])
 
+    def test_new_style_name_answers_its_picture(self):
+        """Новое имя строки стиля (`<материал>_<стиль>`) карточкам не известно,
+        а у модели без команд сборка спрашивает его как синее"""
+        s = self._session()
+        s.building._style_files = {'medal_style1': __file__}
+        s.building._on_build_needs_texture('Medal_Style1', 'key')
+        self.assertEqual(s.answers, [__file__])
+
     def test_blu_twin_takes_red_upload_or_stays_stock_silently(self):
         """Синий двойник красного: переключателя нет, и спрашивать о нём
         человека нечем - он не видел этой карточки"""
@@ -663,3 +671,15 @@ class HatStyleMemoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UvExportFolderTests(unittest.TestCase):
+    def test_uv_template_goes_to_the_export_folder(self):
+        """Шаблон ложился в «export» от текущей папки процесса"""
+        s = AppSession()
+        s._mode = 'scout_c_scattergun'
+        s._export_settings = staticmethod(lambda: ('D:/mods', 'PNG'))
+        s.tf2_paths = lambda: {'root': 'D:/tf2'}
+        with patch('src.services.uv_template_worker.UVTemplateWorker') as worker:
+            s.export_uv(512)
+        self.assertEqual(worker.call_args.kwargs['export_folder'], 'D:/mods')

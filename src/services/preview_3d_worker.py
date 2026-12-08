@@ -610,8 +610,8 @@ class Preview3DWorker(BaseWorker):
                 if blu_path:
                     self.australium_blu_ready.emit(blu_path, blu_mat)
                 self.australium_ready.emit(aus_path, aus_mat or "")
-        # Fallback: прямой поиск {wk}_blue.vtf
-        if not blu_multi_done and not blu_paths:
+        # Без QC - по имени {wk}_blue.vtf. С QC решают строки скина (c_targe)
+        if not self._decomp_dir and not blu_multi_done and not blu_paths:
             blu_paths, blu_fps = self._extract_blu_texture_frames(framerate)
         if blu_paths:
             self.blu_ready.emit(blu_paths, blu_fps)

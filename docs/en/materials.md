@@ -166,7 +166,7 @@ The presets are merged into the material you already have instead of replacing i
 
 | Group | Presets |
 |---|---|
-| **Effects** | **Glow** (a black-and-white mask, white parts glow), **Metal highlights**, **Rim light**, **Reflection**, **Detail layer**, **Australium gold** (the shine of Valve's Australium weapons; repaint your texture gold to match) |
+| **Effects** | **Glow** (the mask is the texture's alpha, white parts glow), **Metal highlights**, **Rim light**, **Reflection**, **Detail layer**, **Australium gold** (the shine of Valve's Australium weapons; repaint your texture gold to match) |
 | **Transparency** | **Smooth transparency** (from the alpha channel), **Cut out by alpha** (hard edges, for grates and foliage), **Glow over background** (black is invisible, bright parts glow), **Visible from both sides** |
 | **Animation** | **Frame animation** (plays the frames of a multi-frame texture), **Scrolling texture** (conveyors, energy streams) |
 | **TF2 paint** | **In-game paint**: the item takes paint from the inventory where the texture's alpha is white |

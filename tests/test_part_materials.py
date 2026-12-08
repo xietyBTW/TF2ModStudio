@@ -95,6 +95,14 @@ class TexturegroupTests(unittest.TestCase):
                                     "c_x_part1_gold": "c_x_gold"})
         self.assertEqual(rows[0], ["c_x", "c_lens"])        # вход не тронут
 
+    def test_part_column_counts_every_row_variant(self):
+        # Тело снайпера: 20 имён и 8 строк, второй свой материал - уже 36
+        rows = [[f"body_{r}", *(f"m{c}" for c in range(12))] for r in range(8)]
+        parts = [("body_0_part1", "body_0")]
+        self.assertFalse(pm.over_material_limit(rows, parts, ["body_0"]))
+        parts.append(("body_0_part2", "body_0"))
+        self.assertTrue(pm.over_material_limit(rows, parts, ["body_0"]))
+
     def test_material_outside_group_stays_out(self):
         out, variants = pm.add_part_columns([["c_lens"]], [("c_x_part1", "c_x")])
         self.assertEqual(out, [["c_lens"]])
@@ -359,6 +367,15 @@ class EditorTests(unittest.TestCase):
         # Мазки сняли - материал части вернулся к своей основе, игровой
         self.editor.clear_parts('')
         self.assertEqual(self.t.resolve_card(name), self.game)
+
+    def test_source_left_without_strokes_gets_its_own_image_back(self):
+        # Склейка, на которой мазков больше нет, удаляется уборкой, и после
+        # отмены или открытия работы сборка брала игровую вместо своей
+        blue = self.png("blue", (0, 0, 255))
+        self.t.set_texture(self.single, blue)
+        self.editor.set_part_colors('', {self.parts[0]: '#00ff00'})
+        self.editor.set_part_material('', [self.parts[0]], '')
+        self.assertEqual(self.t.resolve_card(self.single), blue)
 
     def test_carrier_gun_does_not_hide_the_festive_item(self):
         # Праздничное оружие: в OBJ гирлянда и пушка-носитель под ней. Карточка

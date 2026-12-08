@@ -25,6 +25,13 @@ def find_name(names: Sequence[str], name: str) -> int:
                  if n and (low.endswith('/' + n) or n.endswith('/' + low))), -1)
 
 
+def name_in(names: Sequence[str], name: str) -> str:
+    """Имя из списка, которое find_name считает тем же: $texturegroup пишет в
+    регистре QC, а карточки в нижнем, и у медалей ETF2L стиль не находил ни одной"""
+    i = find_name(names, name)
+    return names[i] if i >= 0 else name
+
+
 def is_team_row_pair(red_row: Sequence[str], blu_row: Sequence[str]) -> bool:
     """
     Вторая строка - синяя команда первой, а не стиль или вариант
@@ -48,11 +55,19 @@ def is_team_row_pair(red_row: Sequence[str], blu_row: Sequence[str]) -> bool:
             continue
         red_stem, red_is_blue = team_form(red)
         blu_stem, blu_is_blue = team_form(blu)
-        if blu_is_blue and not red_is_blue and red_stem == blu_stem:
+        if (blu_is_blue and not red_is_blue and red_stem == blu_stem) or _blue_inside(red, blu):
             changed = True
             continue
         return False
     return changed
+
+
+def _blue_inside(red: str, blu: str) -> bool:
+    """Синяя пара с суффиксом посреди имени: у стиля Триклопа
+    `smnc_pyro_reflec` / `smnc_pyro_blue_reflec`, и правка синей стиля
+    ложилась в красную строку"""
+    return any(s in blu and s not in red and blu.replace(s, '_', 1) == red
+               for s in ('_blue_', '_blu_'))
 
 
 def blu_twin(rows: Sequence[Sequence[str]], style: int) -> int:

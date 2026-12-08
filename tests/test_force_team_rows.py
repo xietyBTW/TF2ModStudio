@@ -76,6 +76,15 @@ class ForceTeamRowsTests(unittest.TestCase):
         self.assertFalse(q.is_australium('c_wrangler_xmas_blue'))
         self.assertFalse(q.is_australium('c_sniperrifle'))
 
+    def test_gold_without_base_is_own_material(self):
+        """Медаль etf2l_2018_gold: базы в модели нет, золото - часть имени"""
+        medal = [['etf2l_2018_gold'], ['etf2l_2018_gold_blue']]
+        self.assertFalse(q.is_australium('etf2l_2018_gold_blue', medal))
+        gun = [['c_gun', 'c_gun_gold'], ['c_gun_blue', 'c_gun_gold_blue']]
+        self.assertTrue(q.is_australium('c_gun_gold', gun))
+        self.assertTrue(q.is_australium('c_gun_gold_blue', gun))
+        self.assertTrue(q.is_australium('c_gun_blue_gold', gun))
+
     def test_style_second_row_refused(self):
         """Кровь тесака - стиль: команду не дописать, не стерев его"""
         cleaver = [['c_sd_cleaver', 'c_sd_cleaver_bloody'],

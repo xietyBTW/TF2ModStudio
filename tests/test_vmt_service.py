@@ -159,3 +159,11 @@ def test_has_live_param_ignores_comments():
     text = '"VertexLitGeneric"\n{\n//\t"$bumpmap" "a"\n\t"$bumpmap2" "b"\n}\n'
     assert not VMTService.has_live_param(text, '$bumpmap')
     assert VMTService.has_live_param(text + '\t$BumpMap models/x\n', '$bumpmap')
+
+
+def test_shader_name_may_go_without_quotes():
+    """Так у Valve записаны куртки шпиона и медика: правку было не сохранить"""
+    from src.services.vmt_service import VMTService
+    body = '{\n\t"$a" "1"\n}\n'
+    assert VMTService.validate_vmt_syntax('VertexlitGeneric\n' + body)[0]
+    assert not VMTService.validate_vmt_syntax(body)[0]

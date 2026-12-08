@@ -611,8 +611,9 @@ class AppSession:
                 continue
             edits = snap.get('edits') or {}
             textures = edits.get('textures') or {}
+            rows = edits.get('skin_overrides') or {}
             if not (snap.get('image_path') or edits.get('custom_smd_path')
-                    or any(textures.values())):
+                    or any(textures.values()) or any(rows.values())):
                 continue
             models = snap.get('models') or {}
             picked = [m for c, m in models.items() if str(c).lower() in wanted]
@@ -623,6 +624,7 @@ class AppSession:
                 'keep_materials': bool(edits.get('custom_keep_materials')),
                 'image_path': snap.get('image_path'),
                 'textures': textures,
+                'skin_rows': rows,
                 'blu_like_red': list(edits.get('blu_like_red') or ()),
                 # Свои настройки VTF карточек этого стиля (шестерёнка)
                 'texture_overrides': dict(edits.get('texture_overrides') or {}),
@@ -1119,6 +1121,9 @@ class AppSession:
             mode=mode,
             weapon_key=key,
             image_size=(int(size), int(size)),
+            # Без папки из настроек шаблон ложился в «export» от текущей папки
+            # процесса, а у установленного приложения это Program Files
+            export_folder=self._export_settings()[0],
         )
         w.progress.connect(lambda pct, text: self._put('progress', text=text))
         # Путь готового PNG воркер кладёт в output_path - берём его на finished
@@ -2038,6 +2043,10 @@ class AppSession:
             return paths
         key, mode = self.preview.weapon_key, getattr(self, '_mode', '')
         self.viewmodel.stop()             # сцена в руках собрана под прежний вид
+        with self._lock:
+            # Карточки - как при открытии предмета: своя форма на всё оружие
+            # оставляла карточки игровой модели, которых в сборке нет
+            self.preview.reset_misc()
         self.controller.load_game_model(
             key, mode, paths['misc_vpk'], paths['textures_vpk'], lang=lang,
             bodygroups=self._bodygroups)

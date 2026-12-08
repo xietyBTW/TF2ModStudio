@@ -9,6 +9,7 @@ extract-class из ``VPKService``; методы статические, внут
 копирование скомпилированных моделей - напрямую в ``ModelService``
 """
 
+import hashlib
 import os
 import threading
 from pathlib import Path
@@ -551,6 +552,14 @@ class VpkModelPipeline:
         if not hat_style_builds:
             return
 
+        written = dict(written_textures or {})
+        # Свои картинки открытого стиля уже в моде, игровые копии не в счёт
+        materials = ctx.vpkroot_dir / "materials"
+        for vtf in materials.rglob("*.vtf"):
+            if hashlib.sha1(vtf.read_bytes()).hexdigest() not in ctx.game_textures:
+                written.setdefault(texture_slot_key(
+                    vtf.parent.relative_to(materials).as_posix(), vtf.stem), "")
+
         for entry in hat_style_builds:
             replace_smd = entry.get('replace_smd')
             keep_mat = bool(entry.get('keep_materials'))
@@ -614,10 +623,10 @@ class VpkModelPipeline:
                     for part in materials_rel.split('/'):
                         vtf_dir = vtf_dir / part
                     before = {p.stem.lower() for p in vtf_dir.glob('*.vtf')}
-                    written = VpkModelPipeline._write_style_textures(
+                    count = VpkModelPipeline._write_style_textures(
                         qc_p, entry, img, tex_name, vtf_dir, base_vmt_path,
                         patched_cd, size, format_type, flags, vtf_options,
-                        written_textures=written_textures, ctx=ctx, label=wk,
+                        written_textures=written, ctx=ctx, label=wk,
                     )
                     # Их VMT - копии главного: свой вид стиля (и его синей
                     # команды) возвращается тем же правилом, что у синих
@@ -632,7 +641,7 @@ class VpkModelPipeline:
                     kept = VpkModelPipeline.keep_untouched_materials(
                         qc_p, [cdmat0], vtf_dir, textures_vpk, tf2_misc_vpk,
                         str(st_root / "orig_vmt"))
-                    logger.info(f"[HAT STYLE] стиль {wk}: своих текстур {written}, "
+                    logger.info(f"[HAT STYLE] стиль {wk}: своих текстур {count}, "
                                 f"игровых материалов {kept}")
                 except Exception as exc:
                     logger.warning(
@@ -727,6 +736,8 @@ class VpkModelPipeline:
         from src.domain.preview.texture_state import SINGLE_TEX_KEY, blue_image
         if SINGLE_TEX_KEY in like_red and main_tex:
             like_red.add(main_tex.lower())
+        if main_tex and blu_edits.get(SINGLE_TEX_KEY):
+            blu_edits.setdefault(main_tex.lower(), blu_edits[SINGLE_TEX_KEY])
 
         model = qc_skin_parser.load_model(os.path.dirname(qc_path))
         mats = list(model.skin0) if model else []
@@ -746,16 +757,16 @@ class VpkModelPipeline:
                 return False
             # Стили одной шапки нередко делят материал (63 шапки в стоке:
             # «Bugscreen Up»/«Bugscreen Down» и т.п.). Тогда РАЗНЫМИ их
-            # текстуры не сделать - в игре у них один файл, и мод молча
-            # оставил бы ту, что записалась последней. Говорим об этом
+            # текстуры не сделать - в игре у них один файл. Говорим об этом
             key = texture_slot_key(patched_cd, name)
-            prev = seen.get(key)
-            if prev and os.path.abspath(prev) != os.path.abspath(img) and ctx:
-                ctx.warn(
-                    f"Стили шапки делят материал '{name}': в игре они не могут "
-                    f"выглядеть по-разному, в мод попадёт одна текстура."
-                )
-            seen[key] = img
+            prev = seen.setdefault(key, img)
+            if os.path.abspath(prev or '.') != os.path.abspath(img):
+                if ctx:
+                    ctx.warn(
+                        f"Стили шапки делят материал '{name}': в игре они не могут "
+                        f"выглядеть по-разному, в мод попадёт одна текстура."
+                    )
+                return False    # открытый стиль главнее остальных
             return bool(panel_extras.render_extra_texture(
                 name, img, vtf_dir, base_vmt_path, patched_cd,
                 *vtf_settings(size, format_type, flags, vtf_options,
@@ -778,6 +789,18 @@ class VpkModelPipeline:
                 blu_img = blue_image(blu_edits.get(low), img, low in like_red)
                 if _render(blu_mat, blu_img, mat):
                     written += 1
+
+        # Свои картинки строк скина (клоунская строка «ДетКепи»)
+        rows = model.layout.all_rows if model else []
+        head = [m.lower() for m in rows[0]] if rows else []
+        for row, images in (entry.get('skin_rows') or {}).items():
+            if not int(row) < len(rows):
+                continue
+            for card, img in (images or {}).items():
+                base = (main_tex or '') if card == SINGLE_TEX_KEY else str(card)
+                col = head.index(base.lower()) if base.lower() in head else -1
+                if 0 <= col < len(rows[int(row)]) and rows[int(row)][col].lower() != base.lower():
+                    written += _render(rows[int(row)][col], img, card)
         return written
 
     @staticmethod
@@ -828,7 +851,7 @@ class VpkModelPipeline:
                         str(ctx.compile_dir / dst_name)
                     )
                     copied += 1
-                elif fname.startswith(ready_stem) and any(fname.endswith(e) for e in model_exts):
+                elif fname.startswith(ready_stem + '.') and any(fname.endswith(e) for e in model_exts):
                     # Составные расширения: .dx90.vtx, .sw.vtx и т.п.
                     suffix  = fname[len(ready_stem):]
                     dst_name = target_stem + suffix

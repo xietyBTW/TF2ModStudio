@@ -14,6 +14,10 @@ class ErrorClassifierTests(unittest.TestCase):
         self.assertIn("TF2", title)
         self.assertIn("settings", desc.lower())
 
+    def test_too_many_materials_is_not_a_generic_compile_error(self):
+        title, _ = classify('studiomdl.exe ERROR: Too many materials used, max 32', 'ru')
+        self.assertEqual(title, 'Слишком много материалов')
+
     def test_crowbar_missing(self):
         title, _ = classify("Crowbar CLI missing: tools/crowbar/x.exe", language="en")
         self.assertIn("Crowbar", title)

@@ -110,6 +110,20 @@ class TF2VpkExtractServiceTests(unittest.TestCase):
                     result = TF2VPKExtractService.extract_vmt_file(str(vpk_path), "models/weapons/c_models/c_test", "c_test", str(out_dir))
                     self.assertTrue(Path(result).exists())
 
+    def test_extract_vmt_file_ignores_qc_case(self):
+        """QC пишет имя как придётся (ETF2L_placement_...), а в VPK оно
+        строчное: без находки в мод шёл шаблон без фонга и краски"""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            vpk_path = base / "tf2_misc_dir.vpk"
+            vpk_path.write_bytes(b"data")
+            files = {"materials/models/player/items/all_class/etf2l_medal.vmt": b"vmt"}
+            with patch.object(tf2_module, "VPK_AVAILABLE", True):
+                with patch.object(tf2_module.vpk, "open", return_value=FakeVPK(files)):
+                    result = TF2VPKExtractService.extract_vmt_file(
+                        str(vpk_path), "models/player/items/all_class", "ETF2L_medal", str(base / "out"))
+                    self.assertEqual(Path(result).read_bytes(), b"vmt")
+
     def test_extract_vmt_file_no_materials_prefix(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -157,6 +171,20 @@ class TF2VpkExtractServiceTests(unittest.TestCase):
             self.assertEqual(Path(png).name, "c_test.png")
             self.assertEqual(Image.open(png).getpixel((0, 0)), (255, 0, 0, 128))
             self.assertEqual(Image.open(jpg).mode, "RGB")
+
+    def test_convert_keeps_an_earlier_export(self):
+        """Извлечение затирало выгруженную под тем же именем текстуру карточки"""
+        from PIL import Image
+        from src.services import vtf_writer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "c_test.png").write_bytes(b"mine")
+            vtf_path = base / "c_test.vtf"
+            vtf_writer.write_vtf(Image.new("RGBA", (8, 8)), vtf_path, "RGBA8888")
+            png = TF2VPKExtractService._convert_vtf_to_image(str(vtf_path), str(base), "PNG")
+            self.assertEqual(Path(png).name, "c_test_2.png")
+            self.assertEqual((base / "c_test.png").read_bytes(), b"mine")
 
 
 if __name__ == "__main__":

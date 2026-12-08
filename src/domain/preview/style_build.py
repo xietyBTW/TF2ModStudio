@@ -54,23 +54,27 @@ def style_cells(p) -> Tuple[Dict[int, Dict[int, str]], Dict[str, str]]:
     переписать в строках стилей $texturegroup и чем заполнить новые имена"""
     t = p.textures
     head = t.table.rows[0] if t.table else []
+    # Синюю строку стиля сравниваем с синей базой: с красной у линзы каски
+    # всегда расходилось, и своя синяя картинка стиля в мод не попадала
+    blue_head = t.table.rows[1] if t.table and t.table.is_team_row(1) else head
     cells: Dict[int, Dict[int, str]] = {}
     files: Dict[str, str] = {}
     for style, row, team in _style_rows(p):
         chosen = p.skin_chosen.get(style) or set()
         line = t.table.rows[row]
+        own_head = blue_head if team == Team.BLU else head
         for card in t.material_names:
             col = t.col_of(card)
-            if is_decor(card) or not 0 <= col < min(len(head), len(line)):
+            if is_decor(card) or not 0 <= col < min(len(head), len(own_head), len(line)):
                 continue
-            base, valve = head[col], line[col]
+            base, valve = own_head[col], line[col]
             if card not in chosen:
                 if valve.lower() != base.lower():
                     cells.setdefault(row, {})[col] = base
                 continue
             own = t.own_at(card, row, team) or t.inherited(card, row, team)
             if own and valve.lower() == base.lower():
-                name = f"{base}_{p.style_suffix(style)}{'_blue' if team == Team.BLU else ''}".lower()
+                name = f"{head[col]}_{p.style_suffix(style)}{'_blue' if team == Team.BLU else ''}".lower()
                 cells.setdefault(row, {})[col] = name
                 files[name] = own
     return cells, files

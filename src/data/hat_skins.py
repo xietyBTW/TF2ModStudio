@@ -38,23 +38,26 @@ def fields(game, block: str, localization: Dict[str, str]) -> dict:
 def _styles(visuals: str, localization: Dict[str, str]) -> List[list]:
     """[[имя, строка]] стилей, которые отличаются строкой скина
 
-    Стили со своей моделью переключает полоса моделей, а у стилей с одной и
-    той же строкой (каска есть или нет) текстура общая
+    Модели стилей переключает своя полоса, у стилей с одной и той же строкой
+    (каска есть или нет) текстура общая. У «ДетКепи» есть и то и другое: две
+    модели, и у каждой обычная строка и клоунская
     """
     found: List[list] = []
     for name, body in _blocks(visuals):
         if name.lower() != "styles":
             continue
         for index, style in _blocks(body):
-            if '"model_player' in style:
-                return []
             row = _STYLE_SKIN.search(style)
             token = _NAME.search(style)
             key = (token.group(1) if token else '').lstrip('#')
             title = localization.get(key) or localization.get(key.lower()) or f"Style {index}"
             number = int(row.group(1)) if row else 0
-            if all(number != have for _t, have in found):
+            same = next((f for f in found if f[1] == number), None)
+            if same is None:
                 found.append([title, number])
+            elif '"model_player' in style:
+                # Та же строка у другой модели: в игре это свой стиль
+                same[0] += f", {title}"
     return found if len(found) > 1 else []
 
 

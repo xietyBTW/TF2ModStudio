@@ -26,13 +26,14 @@ class ModelService:
             from src.data.translations import TRANSLATIONS
             t = TRANSLATIONS.get('en', TRANSLATIONS['en'])
             raise RequiredFileMissingError(str(ctx.compile_dir), t['error_compile_dir_not_found'].format(path=ctx.compile_dir))
-        model_filename = Path(modelname_path).name
-        model_basename = Path(model_filename).stem
+        # Имя бывает с заглавными (ETF2L_..., Pugilist_Protector), а studiomdl
+        # пишет .mdl и .vvd строчными: в мод уходил один .vtx
+        model_basename = Path(modelname_path).stem.lower()
         model_files = []
         for file_path in ctx.compile_dir.iterdir():
             if file_path.is_file():
                 file_name = file_path.name
-                if file_name.startswith(model_basename) and file_name.endswith(('.mdl', '.vvd', '.vtx', '.phy')):
+                if file_name.lower().startswith(model_basename + '.') and file_name.endswith(('.mdl', '.vvd', '.vtx', '.phy')):
                     model_files.append(file_name)
         if not model_files:
             from src.data.translations import TRANSLATIONS

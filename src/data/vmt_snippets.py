@@ -361,8 +361,8 @@ VMT_SNIPPETS = {
     "Эффекты": [
         (
             "Свечение",
-            '"$selfillum" "1"\n\t"$selfillummask" "path/to/mask"',
-            "Части текстуры светятся в темноте. Маска - ч/б текстура: белое светится.",
+            '"$selfillum" "1"',
+            "Части текстуры светятся в темноте. Маска - альфа текстуры: белое светится.",
         ),
         (
             "Блики как у металла",
@@ -552,7 +552,7 @@ VMT_SNIPPETS_EN = {
     "Цвет блеска киллстрика": ("Killstreak sheen color", "Your own Killstreak sheen color instead of the kit color. Rainbow, a ready or your own pattern, or a sheen always, even without a killstreak. Only you see it."),
     "Цвет свечения крита": ("Crit glow color", "Your own crit glow color on the weapon, separately for RED and BLU. Only you see it."),
     "Каркас": ("Wireframe", "The model is drawn as a mesh of edges. Texture and color stay. Worth checking in game: the flag is rare."),
-    "Свечение": ("Glow", "Parts of the texture glow in the dark. The mask is a black-and-white texture: white glows."),
+    "Свечение": ("Glow", "Parts of the texture glow in the dark. The mask is the texture's alpha: white glows."),
     "Блики как у металла": ("Metal highlights", "Shiny highlights. exponent is sharpness, boost is brightness."),
     "Подсветка контура": ("Rim light", "A light rim along the model's edge, like stock items. Needs highlights ($phong)."),
     "Отражение": ("Reflection", "Reflects the surroundings. $envmaptint is the reflection strength."),

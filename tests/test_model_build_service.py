@@ -103,23 +103,32 @@ class ModelBuildServiceTests(unittest.TestCase):
             qc_path.write_text('$modelname "workshop_partner\\weapons\\c_models\\c_test\\c_test.mdl"', encoding="utf-8")
             studiomdl = base / "studiomdl.exe"
             studiomdl.write_text("exe", encoding="utf-8")
-            model_dir = tf_dir / "models" / "workshop_partner" / "weapons" / "c_models" / "c_test"
-            model_dir.mkdir(parents=True, exist_ok=True)
-            (model_dir / "c_test.mdl").write_text("mdl", encoding="utf-8")
-            (model_dir / "c_test.vvd").write_text("vvd", encoding="utf-8")
-            def fake_run(*args, **kwargs):
-                return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-            with patch("src.services.model_build_service.subprocess.run", side_effect=fake_run):
-                ModelBuildService.compile(str(qc_path), str(out_dir), str(studiomdl), str(tf_dir))
-            self.assertTrue((out_dir / "c_test.mdl").exists())
-            self.assertTrue((out_dir / "c_test.vvd").exists())
+            (tf_dir / "gameinfo.txt").write_text("game", encoding="utf-8")
+            rel = Path("models/workshop_partner/weapons/c_models/c_test")
+            # Осталось в папке игры от сборок, которые писали туда
+            stale = tf_dir / rel / "c_test_xmas.mdl"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("old", encoding="utf-8")
 
-            for file_path in model_dir.iterdir():
-                file_path.unlink()
-            (model_dir / "c_test.vvd").write_text("vvd", encoding="utf-8")
-            with patch("src.services.model_build_service.subprocess.run", side_effect=fake_run):
-                with self.assertRaises(RuntimeError):
-                    ModelBuildService.compile(str(qc_path), str(out_dir), str(studiomdl), str(tf_dir))
+            def studio(*names):
+                def run(cmd, **_kw):
+                    game = Path(cmd[cmd.index("-game") + 1])
+                    self.assertTrue((game / "gameinfo.txt").is_file())
+                    (game / rel).mkdir(parents=True)
+                    for name in names:
+                        (game / rel / name).write_text("new", encoding="utf-8")
+                    return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+                return patch("src.services.model_build_service.subprocess.run", side_effect=run)
+
+            with studio("c_test.mdl", "c_test.vvd"):
+                ModelBuildService.compile(str(qc_path), str(out_dir), str(studiomdl), str(tf_dir))
+            self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["c_test.mdl", "c_test.vvd"])
+            # Игра не тронута, временная папка убрана
+            self.assertEqual([p.name for p in (tf_dir / rel).iterdir()], ["c_test_xmas.mdl"])
+            self.assertEqual(list(base.glob("game_*")), [])
+
+            with studio("c_test.vvd"), self.assertRaises(RuntimeError):
+                ModelBuildService.compile(str(qc_path), str(out_dir), str(studiomdl), str(tf_dir))
 
     def test_custom_cdmaterials_survives_build_qc_transform(self):
         # Пользователь поменял $cdmaterials в QC-редакторе. При сборке его текст

@@ -10,7 +10,7 @@
  */
 
 import * as api from './api.js';
-import { plural } from './util.js';
+import { hatStyles, plural } from './util.js';
 import { showModLibrary, bindLibraryDrop } from './catalog-library.js';
 import { say } from './stage.js';
 import {
@@ -166,10 +166,9 @@ export function makePick(item, onPick) {
       : item.type === 'character' ? [item.label ?? item.key, item.cls].filter(Boolean).join(' · ')
       : (item.label ?? item.key);
     // Пометка у шапки с модельными стилями: у каждого стиля СВОЯ геометрия, и
-    // до выбора об этом узнать было неоткуда - а стилей больше одного у 224
-    // предметов из 1822. Пометка на обложке, а не в подписи: подпись занята
-    // классом, и число стилей спорило бы с ним за место
-    const styles = (item.styles || []).length;
+    // до выбора об этом узнать было неоткуда. Пометка на обложке, а не в
+    // подписи: подпись занята классом, и число стилей спорило бы с ним за место
+    const styles = hatStyles(item).length;
     if (styles > 1) {
       const mark = document.createElement('i');
       mark.className = 'pick__styles';
@@ -372,6 +371,9 @@ export async function pickSection(name) {
   root.dataset.section = sel.section;
   if (было !== sel.section) {
     freshenStage();
+    // Запрос - про прошлый каталог: имя шапки над оружием давало «ничего не найдено»
+    sel.query = '';
+    document.querySelector('.catalog__search').value = '';
     // Подпись прошлого предмета - сразу, до ожиданий ниже: по ней тур
     // раздела решает «предмет уже выбран» и не ждал бы выбора
     document.querySelector('.title__meta').textContent = '';

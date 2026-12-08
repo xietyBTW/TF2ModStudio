@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 # v13: убран event (сезон): фильтр прячет только хэллоуинские по ограничению.
 # Смена версии форсирует одноразовый перепарс старого кэша.
 # v15: hidden_bodygroups слит с префабами, как в игре.
-_CACHE_VERSION = "v16"  # v16: строки скина предмета (hat_skins)
+_CACHE_VERSION = "v18"  # v18: строки скина у стилей со своей моделью
 _CACHE_DIR = data_dir() / "cache"
 
 #: Как называется файл локализации у языка приложения. Один словарь на модуль:
@@ -321,16 +321,14 @@ def _extract_style_models(block: str, classes: List[str],
         styleblk = sub[b:e]
 
         # Модели стиля: per-class -> карта; иначе flat model_player (общая/%s).
-        pcm = _extract_per_class_models(styleblk)
-        if not pcm:
-            flat = _flat_value(styleblk, "model_player")
-            if flat and flat.lower().endswith(".mdl"):
-                flat = game_path(flat)
-                target = classes if classes else list(_CLASS_NAMES)
-                if "%s" in flat:
-                    pcm = {c: flat.replace("%s", _model_token(c)) for c in target}
-                else:
-                    pcm = {c: flat for c in target}   # одна общая модель на все классы
+        # У большинства шапок в per_class стоит один "basename" на все классы
+        shared = (_flat_value(_nested_block(styleblk, "model_player_per_class"), "basename")
+                  or _flat_value(styleblk, "model_player") or "")
+        pcm = {}
+        if shared.lower().endswith(".mdl"):
+            pcm = {c: game_path(shared).replace("%s", _model_token(c))
+                   for c in (classes or _CLASS_NAMES)}
+        pcm.update(_extract_per_class_models(styleblk))
         if not pcm:
             continue   # скиновый стиль - без своей модели, пропускаем
 
@@ -567,18 +565,12 @@ def _parse_items_game(filepath: str,
         # %s в пути (mdl_path уже раскрыт из model_player ИЛИ из basename внутри
         # model_player_per_class) -> all-class шаблон: раскрываем по классам.
         # Если used_by_classes пуст - значит все 9 классов.
-        # Иначе - явные пары класс->MDL из model_player_per_class.
+        # Явная пара сильнее шаблона: у кашне файл инженера all_winter_scarf_engy
         per_class_models: Dict[str, str] = {}
         if "%s" in mdl_path:
-            target_classes = classes if classes else list(_CLASS_NAMES)
-            for cls in target_classes:
-                token = _model_token(cls)
-                try:
-                    per_class_models[cls] = mdl_path % token
-                except (TypeError, ValueError):
-                    per_class_models[cls] = mdl_path.replace("%s", token)
-        else:
-            per_class_models = _extract_per_class_models(block)
+            per_class_models = {cls: mdl_path.replace("%s", _model_token(cls))
+                                for cls in (classes or _CLASS_NAMES)}
+        per_class_models.update(_extract_per_class_models(block))
 
         # Модельные стили (styles { N { model_player(_per_class) } }).
         styles = _extract_style_models(block, classes, localization)

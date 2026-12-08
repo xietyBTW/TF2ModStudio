@@ -74,6 +74,11 @@ class ParseTests(unittest.TestCase):
     def setUp(self):
         self.rows = {e.name: e for e in sc.parse_script(SCRIPT)}
 
+    def test_same_file_in_different_case_is_one_wave(self):
+        """Одна запись зовёт файл с заглавными, другая со слэшем впереди"""
+        self.assertEqual(sc.wave_path(')weapons/fx/bulletLtoR08.wav'),
+                         sc.wave_path('/weapons/fx/bulletltor08.wav'))
+
     def test_entry_without_a_file_is_skipped(self):
         """Заменять в такой записи нечего - в списке ей не место"""
         self.assertNotIn('Weapon_Empty.NoFile', self.rows)

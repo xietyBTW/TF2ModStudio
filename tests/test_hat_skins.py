@@ -30,9 +30,19 @@ def test_styles_by_skin_are_read():
     assert got['skin'] == 0
 
 
-def test_styles_with_models_or_one_row_are_not_textures():
-    models = TEXTURE_STYLES.replace('"skin_red" "2"', '"skin_red" "2" "model_player" "a.mdl"')
-    assert hat_skins.fields(_game(models), '', NAMES)['skin_styles'] == []
+def test_model_styles_keep_their_rows():
+    """«ДетКепи»: две модели, у каждой обычная строка и клоунская"""
+    visuals = '''{ "styles" {
+ "0" { "name" "#S0" "skin_red" "0" "skin_blu" "1" "model_player" "a.mdl" }
+ "1" { "name" "#S1" "skin" "2" "model_player" "a.mdl" }
+ "2" { "name" "#S2" "skin_red" "0" "skin_blu" "1" "model_player" "b.mdl" }
+ "3" { "name" "#S3" "skin" "2" "model_player" "b.mdl" } } }'''
+    names = {**NAMES, 'S2': 'Назад', 'S3': 'Того'}
+    assert hat_skins.fields(_game(visuals), '', names)['skin_styles'] == [
+        ['Горошек, Назад', 0], ['Полоска, Того', 2]]
+
+
+def test_styles_with_one_row_are_not_textures():
     same = TEXTURE_STYLES.replace('"skin_red" "2"', '"skin_red" "0"')
     assert hat_skins.fields(_game(same), '', NAMES)['skin_styles'] == []
 

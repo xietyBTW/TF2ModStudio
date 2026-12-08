@@ -505,6 +505,20 @@ def add_part_columns(rows: List[List[str]],
     return rows, variants
 
 
+#: Предел studiomdl: больше - «Too many materials used»
+MAX_MATERIALS = 32
+
+
+def over_material_limit(rows: List[List[str]], parts: Sequence[Tuple[str, str]],
+                        meshes: Sequence[str]) -> bool:
+    """Выйдет ли модель за предел материалов: у тел классов в таблице по
+    двадцать-тридцать имён, а часть в своём материале - столбец, где каждая
+    строка скина со своим вариантом добавляет ещё одно имя"""
+    rows, _ = add_part_columns(rows, parts)
+    names = {n.lower() for row in rows for n in row} | {m.lower() for m in meshes}
+    return len(names) > MAX_MATERIALS
+
+
 def apply_to_model(qc_path: str, specs: Sequence[dict],
                    warn: Callable[[str], None] = lambda message: None) -> Dict[str, str]:
     """

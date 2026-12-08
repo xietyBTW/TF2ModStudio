@@ -61,6 +61,16 @@ def test_style_blue_row_by_any_column():
     assert blu_twin(rows, 2) == 3
 
 
+def test_style_blue_row_with_blue_inside_the_name():
+    """Триклоп: синий суффикс посреди имени, а не в конце"""
+    from src.shared.skin_rows import blu_twin
+    rows = [["smnc_pyro", "smnc_pyro_illum"], ["smnc_pyro_blue", "smnc_pyro_illum_blue"],
+            ["smnc_pyro_reflec", "smnc_pyro_illum"], ["smnc_pyro_blue_reflec", "smnc_pyro_illum_blue"]]
+    assert blu_twin(rows, 2) == 3
+    # Посторонняя разница по-прежнему стиль
+    assert blu_twin([["a"], ["a"], ["x_reflec"], ["x_blue_other"]], 2) == 0
+
+
 def test_cells_are_only_replacements():
     t = SkinTable([["c_x", "c_x_bloody"], ["c_x_bloody", "c_x_bloody"], ["c_x", "c_x_bloody"]])
     assert t.cells("c_x_bloody") == [(1, 0)]

@@ -302,7 +302,12 @@ class TF2VPKExtractService:
             
             # Пробуем каждый путь
             for path_to_try in paths_to_try:
-                if path_to_try in vpk_file:
+                # Имена в VPK строчные, а QC пишет как придётся: у медалей
+                # ETF2L главный VMT не находился, и в мод шёл шаблон без
+                # фонга, плаща и краски
+                path_to_try = next((p for p in (path_to_try, path_to_try.lower())
+                                    if p in vpk_file), None)
+                if path_to_try:
                     vpk_entry = vpk_file[path_to_try]
                     
                     # Определяем путь для сохранения
@@ -820,8 +825,12 @@ class TF2VPKExtractService:
 
         ext = {"PNG": "png", "TGA": "tga", "JPG": "jpg", "JPEG": "jpg"}.get(
             image_format.upper(), "png")
+        from pathlib import Path
+        from src.services.texture_export import free_path
+
         stem = os.path.splitext(os.path.basename(vtf_path))[0]
-        output_path = os.path.join(out_dir, f"{stem}.{ext}")
+        # Прошлую выгрузку под тем же именем (свою текстуру карточки) не затираем
+        output_path = str(free_path(Path(out_dir), stem, ext))
         try:
             rgba, width, height = VTFLib.read_vtf_as_rgba(vtf_path)
             image = Image.frombytes("RGBA", (width, height), rgba)

@@ -26,6 +26,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
+from src.services.uv_wrap import draw_wrapped
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -214,11 +215,8 @@ def _mask(polygons: Iterable[UvTri], size: Tuple[int, int],
     v развёртки растёт СНИЗУ (OpenGL), строки картинки - сверху: без
     переворота картинка легла бы зеркально по вертикали
     """
-    width, height = size
     mask = Image.new('L', size, 0)
-    draw = ImageDraw.Draw(mask)
-    for tri in polygons:
-        draw.polygon([(u * width, (1.0 - v) * height) for u, v in tri], fill=255)
+    draw_wrapped(ImageDraw.Draw(mask), polygons, size)
     grow = _bleed_for(size) if bleed is None else bleed
     return _spread(mask, grow, True) if grow > 0 else mask
 
@@ -729,9 +727,7 @@ def _cut_mask(polygons: Iterable[UvTri], size: Tuple[int, int], grow: int, pad: 
     """Маска части в её окне: (маска, место на холсте, окно) или None"""
     width, height = size
     full = Image.new('L', size, 0)
-    draw = ImageDraw.Draw(full)
-    for tri in polygons:
-        draw.polygon([(u * width, (1.0 - v) * height) for u, v in tri], fill=255)
+    draw_wrapped(ImageDraw.Draw(full), polygons, size)
     tight = full.getbbox()
     if not tight:
         return None

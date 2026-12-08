@@ -26,7 +26,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from src.shared.file_utils import existing_file
 from src.domain.preview import variant_card
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN, Team
-from src.shared.skin_rows import SkinTable
+from src.shared.skin_rows import SkinTable, name_in
 from src.shared.team_names import BLUE_SUFFIXES, team_form
 
 # Sentinel-ключ главной текстуры, когда у модели нет именованных материалов
@@ -514,9 +514,9 @@ class PreviewTextureState:
         return EXTRA_TEX_USE_GAME_ORIGINAL if (material or '').lower() in self.blu_twins else None
 
     def _card_at(self, col: int) -> str:
-        """Карточка столбца таблицы скинов: у одноматериальной модели она
-        одна и лежит под служебным ключом (имени материала превью не знает)"""
-        return SINGLE_TEX_KEY if self.material_names == [SINGLE_TEX_KEY] else self.table.rows[0][col]
+        """Карточка столбца таблицы скинов (у одноматериальной - служебный ключ)"""
+        names = self.material_names
+        return SINGLE_TEX_KEY if names == [SINGLE_TEX_KEY] else name_in(names, self.table.rows[0][col])
 
     def red_of_blu(self, blu_mat: str) -> Optional[str]:
         """Красная карточка синего материала базы сборки, иначе None"""

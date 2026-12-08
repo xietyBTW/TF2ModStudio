@@ -54,7 +54,7 @@ def build_blu_row_textures(
         # он шёл «общим столбцом» с вопросом и VMT от главного, и терял
         # золотой блеск. Праздничные имена (c_wrangler_xmas_blue) - родные
         # командные материалы, их этот цикл и пишет
-        if qc_skin_parser.is_australium(blu_tex_name):
+        if qc_skin_parser.is_australium(blu_tex_name, tg_structure.get('all_rows')):
             continue
         # Находим соответствующее RED имя для этого столбца
         red_tex_name = red_row[col_idx] if col_idx < len(red_row) else None
@@ -274,10 +274,11 @@ def _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
     if is_normal_map:
         tex.wait_vtfs()
         red_normal_vtf = slots.vtf(f"{red_tex_name}_normal")
+        # Рельеф строится только у главного, а флаг приходит и дополнительным:
+        # без красной нормали ссылка вела бы на файл, которого в моде нет
         if red_normal_vtf.exists():
             copy_file_safe(red_normal_vtf, slots.vtf(f"{blu_tex_name}_normal"))
-            logger.info(f"Скопирован normal VTF для BLU: {blu_tex_name}_normal.vtf")
-        blu_normal_key = f"{blu_tex_name}_normal"
-        VMTService.update_vmt_bumpmap_path(str(blu_vmt_path), slots.patched_cdmaterials_path,
-                                           blu_normal_key)
-        logger.info(f"Обновлен VMT $bumpmap для BLU: {blu_normal_key}")
+            blu_normal_key = f"{blu_tex_name}_normal"
+            VMTService.update_vmt_bumpmap_path(str(blu_vmt_path), slots.patched_cdmaterials_path,
+                                               blu_normal_key)
+            logger.info(f"Скопирован normal VTF для BLU: {blu_normal_key}.vtf")

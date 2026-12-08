@@ -50,6 +50,8 @@ class BuildEditor:
         #: Снимок текстур предмета на старт сборки (_start_build): по нему
         #: отвечаем сборке. Нет снимка - живое состояние сеанса
         self._answers = None
+        #: {новое имя строки стиля: картинка} текущей сборки (style_build)
+        self._style_files: Dict[str, str] = {}
 
     def build(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -89,6 +91,10 @@ class BuildEditor:
         question = self._answer_tint(images, mode, params)
         if question:
             return question
+        # Новые имена строк стилей карточкам не известны, а у модели без команд
+        # строку 1 сборка разбирает как синюю и спрашивает их по имени
+        self._style_files = {n.lower(): images.extra[n] for row in images.style_cells.values()
+                             for n in row.values() if n in images.extra}
         return self._start_build(self._build_request(images, mode, paths, params), plan)
 
     def _build_images(self, mode: str, paths: Dict[str, str],
@@ -246,7 +252,7 @@ class BuildEditor:
             # генерит сборка, а VMT дописывает сама - страница их только
             # набирает
             material_maps=(style_build.own_row_keys(
-                self._host.preview, mode, self._host.preview.texture_maps) or None),
+                self._host.preview, mode, self._maps_with_bases()) or None),
             # Свои настройки материала (разрешение, формат, флаги): сборка
             # накладывает их поверх глобальных сама
             material_settings=(style_build.own_row_keys(
@@ -437,6 +443,21 @@ class BuildEditor:
                               if derive else None})
         return specs or None
 
+    def _maps_with_bases(self) -> Dict[str, Any]:
+        """Карты материалов. У карты «из текстуры» с собой игровая текстура:
+        без своей картинки сборке строить её было бы не из чего"""
+        from src.shared.constants import Team
+
+        t = self._host.preview.textures
+        out: Dict[str, Any] = {}
+        for card, maps in self._host.preview.texture_maps.items():
+            game = t.game_base(card or t.storage_main_key(), Team.RED)
+            out[card] = {k: {**spec, 'derive_base': game}
+                         if game and isinstance(spec, dict)
+                         and (spec.get('derive') or spec.get('rim_mask') == 'auto')
+                         else spec for k, spec in maps.items()}
+        return out
+
     def _own_style_data(self) -> Optional[Dict[str, Any]]:
         """
         Стили своей модели «со своими материалами» для сборки:
@@ -573,7 +594,7 @@ class BuildEditor:
         """
         from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
         state = self._answers if self._answers is not None else self._host.preview.textures
-        answer = style_build.answer(state, material)
+        answer = self._style_files.get(material.lower()) or style_build.answer(state, material)
         if answer and answer not in (EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN):
             answer = self._host.parts.baked_path(answer)
         self._answer_texture_request(answer or EXTRA_TEX_USE_GAME_ORIGINAL)

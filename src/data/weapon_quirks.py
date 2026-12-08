@@ -74,6 +74,10 @@ MIRROR_VMT_WEAPON_KEYS: frozenset = frozenset({"c_pocket_watch", "v_hm_watch", "
 # скин и карты материала. Модель .mdl в мод НЕ кладём
 MATERIAL_ONLY_WEAPON_KEYS: frozenset = frozenset({"c_pocket_watch", "v_hm_watch", "v_ttg_watch_spy"})
 
+# Частям этих моделей свой материал не дать. У шпиона их уже 31 из 32, что
+# разрешает studiomdl, а маски собираются без модели
+NO_PART_MATERIAL_KEYS: frozenset = frozenset({"models/player/spy.mdl"})
+
 # 3D-превью: подмена модели и фильтр материалов
 # Для некоторых предметов в 3D надо показывать ДРУГУЮ модель, чем собирает
 # инструмент. Dead Ringer: собираем c_pocket_watch, но в игре от первого лица

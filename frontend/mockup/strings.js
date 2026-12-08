@@ -706,6 +706,7 @@ export const EN = {
   'Гирлянда: {}': 'Lights: {}',
   'Сначала включите праздничную версию': 'Turn on the festive version first',
   'Гирлянда не показана': 'The lights are not shown',
+  'Маску красят целиком': 'A mask is painted as a whole',
   'Части красят основное состояние модели - верните переключатель':
     'Parts paint the main state of the model - switch it back',
   'после взрыва': 'after the explosion',
@@ -1037,6 +1038,7 @@ export const EN = {
   'Развернуть': 'Expand',
   // Части - своими материалами (parts_editor.py)
   'Частям этого предмета свой материал не дать': 'Parts of this item can’t get a material of their own',
+  'Больше материалов игра не соберёт': 'The game can’t build a model with more materials',
   'Выберите части': 'Select parts',
   'Откройте предмет заново': 'Open the item again',
   'Нет такого материала': 'No such material',

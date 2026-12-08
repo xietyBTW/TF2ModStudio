@@ -21,13 +21,14 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
-from src.domain.preview import part_specs
+from src.domain.preview import part_specs, style_choice
 from src.domain.preview.vmt_edits import VmtEdits
 from src.domain.preview.mode import PreviewState
 from src.domain.preview.texture_state import (
     DECOR_PREFIX, SINGLE_TEX_KEY, PreviewTextureState, _existing, is_decor,
 )
 from src.shared.constants import Team
+from src.shared.skin_rows import name_in
 
 #: Поля работы, ради которых её стоит хранить и предлагать вернуть
 #:
@@ -244,9 +245,9 @@ class PreviewSession:
     vmt: VmtEdits = field(default_factory=VmtEdits)
 
     # Вариантные стили
-    #: Материалы, ЯВНО добавленные пользователем в стиль через «+»: {skin: {mat}}.
-    #: Скин 0 здесь не участвует
+    #: Материалы, которые меняет стиль: {skin: {mat}} (style_choice)
     skin_chosen: Dict[int, set] = field(default_factory=dict)
+    skin_dropped: Dict[int, set] = field(default_factory=dict)
 
     # Чужая геометрия в кадре
     #: {материал: png} для мешей, которые в кадре есть, а к предмету не
@@ -458,16 +459,7 @@ class PreviewSession:
         return [m for m in self.textures.material_names if m not in chosen]
 
     def add_to_style(self, material: str) -> bool:
-        """
-        Добавляет материал в активный стиль - пустой карточкой под свою текстуру
-
-        Только базовый материал модели: стиль переопределяет ЕГО, и имя должно
-        совпадать, иначе в $texturegroup уедет строка, которой нет у модели
-        """
-        if not self.active_style or material not in self.textures.material_names:
-            return False
-        self.skin_chosen.setdefault(self.active_style, set()).add(material)
-        return True
+        return style_choice.add(self, material)
 
     def adopt_style_textures(self, skin_textures: dict) -> None:
         """
@@ -487,46 +479,17 @@ class PreviewSession:
             index = int(raw_index)
             if not index or not by_material:
                 continue           # базовый стиль показывает сами карточки
-            chosen = self.skin_chosen.setdefault(index, set())
             slot = self.textures.style_game_tex.setdefault(index, {})
             for base_material, png in by_material.items():
                 if not png or not os.path.exists(png):
                     continue
-                # Карточки названы по базовому материалу - под ним стиль и
-                # переопределяется, имя меша подберёт resolve_mesh
-                key = SINGLE_TEX_KEY if single else base_material
+                # Стиль переопределяет базовый материал, имя меша подберёт resolve_mesh
+                key = SINGLE_TEX_KEY if single else name_in(self.textures.material_names, base_material)
                 slot[key] = png
-                chosen.add(key)
+                style_choice.adopt(self, index, key)
 
     def drop_from_style(self, material: str) -> bool:
-        """Убирает материал из стиля вместе с его текстурой - стиль вернёт базу"""
-        style = self.active_style
-        if not style:
-            return False
-        parts = self.textures.part_cards
-        if material in parts:
-            # Карточка материала части: снимается её правка стиля, и часть
-            # показывает оригинал стиля исходного
-            names = [material]
-        else:
-            chosen = self.skin_chosen.get(style) or set()
-            if material not in chosen:
-                return False
-            chosen.discard(material)
-            # Материалы его частей уходят из стиля с ним: их карточек в стиле
-            # больше не видно, а правка стиля уехала бы в сборку
-            # Игровой оригинал стиля остаётся: это не правка, а карточку
-            # прячет skin_chosen. Добавят обратно - карточка снова с ним
-            names = [material, *(p for p, base in parts.items() if base == material)]
-        for name in names:
-            (self.textures.skin_overrides.get(style) or {}).pop(name, None)
-            # Мазки и основа склейки этого стиля - тоже: следующая пересборка
-            # вернула бы стилю снятую правку
-            slot = part_specs.slot_key(name, style)
-            self.part_textures.pop(slot, None)
-            self.part_colors.pop(slot, None)
-            self.part_bases.pop(slot, None)
-        return True
+        return style_choice.drop(self, material)
 
     def visible_textures(self) -> Dict[str, str]:
         """
@@ -802,6 +765,8 @@ class PreviewSession:
                                for skin, paths in t.skin_overrides.items()},
             'skin_chosen': {str(skin): sorted(mats)
                             for skin, mats in self.skin_chosen.items()},
+            'skin_dropped': {str(skin): sorted(mats)
+                             for skin, mats in self.skin_dropped.items() if mats},
             'australium_user_tex': t.australium_user_tex,
             'force_team': bool(t.force_team),
             'blu_like_red': sorted(t.blu_like_red),
@@ -903,8 +868,7 @@ class PreviewSession:
             t.textures.setdefault(team, {}).update(dict(paths or {}))
         for skin, paths in (edits.get('skin_overrides') or {}).items():
             t.skin_overrides.setdefault(int(skin), {}).update(dict(paths or {}))
-        for skin, mats in (edits.get('skin_chosen') or {}).items():
-            self.skin_chosen.setdefault(int(skin), set()).update(mats or [])
+        style_choice.apply(self, edits)
 
         t.australium_user_tex = edits.get('australium_user_tex') or None
         t.force_team = bool(edits.get('force_team'))
@@ -997,7 +961,7 @@ class PreviewSession:
         self.textures.force_team = False
         self.textures.blu_like_red = set()
         self.textures.variant_source = {}
-        self.skin_chosen = {}
+        style_choice.forget(self)
         self.texture_maps = {}
         self.texture_overrides = {}
         self.part_textures = {}
@@ -1024,7 +988,7 @@ class PreviewSession:
     def reset_skins(self) -> None:
         """Забывает вариантные стили: смена оружия или выход из кастома"""
         self.textures.reset_skins()
-        self.skin_chosen = {}
+        self.skin_chosen, self.skin_dropped = {}, {}
 
     def reset_custom_vpk(self) -> None:
         """Забывает, что заменял прошлый мод"""

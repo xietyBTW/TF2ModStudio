@@ -967,6 +967,10 @@ class VPKService:
         # сборка, иначе затёрлась бы текстура у невыбранных классов)
         VPKService._write_hand_mirror_vmts(
             ctx, r.mode, weapon_key, src.original_cdmaterials_path, out.vtf_output_path)
+        # Рукава - после зеркал: по родному пути лежит VMT тела, и мод рук
+        # перебивал бы чужой мод на него
+        VpkTextureBuilder._write_blacklisted_materials(
+            plan.sleeves, panel_extra_textures, ctx, slots)
 
         if r.debug_mode:
             DebugService.save_patched_stage(ctx, ctx.decompile_dir)
@@ -1059,8 +1063,8 @@ class VPKService:
             # передаём её, чтобы поймать стили, делящие один материал
             _written = {
                 f"{out.patched_cdmaterials_path}/{plan.texture_filename}".lower():
-                    image_path or "",
-            }
+                    image_path,
+            } if os.path.isfile(str(image_path)) else {}
             VpkModelPipeline._build_extra_style_models(
                 ctx, r.hat_style_builds, tools.tf2_misc_vpk, tools.studiomdl_exe,
                 tools.tf_dir, r.language, emit_sub,

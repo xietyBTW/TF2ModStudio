@@ -61,6 +61,7 @@ w_stickybomb 21 кусок на 5 островов, суммарная площ�
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -209,11 +210,39 @@ def _parse_obj(obj_path: str) -> Dict[str, List[Tuple[List[int], List[int]]]]:
                                   and chunks[1] else -1)
                 by_mat.setdefault(current, []).append((pos_idx, uv_idx))
 
-    return {mat: [(tuple(positions[i] for i in p),        # type: ignore[misc]
-                   tuple(uvs[i] if 0 <= i < len(uvs) else (0.0, 0.0)
-                         for i in u))
-                  for p, u in tris]
+    return {mat: _into_tile([(tuple(positions[i] for i in p),     # type: ignore[misc]
+                              tuple(uvs[i] if 0 <= i < len(uvs) else (0.0, 0.0)
+                                    for i in u))
+                             for p, u in tris])
             for mat, tris in by_mat.items()}
+
+
+def _into_tile(triangles):
+    """
+    Переносит острова развёртки в плитку 0..1: текстура повторяется, и
+    развёртку кладут и в соседнюю (Воинский дух лежит на v от -1.8 до -1).
+    Двигается остров целиком, иначе он порвался бы на краю плитки
+    """
+    if all(-1e-3 <= c <= 1 + 1e-3 for _, uv in triangles for point in uv for c in point):
+        return triangles
+    layout = _Union()
+    for _, uv in triangles:
+        layout.union(uv[0], uv[1])
+        layout.union(uv[1], uv[2])
+    box: Dict[object, List[float]] = {}
+    for _, uv in triangles:
+        b = box.setdefault(layout.find(uv[0]), [math.inf, math.inf, -math.inf, -math.inf])
+        for u, v in uv:
+            b[:] = min(b[0], u), min(b[1], v), max(b[2], u), max(b[3], v)
+    shift = {key: (math.floor((b[0] + b[2]) / 2), math.floor((b[1] + b[3]) / 2))
+             for key, b in box.items()}
+    out = []
+    for positions, uv in triangles:
+        du, dv = shift[layout.find(uv[0])]
+        # Без округления одна точка текстуры из разных плиток не совпала бы
+        out.append((positions, tuple((round(u - du, 6), round(v - dv, 6)) if du or dv
+                                     else (u, v) for u, v in uv)))
+    return out
 
 
 def _tri_area(tri: UvTri) -> float:

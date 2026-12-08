@@ -205,6 +205,21 @@ _RULES: List[Tuple[Callable, str, str, str, str]] = [
         ),
     ),
 
+    # 33-й материал: части со своим материалом добавляют по одному на команду
+    (
+        lambda m: "too many materials used" in m,
+        "Слишком много материалов",
+        (
+            "У модели в TF2 может быть не больше 32 материалов, считая синие.\n\n"
+            "Верните часть деталей в общий материал и соберите снова."
+        ),
+        "Too many materials",
+        (
+            "A TF2 model can have at most 32 materials, blue ones included.\n\n"
+            "Return some of the parts to the shared material and build again."
+        ),
+    ),
+
     # Ошибка компиляции studiomdl
     (
         lambda m: any(x in m for x in [

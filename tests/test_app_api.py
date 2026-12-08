@@ -324,7 +324,7 @@ class ControlsTests(unittest.TestCase):
         чаще, чем у оружия"""
         for mode in ('c_scattergun', 'hat', 'scout_body', 'scout_hands'):
             self.assertTrue(api.controls_for(mode)['split_parts'], mode)
-        for mode in ('death_ice', 'skybox', 'critHIT'):
+        for mode in ('death_ice', 'skybox', 'critHIT', 'spy_masks'):
             self.assertFalse(api.controls_for(mode)['split_parts'], mode)
 
     def test_gamma_hidden_where_flags_are_restricted(self):

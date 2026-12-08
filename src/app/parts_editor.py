@@ -113,9 +113,13 @@ class PartsEditor:
         ключом, а группа в OBJ - материалом из SMD. Связываем их здесь, чтобы
         дальше никто про это не думал
         """
+        from src.data.item_kinds import kind_of
         from src.domain.preview.texture_state import is_decor
         from src.services import mesh_parts_service
 
+        # Картинка, брошенная на модель, тоже ищет части
+        if kind_of((self.preview.current_object or ('',))[0]).is_spy_mask:
+            return {'error': 'Маску красят целиком'}
         if is_decor(material):
             return self._decor_parts_model(material)
         # Карточка части-материала: её геометрия - часть исходного материала, и
@@ -693,6 +697,11 @@ class PartsEditor:
         now = {'total': len(model.uv.get(obj_mat) or []),
                **({'late': model.late[obj_mat]} if obj_mat in model.late else {})}
         created = ''
+        mine = [(e['name'], base) for base, es in self.preview.part_materials.items()
+                for e in es if not e.get('existing')]
+        if not target and pm.over_material_limit(t.table.rows, [*mine, (obj_mat + '_new', obj_mat)],
+                                                 model.materials):
+            return {'error': 'Больше материалов игра не соберёт'}
         with self._lock:
             entries = self.preview.part_materials.setdefault(obj_mat, [])
             into = None
@@ -833,12 +842,14 @@ class PartsEditor:
         Dead Ringer показывает одну модель, а в мод кладёт материалы другой.
         Своя модель - можно: её SMD сборка кладёт на место игрового тем же
         порядком треугольников (part_materials.specs_for_custom_model)"""
-        from src.data.weapon_quirks import MATERIAL_ONLY_WEAPON_KEYS, PREVIEW_MDL_OVERRIDE
+        from src.data.weapon_quirks import (MATERIAL_ONLY_WEAPON_KEYS, NO_PART_MATERIAL_KEYS,
+                                            PREVIEW_MDL_OVERRIDE)
         from src.domain.preview.texture_state import is_decor
 
         key = self.preview.weapon_key
         return not (self.preview.custom_vpk_mode or is_decor(material)
-                    or key in MATERIAL_ONLY_WEAPON_KEYS or key in PREVIEW_MDL_OVERRIDE)
+                    or key in MATERIAL_ONLY_WEAPON_KEYS | NO_PART_MATERIAL_KEYS
+                    or key in PREVIEW_MDL_OVERRIDE)
 
     def drop_part_material(self, name: str = '', material: str = '') -> Dict[str, Any]:
         """Возвращает все части материала в общий, карточка исчезает (у
@@ -1542,6 +1553,10 @@ class PartsEditor:
                         _remove(result)
                     continue
                 if not result:
+                    # Покрашенные части ушли в свой материал - слоту его основа:
+                    # прежнюю склейку уборка удалит, и сборка взяла бы игровую
+                    self._put_slot_texture(job['card'], self.preview.part_bases.get(job['slot']) or None,
+                                           job['style'], job['team'])
                     continue
                 self._compose_files.append(result)
                 self._drop_old_composites()

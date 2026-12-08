@@ -116,3 +116,13 @@ export function chooseFiles(accept = 'image/*', multiple = true) {
 }
 
 export const chooseImage = () => chooseFile('image/*');
+
+/** [номер, стиль] модельных стилей шапки, по одному на модель: «без шляпы» и
+ * «со шляпой» в игре один файл, и две правки затёрли бы друг друга */
+export function hatStyles(item) {
+  const seen = new Set();
+  return [...((item && item.styles) || []).entries()].filter(([, style]) => {
+    const key = JSON.stringify(Object.entries(style.per_class || {}).sort());
+    return !seen.has(key) && seen.add(key);
+  });
+}

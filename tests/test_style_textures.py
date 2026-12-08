@@ -38,6 +38,18 @@ class StyleTextureTests(unittest.TestCase):
         # уехали бы временные PNG вместо его выбора
         self.assertEqual(s.textures.skin_overrides, {})
 
+    def test_qc_case_of_the_style_material_finds_its_card(self):
+        s = _session()
+        s.adopt_style_textures({1: {'C_SD_Cleaver': __file__}})
+        s.textures.active_skin = 1
+        self.assertEqual(s.card_materials(), ['c_sd_cleaver'])
+
+    def test_style_cell_in_qc_case_leads_to_the_card(self):
+        s = _session()
+        s.textures.skin_info = {'rows': [[n.upper() for n in r] for r in ROWS],
+                                'styles': [('Bloody', 1)]}
+        self.assertEqual(s.textures.build_slot('C_SD_CLEAVER_BLOODY')[:2], ('c_sd_cleaver', 1))
+
     def test_user_texture_wins_over_the_game_one(self):
         s = _session()
         s.adopt_style_textures({1: {'c_sd_cleaver': __file__}})
@@ -186,6 +198,57 @@ class StyleCellsTests(unittest.TestCase):
         s.textures.set_texture('lens', __file__)
         self.assertEqual(style_build.style_cells(s),
                          ({1: {1: 'lens_bloody'}}, {'lens_bloody': __file__}))
+
+    def test_undo_to_the_start_keeps_the_game_style(self):
+        """Точка отсчёта истории снята до того, как воркер прислал стили:
+        отмена до неё стирала кровь Valve, и сборка писала в стиль базу"""
+        s = PreviewSession()
+        t = s.textures
+        t.material_names = ['body', 'lens']
+        t.skin_info = {'rows': [['body', 'lens'], ['body_bloody', 'lens']],
+                       'styles': [('Bloody', 1)]}
+        start = s.user_edits()
+        s.adopt_style_textures({1: {'body': __file__}})
+        s.forget_user_edits()
+        s.apply_user_edits(start)
+        self.assertEqual(s.skin_chosen, {1: {'body'}})
+        self.assertEqual(style_build.style_cells(s), ({}, {}))
+
+    def test_dropped_game_material_stays_dropped_on_reopen(self):
+        """Снятую кровь воркер при открытии работы добавлял обратно"""
+        s = self._session()
+        self.assertTrue(s.drop_from_style('body'))
+        saved = s.user_edits()
+        again = PreviewSession()
+        again.textures.material_names = ['body', 'lens']
+        again.textures.skin_info = s.textures.skin_info
+        again.apply_user_edits(saved)
+        again.adopt_style_textures({1: {'body': __file__}})
+        self.assertEqual(again.skin_chosen, {1: set()})
+        # Добавили обратно - снова в стиле
+        again.textures.active_skin = 1
+        self.assertTrue(again.add_to_style('body'))
+        self.assertEqual(again.user_edits()['skin_dropped'], {})
+
+    def test_own_blue_picture_of_team_style_gets_own_name(self):
+        """Синюю строку стиля сравнивали с красной базой: у линзы каски
+        Aperture они расходятся всегда, и своя синяя картинка терялась"""
+        s = PreviewSession()
+        t = s.textures
+        t.material_names = ['body_red', 'lens_red']
+        t.main_material = 'body_red'
+        t.skin_info = {'rows': [['body_red', 'lens_red'], ['body_blue', 'lens_blue'],
+                                ['logo_red', 'lens_red'], ['logo_blue', 'lens_blue']],
+                       'styles': [('Logo', 2)]}
+        s.adopt_style_textures({2: {'body_red': __file__}})
+        t.active_skin = 2
+        self.assertTrue(s.add_to_style('lens_red'))
+        t.set_texture('lens_red', __file__)
+        t.active_team = 'blu'
+        t.set_texture('lens_red', __file__)
+        self.assertEqual(style_build.style_cells(s),
+                         ({2: {1: 'lens_red_logo'}, 3: {1: 'lens_red_logo_blue'}},
+                          {'lens_red_logo': __file__, 'lens_red_logo_blue': __file__}))
 
     def test_qc_rows_are_rewritten(self):
         import os

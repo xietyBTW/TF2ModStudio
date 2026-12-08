@@ -316,6 +316,25 @@ class SessionSwitchTests(unittest.TestCase):
         self.assertFalse(any(os.path.basename(p or '') == 'tex.png'
                              for team in shown.values() for p in team.values()))
 
+    def test_obj_of_main_state_drops_the_game_cards(self):
+        """Форма на всё оружие - одна карточка, как после открытия работы:
+        карточки игровой модели в сборке уже ничего не красят"""
+        from src.domain.preview.texture_state import SINGLE_TEX_KEY
+
+        self._real_smds()
+        with open(os.path.join(os.path.dirname(self.qc), 'c_bottle_broken.smd'), 'w',
+                  encoding='utf-8') as f:
+            f.write('version 1\nnodes\n0 "root" -1\nend\nskeleton\ntime 0\n0 0 0 0 0 0 0\n'
+                    'end\ntriangles\nglass\n0 0 0 0 0 0 1 0 0\n0 1 0 0 0 0 1 1 0\n'
+                    '0 0 1 0 0 0 1 0 1\nend\n')
+        self.s.preview.textures.material_names = ['c_bottle', 'c_bottle_label']
+        with patch.object(self.s, '_work_dir', lambda: self._dir.name), \
+                patch.object(self.s, '_autosave'):
+            self.s.states.load_state_model('broken', 0, self._obj_with_picture())
+        self.assertEqual(self.s.preview.textures.material_names, [])
+        red = self.s.preview.textures.textures['red']
+        self.assertEqual(os.path.basename(red.get(SINGLE_TEX_KEY) or ''), 'tex.png')
+
     def test_state_fit_scales_around_the_centre(self):
         from src.services.mesh_import_service import smd_points
         self._real_smds()

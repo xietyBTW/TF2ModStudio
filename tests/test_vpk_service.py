@@ -1618,6 +1618,9 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
             "materials/console/models/player/scout/scout_hands.vmt": self.VMT,
             "materials/console/models/player/scout/scout_hands.vtf": self.VTF,
             "materials/models/player/scout/scout_hands.vmt": self.VMT,
+            # Нетронутые рукава: без VMT под console они фиолетовые
+            "materials/console/models/player/scout/scout_red.vmt": self.VMT,
+            "materials/console/models/player/scout/scout_blue.vmt": self.VMT,
         })
 
     ENGI_QC = (
@@ -1730,6 +1733,14 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
                    "c_scattergun_skip_blue", "c_lens", "c_scattergun_more", "c_scattergun_more2"]
             tg = {"red_row": red, "blu_row": blu, "blu_is_team": True, "main_texture": "c_scattergun",
                   "extra_materials": red[1:5], "all_rows": [red, blu]}
+
+            def render(img, **k):
+                # Рельеф строится только у главного, как в сборке
+                out = Path(k["out_vtf_path"])
+                out.write_bytes(self.VTF)
+                if out.stem == "c_scattergun":
+                    out.with_name("c_scattergun_normal.vtf").write_bytes(self.VTF)
+                return None, True
             ok, msg, _ = self._run_build(
                 base, tg=tg,
                 extra_texture_callback=lambda name, *a: answers.get(name),
@@ -1737,8 +1748,7 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
                 extra_patches={orig: {"side_effect": lambda name, *a, **k:
                                       scope if name == "c_scattergun_scope" else None},
                                "src.services.texture_service.TextureService.render_image_to_vtf":
-                               {"side_effect": lambda img, **k: (
-                                   Path(k["out_vtf_path"]).write_bytes(self.VTF), (None, True))[1]}})
+                               {"side_effect": render}})
         self.assertTrue(ok, msg)
         d = "materials/models/weapons/c_scattergun/"
         # Прицел «из игры» и синий прицел («главная» = его красная пара) в мод
@@ -1755,9 +1765,11 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
             "c_scattergun_blue": (vmt("c_scattergun_blue_normal"), self.VTF),
             "c_scattergun_more": (main, self.VTF), "c_scattergun_more2": (main, self.VTF),
             "c_scattergun_scope": (vmt(), game),
-            "c_scattergun_scope_blue": (vmt("c_scattergun_scope_blue_normal"), game),
+            "c_scattergun_normal": (None, self.VTF), "c_scattergun_blue_normal": (None, self.VTF),
+            # Своей нормали у дополнительных нет - ссылка остаётся той, что была
+            "c_scattergun_scope_blue": (vmt(), game),
             "c_scattergun_shell": (main, self.VTF),
-            "c_scattergun_shell_blue": (vmt("c_scattergun_shell_blue_normal"), self.VTF),
+            "c_scattergun_shell_blue": (main, self.VTF),
             "c_scattergun_strap": (main, self.VTF),
         }
         self.assertEqual(self.tree, {

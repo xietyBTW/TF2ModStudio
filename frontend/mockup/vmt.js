@@ -168,7 +168,9 @@ async function usePicked(res, data) {
                            ok: 'Заменить' });
     if (!go) return;
   }
-  replaceText(body);
+  // Шаблон остаётся на своей текстуре: заглушка в игре была бы фиолетовой
+  const base = /^[ \t]*"?\$basetexture"?[ \t]+"?([^"\s]+)/im.exec(vmtText.value);
+  replaceText(base ? body.replace('path/to/texture', () => base[1]) : body);
 }
 
 /**

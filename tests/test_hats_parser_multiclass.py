@@ -72,6 +72,25 @@ _ITEMS_GAME = '''
                 "basename" "models/player/items/all_class/basename_%s.mdl"
             }
         }
+        "500"
+        {
+            "name" "styled_hat"
+            "item_slot" "head"
+            "model_player_per_class"
+            {
+                "basename" "models/player/items/all_class/scarf_%s.mdl"
+                "engineer" "models/player/items/all_class/scarf_engy.mdl"
+            }
+            "used_by_classes" { "scout" "1" "engineer" "1" }
+            "visuals"
+            {
+                "styles"
+                {
+                    "0" { "model_player_per_class" { "basename" "models/player/items/all_class/scarf_%s.mdl" } }
+                    "1" { "model_player_per_class" { "basename" "models/player/items/all_class/scarf_s2.mdl" } }
+                }
+            }
+        }
     }
 }
 '''
@@ -118,6 +137,15 @@ class ParseHatsMulticlassTests(unittest.TestCase):
 
     def _by_name(self, items):
         return {h.internal_name: h for h in items}
+
+    def test_basename_styles_and_class_override(self):
+        hat = self._by_name(parse_hats(self.root, language="en", force_reparse=True))["styled_hat"]
+        base = "models/player/items/all_class/scarf_"
+        self.assertEqual(hat.per_class_models,
+                         {"scout": base + "scout.mdl", "engineer": base + "engy.mdl"})
+        self.assertEqual([s["per_class_models"] for s in hat.styles], [
+            {"scout": base + "scout.mdl", "engineer": base + "engineer.mdl"},
+            {"scout": base + "s2.mdl", "engineer": base + "s2.mdl"}])
 
     def test_per_class_and_template_and_single(self):
         items = parse_hats(self.root, language="en", force_reparse=True)

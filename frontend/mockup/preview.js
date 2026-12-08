@@ -82,9 +82,12 @@ export function clearPreview() {
   document.getElementById('hatstyles').hidden = true;
   // Ряды прошлого оружия: версия с гирляндой, стили скина, состояние модели.
   // Раздел сменили (шапки) - предмета нет, и ряды висели бы ни к чему
-  for (const id of ['festivebar', 'makefestive', 'skinbar', 'bodybar']) {
+  for (const id of ['festivebar', 'makefestive', 'skinbar', 'bodybar', 'stylebar']) {
     document.getElementById(id).hidden = true;
   }
+  // И команды: над пустым кадром «RED / BLU» шапки переключали бы ничто
+  document.querySelectorAll('.teams .tag:not(#paint)').forEach((b) => { b.hidden = true; });
+  syncInspect({}, false);
   forgetHatClass();
   showHatClasses(null);
   // Части считаны по ПРОШЛОЙ модели: у новой под тем же номером другой кусок

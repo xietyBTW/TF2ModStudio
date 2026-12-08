@@ -26,7 +26,7 @@ def file_stem(name: str) -> str:
     return base or 'texture'
 
 
-def _free_path(folder: Path, stem: str, ext: str) -> Path:
+def free_path(folder: Path, stem: str, ext: str) -> Path:
     """Не затираем прошлый экспорт: второй файл получает номер"""
     path = folder / f'{stem}.{ext}'
     n = 2
@@ -51,7 +51,7 @@ def export_image(source: Union[str, bytes], folder, name: str, fmt: str = 'PNG')
     ext = _EXT.get((fmt or '').upper(), 'png')
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    target = _free_path(folder, file_stem(name), ext)
+    target = free_path(folder, file_stem(name), ext)
     with _open(source) as img:
         if ext == 'jpg':
             img.convert('RGB').save(target, quality=95)

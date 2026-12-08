@@ -7,8 +7,9 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from typing import Dict, List, Optional, Tuple
-from src.services import qc_skin_parser
+from src.services import qc_flex, qc_skin_parser
 from src.services.smd_service import NON_REFERENCE_SMD_KEYWORDS
 from src.shared.constants import ToolTimeouts
 from src.shared.logging_config import get_logger
@@ -921,20 +922,6 @@ class ModelBuildService:
         return None
 
     @staticmethod
-    def _qc_has_unsafe_flex(lines) -> bool:
-        """True, если в QC есть flexcontroller с операторным символом (+ - * /) в
-        имени. Crowbar декомпилирует такие имена буквально (напр. 'CloseLidLoL+
-        CloseLidLoR'), но studiomdl парсит '+' как сложение -> 'unknown controller'.
-        Любой такой контроллер делает flex-секцию некомпилируемой -> её надо вырезать
-        """
-        pat = re.compile(r'^\s*flexcontroller\s+(\S+)', re.IGNORECASE)
-        for l in lines:
-            m = pat.match(l)
-            if m and any(ch in m.group(1) for ch in '+-*/'):
-                return True
-        return False
-
-    @staticmethod
     def apply_cdmaterials_prefix(original_path: str, bypass_prefix: str = "console") -> str:
         """Перенаправляет один путь $cdmaterials в whitelisted-папку обхода sv_pure
 
@@ -977,16 +964,9 @@ class ModelBuildService:
         with open(qc_path, 'r', encoding='utf-8') as f:
             lines = f.readlines()
 
-        # Flex-контроллеры с операторными символами (+ - * /) в имени Crowbar
-        # декомпилирует буквально, но studiomdl парсит их как выражение и падает
-        # ('unknown controller'). Если такие есть - вырезаем всю flex-секцию
-        # (flexfile/flexcontroller/localvar/%-правила), для косметики флексы не нужны
-        strip_flex = ModelBuildService._qc_has_unsafe_flex(lines)
-        if strip_flex:
-            logger.info(
-                "[QC] Обнаружены flex-контроллеры с операторными символами в имени - "
-                "вырезаем flex-секцию (несовместима со studiomdl)"
-            )
+        if qc_flex.unsafe(lines):
+            logger.info('[QC] флексы вырезаны: имена контроллеров studiomdl не примет')
+            lines = qc_flex.without(lines)
 
         new_lines: List[str] = []
         # Индекс в new_lines ПОСЛЕ последнего записанного непустого $cdmaterials.
@@ -997,35 +977,6 @@ class ModelBuildService:
         while i < len(lines):
             line = lines[i]
             stripped = line.strip()
-
-            # --- flex-секция (вырезаем только если имена контроллеров несовместимы) ---
-            if strip_flex:
-                _low = stripped.lower()
-                if (_low.startswith('flexcontroller') or _low.startswith('localvar')
-                        or stripped.startswith('%')):
-                    i += 1
-                    continue
-                if _low.startswith('flexfile'):
-                    i += 1
-                    # пропускаем пустые/коммент-строки до открывающей '{'
-                    while i < len(lines) and (not lines[i].strip()
-                                              or lines[i].strip().startswith('//')):
-                        i += 1
-                    # пропускаем сбалансированный блок { ... }
-                    if i < len(lines) and lines[i].strip().startswith('{'):
-                        depth = 0
-                        opened = False
-                        while i < len(lines):
-                            for ch in lines[i]:
-                                if ch == '{':
-                                    depth += 1
-                                    opened = True
-                                elif ch == '}':
-                                    depth -= 1
-                            i += 1
-                            if opened and depth == 0:
-                                break
-                    continue
 
             # --- $lod блок: пропускаем целиком ---
             if _RE_LOD.match(stripped):
@@ -1119,41 +1070,60 @@ class ModelBuildService:
     ) -> None:
         """
         Компилирует QC файл в .mdl через studiomdl
-        
-        studiomdl - это официальный компилятор Source, без него никак
-        
+
+        studiomdl пишет модель в <папка игры>/models и ничего там не убирает.
+        Игрой ему служит временная папка с копией gameinfo.txt: настоящая не
+        меняется, и модели прошлых сборок не попадают в мод по началу имени
+        (c_blackbox_xmas в мод на c_blackbox)
+
         Args:
             qc_path: Путь к QC файлу
             out_dir: Директория для выходных файлов
             studiomdl_exe: Путь к studiomdl.exe
             game_dir_or_gameinfo: Путь к папке игры или gameinfo.txt
-            
+
         Raises:
             RuntimeError: Если компил не удался (обычно значит что-то не так с QC или путями)
         """
         if not os.path.exists(qc_path):
             raise FileNotFoundError(f"QC file not found: {qc_path}")
-        
+
         if not os.path.exists(studiomdl_exe):
             raise FileNotFoundError(f"studiomdl.exe not found: {studiomdl_exe}")
-        
+
         os.makedirs(out_dir, exist_ok=True)
-        
-        # Определяем это папка игры или gameinfo.txt
-        if os.path.isdir(game_dir_or_gameinfo):
-            game_arg = "-game"
-        else:
-            game_arg = "-gameinfo"
-        
+        gameinfo = game_dir_or_gameinfo
+        if os.path.isdir(gameinfo):
+            gameinfo = os.path.join(gameinfo, "gameinfo.txt")
+        # Рядом с результатом: та же папка сборки, тот же диск
+        with tempfile.TemporaryDirectory(
+                prefix="game_", dir=os.path.dirname(os.path.abspath(out_dir)),
+                ignore_cleanup_errors=True) as game_dir:
+            shutil.copyfile(gameinfo, os.path.join(game_dir, "gameinfo.txt"))
+            ModelBuildService._run_studiomdl(studiomdl_exe, game_dir, qc_path)
+            built = [os.path.join(root, name)
+                     for root, _dirs, names in os.walk(os.path.join(game_dir, "models"))
+                     for name in names]
+            if not any(path.endswith('.mdl') for path in built):
+                raise RuntimeError(
+                    f".mdl file not found after compilation of {qc_path}\n"
+                    f"Files in folder: {[os.path.basename(p) for p in built]}"
+                )
+            for path in built:
+                shutil.copy2(path, os.path.join(out_dir, os.path.basename(path)))
+            logger.info(f"studiomdl: собрано файлов {len(built)}")
+
+    @staticmethod
+    def _run_studiomdl(studiomdl_exe: str, game_dir: str, qc_path: str) -> None:
         cmd = [
             os.path.abspath(studiomdl_exe),
-            game_arg, os.path.abspath(game_dir_or_gameinfo),
+            "-game", os.path.abspath(game_dir),
             "-nop4",
             "-nopack",
             "-quiet",           # Подавляем вывод прогресса - studiomdl тратит время на буферизацию stdout
             os.path.abspath(qc_path)
         ]
-        
+
         # Запускаем без capture_output на happy path - быстрее, т.к. нет буферизации stdout/stderr
         try:
             result = subprocess.run(
@@ -1171,6 +1141,12 @@ class ModelBuildService:
             )
 
         if result.returncode != 0:
+            # Падают на флексах немногие (шапка «Ясновидец»), поэтому сразу они
+            # не вырезаются: у остальных мимика в моде остаётся
+            if qc_flex.drop(qc_path):
+                logger.warning(f'[QC] {os.path.basename(qc_path)}: сборка без флексов')
+                ModelBuildService._run_studiomdl(studiomdl_exe, game_dir, qc_path)
+                return
             # На ошибке - перезапускаем с захватом stdout для диагностики
             result2 = subprocess.run(
                 [c for c in cmd if c != "-quiet"],
@@ -1182,83 +1158,8 @@ class ModelBuildService:
             )
             raise RuntimeError(
                 f"Compilation failed:\n"
-                f"Command: {' '.join([studiomdl_exe, game_arg, game_dir_or_gameinfo, '-nop4', '-nopack', qc_path])}\n"
+                f"Command: {' '.join(cmd)}\n"
                 f"STDOUT: {result2.stdout}\n"
                 f"STDERR: {result2.stderr}"
-            )
-
-        
-        # Определяем базовое имя модели из $modelname в QC (переиспользуем уже загруженный метод)
-        qc_basename = os.path.splitext(os.path.basename(qc_path))[0]
-        modelname_path = ModelBuildService.extract_modelname_path(qc_path)
-        if modelname_path:
-            normalized_path = modelname_path.replace('\\', '/')
-            modelname_path_parts = normalized_path.split('/')
-            if modelname_path_parts:
-                qc_basename = os.path.splitext(modelname_path_parts[-1])[0]
-        
-        # Определяем путь где studiomdl создал файлы
-        # game_dir_or_gameinfo - это tf_dir (например, D:\Steam\steamapps\common\Team Fortress 2\tf)
-        # studiomdl компилирует в: <tf_dir>/models/workshop_partner/weapons/c_models/<weapon_key>/
-        if os.path.isdir(game_dir_or_gameinfo):
-            tf_dir = game_dir_or_gameinfo
-        else:
-            # Если это gameinfo.txt - берем родительскую директорию
-            tf_dir = os.path.dirname(game_dir_or_gameinfo)
-        
-        # Извлекаем weapon_key из пути модели
-        # Путь: workshop_partner\weapons\c_models\<weapon_key>\<weapon_key>.mdl
-        if modelname_path:
-            # Нормализуем путь (заменяем обратные слеши на прямые для разделения)
-            normalized_path = modelname_path.replace('\\', '/')
-            path_parts = normalized_path.split('/')
-            if len(path_parts) >= 2:
-                # Строим путь к папке с файлами: <tf_dir>/models/workshop_partner/weapons/c_models/<weapon_key>/
-                model_dir_in_tf = os.path.join(tf_dir, "models", *path_parts[:-1])
-            else:
-                # Fallback: используем базовое имя QC файла
-                model_dir_in_tf = os.path.join(tf_dir, "models", "workshop_partner", "weapons", "c_models", qc_basename)
-        else:
-            # Fallback: используем базовое имя QC файла
-            model_dir_in_tf = os.path.join(tf_dir, "models", "workshop_partner", "weapons", "c_models", qc_basename)
-        
-        # Копируем файлы из папки TF2 в out_dir
-        mdl_found = False
-        copied_files = []
-        
-        logger.debug(f"Ищем скомпилированные файлы в: {model_dir_in_tf}")
-        logger.debug(f"Копируем в: {out_dir}")
-        logger.debug(f"Базовое имя модели: {qc_basename}")
-        
-        if not os.path.exists(model_dir_in_tf):
-            raise RuntimeError(
-                f"Compiled files folder not found: {model_dir_in_tf}\n"
-                f"STDOUT: {result.stdout}\n"
-                f"STDERR: {result.stderr}"
-            )
-        
-        # Копируем только файлы модели которые начинаются с qc_basename
-        # Это предотвращает копирование файлов других моделей (например, bat при компиляции scattergun)
-        for file_name in os.listdir(model_dir_in_tf):
-            # Проверяем что файл начинается с qc_basename (имя модели из QC)
-            if file_name.startswith(qc_basename):
-                src = os.path.join(model_dir_in_tf, file_name)
-                if os.path.isfile(src):
-                    dst = os.path.join(out_dir, file_name)
-                    shutil.copy2(src, dst)
-                    copied_files.append(file_name)
-                    if file_name.endswith('.mdl'):
-                        mdl_found = True
-                    logger.debug(f"Скопирован файл модели из TF2: {file_name} -> {dst}")
-        
-        logger.info(f"Всего скопировано файлов: {len(copied_files)}")
-        logger.debug(f"Список скопированных файлов: {copied_files}")
-        
-        if not mdl_found:
-            raise RuntimeError(
-                f".mdl file not found after compilation in {model_dir_in_tf}\n"
-                f"Files in folder: {os.listdir(model_dir_in_tf) if os.path.exists(model_dir_in_tf) else 'folder does not exist'}\n"
-                f"STDOUT: {result.stdout}\n"
-                f"STDERR: {result.stderr}"
             )
 

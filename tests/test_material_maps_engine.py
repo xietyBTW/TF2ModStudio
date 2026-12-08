@@ -72,6 +72,17 @@ class EngineMapsTests(unittest.TestCase):
         self.assertEqual(int(n[0, 0, 3]), 255)                # светлое - блестит
         self.assertEqual(int(n[0, -1, 3]), 0)            # размер - как у родной
 
+    def test_derived_map_of_an_untouched_texture_comes_from_the_game_one(self):
+        """Своей картинки нет: карта «из текстуры» молча пропадала"""
+        maps = {'selfillum': {'derive': True, 'derive_base': str(self.base)}}
+        self.vmt.write_text('"VertexLitGeneric" {}', encoding='utf-8')
+        with mock.patch('src.services.texture_service.TextureService.create_vtf',
+                        side_effect=fake_create_vtf):
+            VpkTextureBuilder._apply_maps_for_material(
+                maps, 'm9', self.vmt, None, self.tmp, 'models/w', (16, 16))
+        self.assertTrue((self.tmp / 'm9_illum.vtf').exists())
+        self.assertIn('$selfillummask', self.vmt.read_text(encoding='utf-8'))
+
     def test_auto_gloss_mask_lives_in_normal_alpha(self):
         text = self.build('"VertexLitGeneric"\n{\n\t"$basetexture" "models/w/m9"\n}\n',
                           {'phongexp': {'derive': True, 'threshold': '128'}})

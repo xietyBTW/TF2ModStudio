@@ -120,6 +120,28 @@ class StyleTexturesTests(unittest.TestCase):
         entry = {"textures": {Team.RED: {"hat_style2": self._img("body.png")}}}
         self.assertEqual(self._write(self._qc(QC_SINGLE), entry), 1)
 
+    def test_single_card_blue_goes_to_the_team_pair(self):
+        """У одноматериальной шапки синяя лежит под служебным ключом"""
+        entry = {"textures": {Team.BLU: {"__single__": self._img("blu.png")}}}
+        self._write(self._qc(QC_MULTI), entry)
+        self.assertEqual(self.calls, [("hat_style2_blue", "blu.png")])
+
+    def test_skin_row_images_are_written(self):
+        """Картинка строки скина идёт материалу этой строки, а не базовому"""
+        head, _, tail = QC_MULTI.rpartition('}')
+        qc = head + '{ "hat_clown" "hat_1_clown" "x" "y" }' + '}' + tail
+        entry = {"skin_rows": {"2": {"__single__": self._img("a.png"),
+                                     "hat_style2_1": self._img("b.png")},
+                               "9": {"hat_style2": self._img("c.png")}}}
+        self.assertEqual(self._write(self._qc(qc), entry), 2)
+        self.assertEqual(sorted(self.calls), [("hat_1_clown", "b.png"), ("hat_clown", "a.png")])
+
+    def test_opened_style_wins_a_shared_material(self):
+        entry = {"textures": {Team.RED: {"hat_style2": self._img("other.png")}}}
+        taken = {texture_slot_key("console/models/hat", "hat_style2"): ""}
+        self._write(self._qc(QC_MULTI), entry, written_textures=taken)
+        self.assertEqual(self.calls, [])
+
     def test_material_names_are_matched_case_insensitively(self):
         """Панель отдаёт имена в нижнем регистре, QC - как автор написал"""
         entry = {"textures": {Team.RED: {"HAT_STYLE2_1": self._img("lens.png")}}}

@@ -20,6 +20,19 @@ class ModelServiceTests(unittest.TestCase):
             target = ctx.vpkroot_dir / "models" / "models" / "weapons" / "c_models" / "c_test" / "c_test.mdl"
             self.assertTrue(target.exists())
 
+    def test_modelname_with_capitals_still_ships_the_model(self):
+        """studiomdl пишет .mdl и .vvd строчными, каким бы ни было $modelname"""
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = BuildContext("id", "m", "w", Path(tmp) / "ctx")
+            ctx.create_directories()
+            for name in ("etf2l.mdl", "etf2l.vvd", "ETF2L.dx90.vtx", "etf2l_xmas.mdl"):
+                (ctx.compile_dir / name).write_text("x", encoding="utf-8")
+            with patch("src.services.model_service.ModelBuildService.extract_modelname_path",
+                       return_value="player/items/ETF2L.mdl"):
+                ModelService.copy_compiled_models_to_vpkroot(ctx, "qc")
+            got = {p.name for p in (ctx.vpkroot_dir / "models/player/items").iterdir()}
+            self.assertEqual(got, {"etf2l.mdl", "etf2l.vvd", "ETF2L.dx90.vtx"})
+
     def test_generate_uv_layout_missing_smd(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

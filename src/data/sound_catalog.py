@@ -625,8 +625,14 @@ def is_mvm_take(waves: Tuple[str, ...]) -> bool:
 
 
 def wave_path(raw: str) -> str:
-    """Путь файла без служебных приставок Source"""
-    return raw.strip().lstrip(_PREFIXES).replace('\\', '/').strip()
+    """
+    Путь файла без служебных приставок Source, строчными
+
+    Скрипты пишут один файл разным регистром, а в архиве он один: иначе своя
+    замена у записи не видна у соседей, и два выбора пишутся в один файл
+    """
+    path = raw.strip().lstrip(_PREFIXES).replace('\\', '/')
+    return path.strip().lstrip('/').lower()
 
 
 def _blocks(text: str) -> List[Tuple[str, str]]:

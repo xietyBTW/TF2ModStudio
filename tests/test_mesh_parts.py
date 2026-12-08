@@ -2001,6 +2001,26 @@ if __name__ == '__main__':
     unittest.main()
 
 
+def test_layout_outside_the_texture_wraps_like_in_the_game(tmp_path):
+    """Развёртка в соседней плитке (Воинский дух): маска части была пустой"""
+    from src.services import texture_compose_service as compose
+
+    def load(dv, name):
+        lines = [f'vt {ln.split()[1]} {float(ln.split()[2]) + dv}' if ln.startswith('vt ')
+                 else ln for ln in TWO_SQUARES.splitlines()]
+        got = parts.load(_obj(str(tmp_path / name), '\n'.join(lines)))
+        return [[got.polygons('weapon', i) for i in range(2)], got.parts_of('weapon')]
+
+    (polys, home), (moved, away) = load(0.0, 'a.obj'), load(-2.0, 'b.obj')
+    assert [p.uv_bbox for p in away] == [p.uv_bbox for p in home]
+    for a, b in zip(polys, moved):
+        assert compose._mask(b, (64, 64)).tobytes() == compose._mask(a, (64, 64)).tobytes()
+
+    # Треугольник через край текстуры виден с обеих её сторон
+    mask = compose._mask([((0.9, 0.2), (1.1, 0.2), (1.1, 0.8))], (64, 64), bleed=0)
+    assert mask.crop((0, 0, 4, 64)).getbbox() and mask.crop((58, 0, 64, 64)).getbbox()
+
+
 def test_leaving_a_custom_model_forgets_its_parts():
     """Номера частей и области были треугольниками СВОЕЙ модели: на игровой
     они легли бы на случайные куски"""

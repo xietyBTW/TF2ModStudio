@@ -6,6 +6,7 @@ import * as api from './api.js';
 import { say, sayError } from './stage.js';
 import { work } from './layout.js';
 import { contextMenu } from './menu.js';
+import { hatStyles } from './util.js';
 import { applyView } from './preview.js';
 import { setTauntClass, tauntClass, wearSlot } from './preview-scenes.js';
 
@@ -71,11 +72,11 @@ export function hatClasses() {
 export function showHatStyles(item, active = 0) {
   const bar = document.getElementById('hatstyles');
   bar.querySelectorAll('.tag').forEach((b) => b.remove());
-  const styles = (item && item.styles) || [];
+  const styles = hatStyles(item);
   bar.hidden = styles.length < 2;
   if (bar.hidden) return;
 
-  styles.forEach((style, index) => {
+  styles.forEach(([index, style]) => {
     const b = document.createElement('button');
     b.className = 'tag' + (index === active ? ' is-active' : '');
     b.dataset.style = index;

@@ -143,6 +143,10 @@ def apply_maps_for_material(
     """
     from src.data.material_maps import MATERIAL_MAPS, MAP_ORDER
 
+    if not (base_image_path and os.path.isfile(base_image_path)):
+        # Текстуру не меняли - карта строится из игровой
+        base_image_path = next((s['derive_base'] for s in material_maps.values()
+                                if s.get('derive_base')), base_image_path)
     job = _MapJob(material_maps, mat, vmt_path, base_image_path, vtf_output_path,
                   patched_cdmaterials_path, size, is_normal_map, params_only,
                   read_texture, red)

@@ -23,6 +23,20 @@ def particle_files() -> List[dict]:
 
 
 @endpoint
+def own_particle_files() -> List[dict]:
+    """Свои файлы эффектов человека"""
+    from src.services import particle_files
+    return particle_files.list_own()
+
+
+@endpoint
+def new_particle_file(name: str) -> Dict[str, object]:
+    """Пустой свой файл с одним эффектом: {key, name} или {error}"""
+    from src.services import particle_files
+    return particle_files.create(name)
+
+
+@endpoint
 def particle_effects(query: str = '', source: str = '', category: str = '',
                      lang: str = '') -> Dict[str, object]:
     """Эффекты игры по имени и по источнику - необычные, оружие, постройки…"""
@@ -168,6 +182,13 @@ def rename_particle_system(system: str, new_name: str) -> Dict[str, object]:
 def remove_particle_system(system: str) -> Dict[str, object]:
     from src.app.session import session
     return session().particles.remove_particle_system(system)
+
+
+@endpoint
+def add_particle_system(name: str = '') -> Dict[str, object]:
+    """Новый корневой эффект-заготовка в открытом файле"""
+    from src.app.session import session
+    return session().particles.add_particle_system(name)
 
 
 @endpoint

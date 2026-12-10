@@ -179,6 +179,9 @@ export const useParticleTextureColors = (system) =>
 export const particleLint = (system = '') => call('particle_lint', { system });
 export const fixParticleLint = (system = '') => call('fix_particle_lint', { system });
 export const saveParticles = (path) => call('save_particles', { path });
+export const ownParticleFiles = () => call('own_particle_files', {});
+export const newParticleFile = (name) => call('new_particle_file', { name });
+export const addParticleSystem = (name) => call('add_particle_system', { name });
 export const exportParticlesVpk = (name) => call('export_particles_vpk', { name });
 export const particleSize = () => call('particle_size');
 export const particleReference = (path = '', for_ai = false, supported = null) =>

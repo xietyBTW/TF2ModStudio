@@ -289,6 +289,7 @@ class ParticleEditorService:
     rename_system = structure.rename_system
     remove_system = structure.remove_system
     add_layer = structure.add_layer
+    add_system = structure.add_system
     add_child = structure.add_child
     remove_child = structure.remove_child
 

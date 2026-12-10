@@ -68,6 +68,20 @@ export function setTitle(system) {
     + (status === 'changed' ? t(' · изменена относительно игры')
        : status === 'added' ? t(' · нет в игре') : '');
 }
+// ПКМ по пустому месту дерева: новый эффект верхнего уровня. Меню строк
+// дерева гасит событие раньше, сюда доходят только промахи мимо строк.
+// Через document: els из каталога к разбору этого модуля ещё нет
+document.addEventListener('contextmenu', async (e) => {
+  if (!treeShown || !loadedFile || e.defaultPrevented || !e.target.closest('#grid')
+      || e.target.closest('.tree__row')) return;
+  e.preventDefault();
+  if (await contextMenu(e, [{ label: 'Создать эффект…', value: 'new' }]) !== 'new') return;
+  let free = 'new_effect';
+  for (let n = 2; pcfTree.some((x) => x.key === free); n += 1) free = `new_effect${n}`;
+  const name = await ask({ title: 'Имя нового эффекта', value: free });
+  if (name) await applyStructure(await api.addParticleSystem(name));
+});
+
 //: Загруженный файл могли открыть с диска, тогда путь чужой, для поиска
 //: важен только игровой
 export const currentFile = () => loadedFile;

@@ -212,5 +212,7 @@ function showModAsItem(name, hat) {
   document.querySelector('.title__meta').textContent =
     hat ? `мод из VPK: ${name}` : 'мод из VPK';
   closeCat();
-  setMode(hat ? 'hat' : 'custom', hat ? hat.key : '');
+  // Без имени мода подсказки имени VPK нет, и в поле оставалось имя
+  // прошлого предмета
+  setMode(hat ? 'hat' : 'custom', hat ? hat.key : name);
 }

@@ -417,14 +417,34 @@ def _free_layer_name(pcf, parent_name: str,
                      layer_name: Optional[str]) -> Optional[str]:
     """Имя нового слоя: заданное (None - занято) или <родитель>_layer[N]"""
     if not layer_name:
-        base, n = f"{parent_name}_layer", 2
-        layer_name = base
-        while pcf._find_definition(layer_name) is not None:
-            layer_name = f"{base}{n}"
-            n += 1
-    elif pcf._find_definition(layer_name) is not None:
+        return _numbered(pcf, f"{parent_name}_layer")
+    return None if pcf._find_definition(layer_name) is not None else layer_name
+
+
+def _numbered(pcf, base: str) -> str:
+    name, n = base, 2
+    while pcf._find_definition(name) is not None:
+        name, n = f"{base}{n}", n + 1
+    return name
+
+
+def add_system(pcf, name: str = "") -> Optional[str]:
+    """Новый корневой эффект из той же заготовки, что и слой. Имя занято -
+    None, пустое - new_effect[N]"""
+    name = str(name or "").strip() or _numbered(pcf, "new_effect")
+    if pcf._find_definition(name) is not None:
         return None
-    return layer_name
+    pcf.root["particleSystemDefinitions"].append(_layer_definition(name))
+    return name
+
+
+def new_root(effect_name: str) -> "Element":
+    """Корень нового файла эффектов с одним эффектом-заготовкой. Тип и
+    editortype как у файлов игры"""
+    root = Element("untitled", "DmeElement")
+    root["editortype"] = Attribute.string("editortype", "particleSystemDefinitionList")
+    root["particleSystemDefinitions"] = [_layer_definition(effect_name)]
+    return root
 
 
 def _layer_definition(layer_name: str) -> "Element":

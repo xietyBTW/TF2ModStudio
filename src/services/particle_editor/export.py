@@ -1,6 +1,7 @@
 """Запись документа наружу: сжатый PCF и VPK-мод с текстурами"""
 
 import io
+import re
 import tempfile
 from pathlib import Path
 from typing import Dict, Optional
@@ -61,7 +62,43 @@ def active_custom_files(pcf) -> Dict[str, bytes]:
             if rel in active_paths}
 
 
-def export_vpk(pcf, dest_path: str, language: str = "en") -> str:
+MANIFEST = "particles/particles_manifest.txt"
+
+
+def manifest_with(game_manifest: str, pcf_path: str) -> Optional[str]:
+    """
+    Манифест игры со строкой своего файла. None - файл в нём уже есть
+
+    Игра грузит только перечисленные в манифесте PCF, а свой манифест
+    заменяет игровой целиком: строки игры должны остаться все до одной
+    """
+    listed = {f.lower().lstrip("!")
+              for f in re.findall(r'"file"\s+"([^"]+)"', game_manifest, re.I)}
+    if pcf_path.lower() in listed:
+        return None
+    head, brace, tail = game_manifest.rpartition("}")
+    if not brace:
+        raise ValueError("манифест частиц игры не разобран")
+    return f'{head}\t\t"file"\t\t"!{pcf_path}"\r\n}}{tail}'
+
+
+def manifest_files(pcf, tf2_root: str) -> Dict[str, bytes]:
+    """Манифест для мода, если его файла эффектов нет среди файлов игры"""
+    if (pcf.source_path or "").startswith("vpk:"):
+        return {}
+    from src.services.tf2_paths import TF2Paths
+    from src.services.vtf_preview_service import open_vpks, read_from_vpks
+
+    _, misc_vpk, _ = TF2Paths.resolve(tf2_root)
+    raw = read_from_vpks(open_vpks([misc_vpk]), MANIFEST)
+    if raw is None:
+        raise FileNotFoundError(f"{MANIFEST} не найден в {misc_vpk}")
+    text = manifest_with(raw.decode("utf-8", "replace"), pcf_vpk_path(pcf))
+    return {MANIFEST: text.encode("utf-8")} if text else {}
+
+
+def export_vpk(pcf, dest_path: str, language: str = "en",
+               extra_files: Optional[Dict[str, bytes]] = None) -> str:
     """
     Собирает VPK-мод: правленый PCF + кастомные материалы
 
@@ -85,7 +122,7 @@ def export_vpk(pcf, dest_path: str, language: str = "en") -> str:
         pcf_dest = vpkroot / pcf_vpk_path(pcf)
         pcf_dest.parent.mkdir(parents=True, exist_ok=True)
         save(pcf, str(pcf_dest))
-        for rel, data in materials.items():
+        for rel, data in {**materials, **(extra_files or {})}.items():
             f = vpkroot / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(data)

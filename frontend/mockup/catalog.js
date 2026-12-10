@@ -45,6 +45,32 @@ import { clearCovers, fillCover } from './catalog-cover.js';
 import { showWindowed } from './catalog-window.js';
 import { addDrop, refreshDrops, closeDrops } from './catalog-fold.js';
 
+//: Свои файлы эффектов: «Сохранить PCF» пишет их на место
+export const ownPcfs = new Set();
+
+/** Выпадашка файлов частиц: свои сверху, под заголовком, потом файлы игры */
+export async function fillPcfFiles() {
+  const [game, own] = await Promise.all([api.particleFiles(), api.ownParticleFiles()]);
+  const keep = els.cat.value;
+  els.cat.innerHTML = '';
+  els.cat.append(new Option('Все эффекты игры', ''));
+  ownPcfs.clear();
+  const head = (text) => {
+    const o = new Option(text, '');
+    o.disabled = true;
+    els.cat.append(o);
+  };
+  if (own.length) {
+    head('Мои файлы');
+    for (const f of own) { ownPcfs.add(f.key); els.cat.append(new Option(f.name, f.key)); }
+    head('Файлы игры');
+  }
+  for (const f of game) els.cat.append(new Option(f.name, f.key));
+  els.cat.value = keep;
+  if (els.cat.selectedIndex < 0) els.cat.value = '';
+  refreshDrops();
+}
+
 export const els = {
   cat:   document.getElementById('cat'),
   fCat:  document.getElementById('f-cat'),
@@ -453,12 +479,7 @@ export async function pickSection(name) {
     // Два режима одним списком: вся игра (каталог по именам, источники,
     // поиск) или один файл (дерево систем). Смешивать их на экране нельзя:
     // выпадашка файла над фильтром источников читалась как две навигации
-    els.cat.innerHTML = '';
-    els.cat.append(new Option('Все эффекты игры', ''));
-    for (const f of await api.particleFiles()) {
-      els.cat.append(new Option(f.name, f.key));
-    }
-    refreshDrops();
+    await fillPcfFiles();
     clearCovers(els.grid);
     plist.innerHTML = '';
     pnote.hidden = false;

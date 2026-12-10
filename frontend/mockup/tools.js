@@ -11,7 +11,8 @@ import { chooseFile } from './util.js';
 import { particles, say, sayError } from './stage.js';
 import { notifyApp } from './app-note.js';
 import { mergeMods } from './merge-dialog.js';
-import { loadPcf, pSystem } from './particles/index.js';
+import { loadPcf, pSystem, currentFile } from './particles/index.js';
+import { fillPcfFiles, ownPcfs } from './catalog.js';
 import { floating, panel, closeCat } from './layout.js';
 
 // Инструменты: пока подключён экспорт UV-шаблона - он нужен, чтобы глазами
@@ -38,10 +39,23 @@ document.getElementById('tools').addEventListener('click', async (e) => {
     }
     return;
   }
+  if (item.dataset.tool === 'new') {
+    const name = await ask({ title: 'Новый файл эффектов',
+                             text: 'Имя латиницей: оно же станет именем файла в моде',
+                             value: 'my_effects' });
+    if (!name) return;
+    const res = await api.newParticleFile(name);
+    if (res.error) { notifyApp(res.error, 'error'); return; }
+    await fillPcfFiles();
+    await loadPcf(res.key, res.name);
+    return;
+  }
   if (item.dataset.tool === 'save') {
+    // Свой файл сохраняется на место, без вопроса куда
+    const own = ownPcfs.has(currentFile());
     // Имя без папки: относительный путь Python кладёт в папку экспорта
-    const path = await ask({ title: 'Куда сохранить PCF',
-                             value: (pSystem || 'effect') + '.pcf' });
+    const path = own ? currentFile() : await ask({ title: 'Куда сохранить PCF',
+                                                   value: (pSystem || 'effect') + '.pcf' });
     if (!path) return;
     const res = await api.saveParticles(path);
     if (res.error) notifyApp(res.error, 'error');

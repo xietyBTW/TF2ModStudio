@@ -177,7 +177,7 @@ class ParticlesEditor:
         if 'error' in paths:
             return paths
 
-        from src.services import game_integrity
+        from src.services import game_integrity, particle_files
         from src.services.particle_editor_service import (
             ParticleEditorService, diff_systems, system_hierarchy,
         )
@@ -200,6 +200,10 @@ class ParticlesEditor:
                         svc.load_from_game(paths['root'], source)
             else:
                 svc.load_file(source)
+                if particle_files.is_own(source):
+                    # Свой файл в игру встаёт новым, а не на место
+                    # игрового: потолка размера у него нет
+                    svc._loaded_size = None
         except Exception as exc:                     # noqa: BLE001 - граница
             logger.warning(f"PCF {source} не разобран: {exc}")
             return {'error': str(exc)}
@@ -747,6 +751,14 @@ class ParticlesEditor:
         if not self.pcf.remove_child(parent, int(index)):
             return {'error': 'не удалось отцепить'}
         return self._particles_state()
+
+    def add_particle_system(self, name: str = '') -> Dict[str, Any]:
+        if (err := self._need_pcf()):
+            return err
+        made = self.pcf.add_system(name)
+        if not made:
+            return {'error': 'не удалось создать эффект - возможно, имя занято'}
+        return self._particles_state(selected=made)
 
     def add_particle_layer(self, parent: str) -> Dict[str, Any]:
         """Готовый слой-подэффект: остаётся дать текстуру и покрутить"""
@@ -1302,13 +1314,18 @@ class ParticlesEditor:
             safe += '.vpk'
         dest = export_dir() / safe
         dest.parent.mkdir(parents=True, exist_ok=True)
+        from src.services.particle_editor.export import manifest_files
+
         try:
-            out = self.pcf.export_vpk(str(dest), language=lang)
+            paths = self._host.tf2_paths()
+            extra = manifest_files(self.pcf, paths.get('root', ''))
+            out = self.pcf.export_vpk(str(dest), language=lang, extra_files=extra)
         except Exception as exc:                     # noqa: BLE001 - граница
             logger.warning(f"сборка VPK частиц не удалась: {exc}")
             return {'error': str(exc)}
         self.history.mark_saved()
         return {
+            'manifest': bool(extra),
             'path': str(out),
             'textures_vpk': getattr(self.pcf, 'last_textures_vpk', None),
             'overflow': self.pcf.casual_size_overflow(),

@@ -453,8 +453,11 @@ export async function buildParticles() {
   // файл просто не заработает, и знать об этом надо до похода в игру
   const over = res.overflow;
   const kb = (over / 1024).toFixed(over < 10240 ? 1 : 0);
+  const file = String(res.path || name).split(/[\\/]/).pop();
   dockFx.finish(true, over && over > 0
     ? `Собрано, но файл эффектов больше оригинала на ${kb} КБ: в казуале он не загрузится`
-    : `Мод собран · ${String(res.path || name).split(/[\\/]/).pop()}`);
+    // Свой файл игра грузит только по манифесту: он лёг в мод рядом
+    : res.manifest ? `Мод собран · ${file} · с манифестом частиц`
+    : `Мод собран · ${file}`);
   showResult(true, !(over > 0));
 }

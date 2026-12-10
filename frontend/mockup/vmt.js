@@ -507,7 +507,18 @@ document.getElementById('vmt-help').addEventListener('click', (e) => {
   e.currentTarget.classList.toggle('is-active', !refPanel.hidden);
   if (!refPanel.hidden) refFind.focus();
 });
-document.getElementById('vmt-close').addEventListener('click', () => vmtDlg.close());
+// Готовый эффект ставится одним щелчком, а теряется так же: окно закрыли,
+// не сохранив, и правки нет
+async function closeVmt() {
+  if (vmtText.value !== vmtState.saved && !await ask({
+    title: 'Правка VMT не сохранена',
+    text: 'Закрыть окно и потерять её?',
+    ok: 'Закрыть без сохранения',
+  })) return;
+  vmtDlg.close();
+}
+document.getElementById('vmt-close').addEventListener('click', closeVmt);
+vmtDlg.addEventListener('cancel', (e) => { e.preventDefault(); closeVmt(); });
 
 // Ctrl+S - привычка любого, кто правит текст. Браузерное «сохранить страницу»
 // здесь ни к чему.

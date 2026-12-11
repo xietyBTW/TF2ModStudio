@@ -314,3 +314,35 @@ class ItemStyleRowTests(unittest.TestCase):
         layout = self._layout()
         layout.all_rows[2] = ['c_energydrink_blu']
         self.assertEqual(style_pairs(layout, [2]), ({}, []))
+
+
+class TeamStyleLensTests(unittest.TestCase):
+    """Каска Aperture: стиль меняет корпус, линза в стиле та же, что в базе"""
+
+    ROWS = [['body_red', 'lens_red'], ['body_blue', 'lens_blue'],
+            ['logo_red', 'lens_red'], ['logo_blue', 'lens_blue']]
+
+    def test_blue_style_row_is_compared_with_blue_base(self):
+        from src.services.qc_skin_parser import SkinLayout
+        from src.services.texture_locator import style_pairs
+        layout = SkinLayout(all_rows=self.ROWS, skins=[])
+        self.assertEqual(style_pairs(layout, [2])[0],
+                         {2: {'body_red': 'logo_red'}, 3: {'body_red': 'logo_blue'}})
+
+    def test_added_lens_shows_what_the_game_shows(self):
+        from src.shared.constants import Team
+        s = PreviewSession()
+        t = s.textures
+        t.material_names = ['body_red', 'lens_red']
+        t.main_material = 'body_red'
+        t.skin_info = {'rows': self.ROWS, 'styles': [('Logo', 2)]}
+        t.textures = {Team.RED: {'lens_red': __file__}, Team.BLU: {}}
+        s.adopt_style_textures({2: {'body_red': __file__}, 3: {'body_red': __file__}})
+        t.active_skin = 2
+        self.assertTrue(s.add_to_style('lens_red'))
+        # Своей картинки стиля нет: линза в стиле та же, что в базе
+        self.assertEqual(t.resolve_card('lens_red'), t.resolve_base('lens_red'))
+        self.assertEqual(style_build.style_cells(s), ({}, {}))
+        # На BLU игра линзу в стиле не меняет: сама в стиль она не попадает
+        t.active_team = Team.BLU
+        self.assertIn('lens_red', s.style_candidates())

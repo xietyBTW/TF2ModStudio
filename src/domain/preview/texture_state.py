@@ -349,8 +349,10 @@ class PreviewTextureState:
         if inherited:
             return inherited
         if row and not is_decor(mat):
-            # Своей геометрии игровой стиль мимо развёртки (style_build)
-            return self.shown_at(mat, 0, team) if self.custom_geometry() else self._style_game(mat, row)
+            # Своей геометрии игровой стиль мимо развёртки (style_build), а
+            # столбец, который стиль не меняет, в игре и есть база (линза)
+            base = self.custom_geometry() or self.table.keeps_base(row, self.col_of(mat))
+            return self.shown_at(mat, 0, team) if base else self._style_game(mat, row)
         # Материал части без своей картинки - игровая текстура исходного:
         # картинка на исходном его не касается, это отдельный материал
         return self.game_base(mat, team)
@@ -559,9 +561,7 @@ class PreviewTextureState:
         """
         if self.is_variant_material(mat):
             return self.variant_shown()
-        # Вариантный стиль (skin > 0): своя правка, иначе ОРИГИНАЛ этого стиля
-        # (у гильотины Bloody - своя игровая текстура). Базу стиль не
-        # наследует: карточка без собственной текстуры остаётся пустой
+        # Стиль (skin > 0): своя правка, иначе то, что в нём носит игра (underlay)
         if self.style_row and not is_decor(mat):
             return self.style_texture(self.style_row, mat)
 

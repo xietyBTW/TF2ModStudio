@@ -139,6 +139,14 @@ class SkinTable:
         """Красная строка: у синей строки стиля - его красная, иначе сама"""
         return row - 1 if row > 1 and self.blu_row(row - 1) == row else row
 
+    def keeps_base(self, row: int, col: int) -> bool:
+        """Оставляет ли строка в столбце материал базы своей команды: синюю
+        строку стиля сравниваем с синей базой, у линзы каски Aperture с
+        красной она расходится всегда"""
+        blue = row != self.red_row(row) and self.is_team_row(1)
+        name, base = self.name_at(row, col), self.name_at(1 if blue else 0, col)
+        return None not in (name, base) and name.lower() == base.lower()
+
     def team_differs(self, red: int, col: int) -> bool:
         """Отличается ли у стиля `red` синий материал столбца от красного"""
         blue = self.blu_row(red)

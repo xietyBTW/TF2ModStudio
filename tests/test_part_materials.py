@@ -504,6 +504,14 @@ class OtherModelTests(unittest.TestCase):
             self.assertEqual((missed, specs[0]["sources"], specs[0]["total"]),
                              ([], ["b_ref.smd"], 2))
 
+    def test_class_without_the_part_area_is_not_a_loss(self):
+        # Участок части модель класса не носит вовсе: переносить нечего, и
+        # сборка не должна пугать «не перенесены»
+        with tempfile.TemporaryDirectory() as d:
+            src, qc = self.models(d, [uvtri("hat_part1", *LEFT[0]), uvtri("hat", *RIGHT[0])],
+                                  [uvtri("hat", *RIGHT[0]), uvtri("hat", *RIGHT[1])])
+            self.assertEqual(pm.specs_for_other_model([self.SPEC], src, qc), ([], []))
+
     def test_model_without_the_material(self):
         with tempfile.TemporaryDirectory() as d:
             src, qc = self.models(d, [uvtri("hat_part1", *LEFT[0])], [uvtri("cap", *LEFT[0])])

@@ -463,7 +463,10 @@ def specs_for_other_model(specs: Sequence[dict], source_folder: str,
             if chosen.get(name):
                 out.append({**s, 'tris': chosen[name], 'total': len(target), 'sources': files})
             else:
-                missed.append(name)
+                # Этот участок текстуры модель класса не носит (синяки Beaten
+                # and Bruised у каждого класса свои): переносить нечего
+                logger.info(f"[ЧАСТИ] {name}: на {os.path.basename(qc_path)} "
+                            f"участка части нет")
     return out, missed
 
 

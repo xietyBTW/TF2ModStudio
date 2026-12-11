@@ -17,7 +17,7 @@ from src.services import qc_skin_parser, texture_guess, vmt_tint
 from src.services.game_vpk_reader import GameVpkReader
 from src.services.material_resolver import MaterialResolver
 from src.shared.logging_config import get_logger
-from src.shared.skin_rows import blu_twin, find_name
+from src.shared.skin_rows import SkinTable, blu_twin, find_name
 from src.data.tf2_classes import PROBE_TOKENS
 from src.shared.game_paths import game_path
 
@@ -470,6 +470,7 @@ def style_pairs(layout, item_rows=()) -> tuple:
     # Синяя строка стиля (огонь Горящих рукавиц) - со своей текстурой
     styles += [twin for twin in (blu_twin(rows, idx) for idx in list(styles))
                if twin and twin not in styles]
+    table = SkinTable(rows)
     for idx in styles:
         if not 0 <= idx < len(rows):
             continue
@@ -479,7 +480,7 @@ def style_pairs(layout, item_rows=()) -> tuple:
                 break
             variant = rows[idx][col]
             if (not variant or not base_mat
-                    or variant.strip().lower() == base_mat.strip().lower()
+                    or table.keeps_base(idx, col)
                     or not is_editable_material(variant)
                     or is_user_blacklisted(variant)):
                 continue

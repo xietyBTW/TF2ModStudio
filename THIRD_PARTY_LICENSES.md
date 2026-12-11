@@ -56,6 +56,7 @@ Direct runtime dependencies (`requirements.txt`):
 | vpk | Reading VPK archives | MIT |
 | srctools | Source engine file formats (KeyValues, PCF, writing VTF; DXT compression through the bundled libsquish, MIT) | MIT |
 | NumPy | Image and mesh processing | BSD-3-Clause (bundled parts under 0BSD, MIT, Zlib, CC0-1.0) |
+| ispc_texcomp | Fast DXT compression of animated texture frames, a binding (Rudolf Kolbe) for the bundled Intel ISPC Texture Compressor (MIT, Intel Corporation) | MIT |
 
 Packages that pywebview pulls in on Windows and that end up in the built app:
 

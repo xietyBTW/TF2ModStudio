@@ -269,6 +269,14 @@ class VTFLib:
                     if len(frame) != width * height * 4:
                         raise ValueError("Frame size mismatch")
 
+                    # Кадры анимации жмёт ISPC: VTFLib тратила на гифку минуты.
+                    # Одиночный кадр остаётся за VTFLib, как и обычные текстуры
+                    blocks = cls._fast_blocks(frame, width, height, dest_format) if count > 1 else None
+                    if blocks is not None and len(blocks) == len(dest):
+                        dll.vlImageSetData(vlUInt(i), vlUInt(0), vlUInt(0), vlUInt(0),
+                                           (vlByte * len(blocks)).from_buffer_copy(blocks))
+                        continue
+
                     src = (vlByte * len(frame)).from_buffer_copy(frame)
                     if dest is None:
                         dll.vlImageSetData(vlUInt(i), vlUInt(0), vlUInt(0), vlUInt(0), src)
@@ -294,6 +302,16 @@ class VTFLib:
                     dll.vlDeleteImage(img_id.value)
                 except Exception:
                     pass
+
+    @staticmethod
+    def _fast_blocks(frame, width: int, height: int, dest_format: int):
+        from src.services import dxt_fast
+
+        try:
+            return dxt_fast.compress(frame, width, height, dest_format)
+        except Exception as exc:                     # noqa: BLE001 - есть VTFLib
+            logger.warning(f"ISPC не сжал кадр, жмёт VTFLib: {exc}")
+            return None
 
     @classmethod
     def create_cubemap_vtf(cls, faces_rgba8888, size: int, output_file: str) -> None:

@@ -3,7 +3,7 @@
 для обычных пользователей
 """
 
-from typing import Callable, List, Tuple
+from typing import Callable, List, Optional, Tuple
 
 
 # (predicate, ru_title, ru_desc, en_title, en_desc)
@@ -271,6 +271,28 @@ _RULES: List[Tuple[Callable, str, str, str, str]] = [
         ),
     ),
 
+    # 32-битному vpk.exe не хватило адресного пространства: обычно это
+    # гифка большого размера на сотни кадров
+    (
+        lambda m: "out of memory or address space" in m,
+        "Мод слишком большой: уменьшите размер текстуры",
+        (
+            "Утилите vpk.exe не хватило памяти. Обычно так бывает с анимированной "
+            "текстурой: каждый кадр хранится целиком, и гифка на сотни кадров в "
+            "2048 весит почти гигабайт.\n\n"
+            "Уменьшите размер текстуры в параметрах сборки: гифке хватает её "
+            "собственного размера, больший не добавит чёткости"
+        ),
+        "The mod is too large: lower the texture size",
+        (
+            "The vpk.exe tool ran out of memory. This usually happens with an "
+            "animated texture: every frame is stored in full, and a GIF with "
+            "hundreds of frames at 2048 weighs almost a gigabyte.\n\n"
+            "Lower the texture size in the build settings: the GIF's own size is "
+            "enough, a larger one adds no detail"
+        ),
+    ),
+
     # Ошибка упаковки VPK
     (
         lambda m: any(x in m for x in [
@@ -468,6 +490,15 @@ _RULES: List[Tuple[Callable, str, str, str, str]] = [
 ]
 
 
+def explain(message: str, language: str = "ru") -> Optional[Tuple[str, str]]:
+    """(заголовок, описание) по правилу или None, если правила нет"""
+    m = message.lower()
+    for pred, ru_title, ru_desc, en_title, en_desc in _RULES:
+        if pred(m):
+            return (ru_title, ru_desc) if language == "ru" else (en_title, en_desc)
+    return None
+
+
 def classify(message: str, language: str = "ru") -> Tuple[str, str]:
     """
     Возвращает (понятный_заголовок, понятное_описание) по тексту технической ошибки
@@ -479,14 +510,11 @@ def classify(message: str, language: str = "ru") -> Tuple[str, str]:
     Returns:
         (title, description) - пара строк для отображения пользователю
     """
-    m = message.lower()
-    is_ru = (language == "ru")
+    known = explain(message, language)
+    if known:
+        return known
 
-    for pred, ru_title, ru_desc, en_title, en_desc in _RULES:
-        if pred(m):
-            return (ru_title, ru_desc) if is_ru else (en_title, en_desc)
-
-    if is_ru:
+    if language == "ru":
         return (
             "Произошла непредвиденная ошибка",
             "Программа столкнулась с неожиданной ситуацией.\n\n"

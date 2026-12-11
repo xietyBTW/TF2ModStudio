@@ -61,3 +61,20 @@ def test_missing_game_model_is_explained():
     assert "не найдена в игре" in title and "целостность" in text
     title, text = classify("Model not found in VPK", "en")
     assert "wasn't found" in title and "integrity" in text
+
+
+VPK_OOM = ("Ошибка при создании VPK: Ошибка создания VPK файла\nSTDOUT: Out of memory or "
+           "address space.  Texture quality setting may be too high.\n\x1b[0m\nSTDERR: ")
+
+
+def test_vpk_out_of_memory_says_what_to_do():
+    from src.shared.error_classifier import classify
+    title, text = classify(VPK_OOM, "ru")
+    assert "уменьшите размер" in title and "гиф" in text
+
+
+def test_failed_build_shows_title_not_tool_output():
+    from src.app.build_editor import _failure_text
+    assert _failure_text(VPK_OOM, "en") == "The mod is too large: lower the texture size"
+    # Без правила текст остаётся: «непредвиденная ошибка» сказала бы меньше
+    assert _failure_text("что-то странное", "ru") == "что-то странное"

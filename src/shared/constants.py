@@ -115,7 +115,9 @@ class ToolPaths:
         """
         if cls.VPK_TOOL.exists():
             return cls.VPK_TOOL.resolve()
-        bin_vpk = cls._tf2_bin_tool("vpk.exe")
+        # 64-битный из bin/x64 первым: 32-битному не хватает адресного
+        # пространства на файле около гигабайта (гифка 2048 на 200 кадров)
+        bin_vpk = cls._tf2_bin_tool("x64/vpk.exe") or cls._tf2_bin_tool("vpk.exe")
         if bin_vpk is not None:
             return bin_vpk
         return cls.VPK_TOOL

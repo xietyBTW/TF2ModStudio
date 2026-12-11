@@ -37,6 +37,20 @@ class ConstantsTests(unittest.TestCase):
                     result = ToolPaths.get_vpk_tool()
             self.assertEqual(result, bin_vpk.resolve())
 
+    def test_tool_paths_vpk_prefers_64_bit(self):
+        # 32-битный vpk.exe падает «Out of memory» на текстуре около гигабайта
+        with tempfile.TemporaryDirectory() as tmp:
+            tf2_root = Path(tmp)
+            (tf2_root / "bin" / "x64").mkdir(parents=True)
+            (tf2_root / "bin" / "vpk.exe").write_text("x", encoding="utf-8")
+            x64_vpk = tf2_root / "bin" / "x64" / "vpk.exe"
+            x64_vpk.write_text("x", encoding="utf-8")
+            with patch.object(ToolPaths, "VPK_TOOL", Path("tools/missing.exe")):
+                with patch("src.config.app_config.AppConfig.get_tf2_game_folder",
+                           return_value=str(tf2_root)):
+                    result = ToolPaths.get_vpk_tool()
+            self.assertEqual(result, x64_vpk.resolve())
+
     def test_directory_paths_ensure_exists(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

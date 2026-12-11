@@ -39,6 +39,21 @@ def _tint_mode(params: Dict[str, Any]) -> str:
     return 'none' if mode == 'strip' else mode
 
 
+def _failure_text(msg: str, language: str) -> str:
+    """Строка полосы при провале: заголовок по правилу, объяснение - в
+    журнал (он открывается щелчком по полосе). Сырой вывод инструмента
+    (STDOUT vpk.exe) человеку ничего не говорит. Без правила остаётся как
+    есть: «непредвиденная ошибка» сказала бы ещё меньше"""
+    from src.shared.error_classifier import explain
+
+    known = explain(msg or '', language)
+    if not known:
+        return msg
+    title, detail = known
+    logger.error(f"{title}\n{detail}")
+    return title
+
+
 class BuildEditor:
     """Сборка VPK, её отмена и ответы на вопросы воркера"""
 
@@ -345,8 +360,10 @@ class BuildEditor:
             # строки (VPKService, «Внимание:») и лежат в журнале: строкой в
             # полосе их было не прочесть
             tail = (msg or '').partition('\n\n')[2]
-            self._host._put('build_done', ok=bool(ok), message=msg,
-                      cancelled=not ok and w.isInterruptionRequested(),
+            cancelled = not ok and w.isInterruptionRequested()
+            self._host._put('build_done', ok=bool(ok),
+                      message=msg if ok or cancelled else _failure_text(msg, request.language),
+                      cancelled=cancelled,
                       filename=os.path.basename(request.filename),
                       warnings=sum(1 for line in tail.splitlines() if line.startswith('- ')))
         w.finished.connect(_done)

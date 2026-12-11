@@ -57,6 +57,11 @@ def textures_dir(pcf_path: str) -> Path:
     return p.parent / f'{p.stem}.files'
 
 
+def _inside(folder: Path, path: Path) -> bool:
+    """Имя материала из чужого PCF или путь из VMT может увести «..» наружу"""
+    return path.resolve().is_relative_to(folder.resolve())
+
+
 def save_textures(pcf, pcf_path: str) -> None:
     from src.services.particle_editor.export import active_custom_files
 
@@ -69,6 +74,9 @@ def save_textures(pcf, pcf_path: str) -> None:
                 old.unlink()
     for rel, data in files.items():
         dest = folder / rel
+        if not _inside(folder, dest):
+            logger.warning(f"Своя текстура {rel} вне папки файла, не сохранена")
+            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
 
@@ -93,7 +101,7 @@ def load_textures(pcf, pcf_path: str) -> None:
             vmt = vmt_parse.parse(vmt_raw.decode('utf-8', 'replace'))
             tex_rel = norm_mat(vmt.path('basetexture') or '', '.vtf')[:-4]
             vtf_file = materials / f'{tex_rel}.vtf'
-            if not tex_rel or not vtf_file.is_file():
+            if not tex_rel or not _inside(materials, vtf_file) or not vtf_file.is_file():
                 continue
             vtf_raw = vtf_file.read_bytes()
             png = _vtf_to_png(vtf_raw)

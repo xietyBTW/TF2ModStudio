@@ -110,3 +110,27 @@ def test_broken_texture_does_not_block_opening(own):
     svc.load_file(made)
     particle_files.load_textures(svc, made)
     assert svc._active_custom_files() == {}
+
+
+def test_textures_stay_inside_their_folder(own, monkeypatch):
+    from src.services.particle_editor import export
+
+    made = particle_files.create('fx')['key']
+    folder = particle_files.textures_dir(made)
+    monkeypatch.setattr(export, 'active_custom_files',
+                        lambda pcf: {'../../escaped.vtf': b'x', 'materials/ok.vtf': b'y'})
+    particle_files.save_textures(None, made)
+    assert (folder / 'materials' / 'ok.vtf').is_file()
+    assert not (folder.parent.parent / 'escaped.vtf').exists()
+
+    # VMT своей папки не может подтянуть файл снаружи
+    outside = folder.parent / 'stolen.vtf'
+    outside.write_bytes(b'VTF\0')
+    (folder / 'materials' / 'x.vmt').write_text('"SpriteCard" { "$basetexture" "../../stolen" }')
+    calls = []
+    monkeypatch.setattr('src.services.particle_editor.materials._vtf_to_png',
+                        lambda raw: calls.append(raw))
+    svc = ParticleEditorService()
+    svc.load_file(made)
+    particle_files.load_textures(svc, made)
+    assert calls == []

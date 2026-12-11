@@ -199,11 +199,13 @@ class ParticlesEditor:
                     with game_integrity.as_installed():
                         svc.load_from_game(paths['root'], source)
             else:
+                source = particle_files.own_twin(source)
                 svc.load_file(source)
                 if particle_files.is_own(source):
                     # Свой файл в игру встаёт новым, а не на место
                     # игрового: потолка размера у него нет
                     svc._loaded_size = None
+                    particle_files.load_textures(svc, source)
         except Exception as exc:                     # noqa: BLE001 - граница
             logger.warning(f"PCF {source} не разобран: {exc}")
             return {'error': str(exc)}
@@ -238,6 +240,8 @@ class ParticlesEditor:
             # без игрового собрата - пусто
             'diff': self._particle_diff_all(systems) if diff is None else diff,
             'rootName': root,
+            # Копия своего файла открыта как сам файл: сохранять на место
+            'source': source,
             # Прелоадер вписал в игру свою версию: страница даёт выбрать
             'patched': game and patched,
             'installed': game and patched and installed,
@@ -1287,10 +1291,14 @@ class ParticlesEditor:
         """Сохраняет правленый PCF отдельным файлом"""
         if (err := self._need_pcf()):
             return err
+        from src.services import particle_files
+
         dest = _in_export(path)
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
             self.pcf.save(str(dest))
+            if particle_files.is_own(str(dest)):
+                particle_files.save_textures(self.pcf, str(dest))
         except Exception as exc:                     # noqa: BLE001 - граница
             return {'error': str(exc)}
         self.history.mark_saved()

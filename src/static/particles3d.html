@@ -1801,7 +1801,9 @@ animate();
           window.setModelVisible(true);
         })
       : Promise.resolve();
-    withModel.then(() => post('load_particles', { source: q.get('pcf') }))
+    // Текстуры приходят только для эффекта, на котором файл открыт: без
+    // system это первый эффект файла, а у остальных вместо текстур заглушка
+    withModel.then(() => post('load_particles', { source: q.get('pcf'), system: q.get('system') }))
     .then(({ result, error }) => {
       if (error) throw new Error(error);
       // &hide=a,b - убрать дочерние системы из корня: так ищут, чей слой

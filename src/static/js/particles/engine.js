@@ -1785,6 +1785,30 @@ const FORCES = {
 
 // Констрейнты (применяются после операторов)
 
+function _bezier(a, m, b, u) {
+    const l0 = a + (m - a) * u, l1 = m + (b - m) * u;
+    return l0 + (l1 - l0) * u;
+}
+
+// Середина пути по CalculatePathValues (particles.cpp). Режим 1/2 - вдоль
+// «вперёд» начальной/конечной точки, тем слабее, чем ровнее он смотрит на
+// цель. Режим 0 у Valve - случайный сдвиг каждый кадр, здесь прямо
+function _pathMid(mod, sys, start, end, startNo, endNo) {
+    const t = attr(mod, 'mid point position', 0.5);
+    const mid = [lerp(start[0], end[0], t), lerp(start[1], end[1], t), lerp(start[2], end[2], t)];
+    const mode = attr(mod, 'bulge control 0=random 1=orientation of start pnt 2=orientation of end point', 0);
+    const bulge = attr(mod, 'random bulge', 0);
+    if (!mode || !bulge) return mid;
+    const fwd = sys.getControlPointBasis(mode === 2 ? endNo : startNo).fwd;
+    const d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+    const len = Math.hypot(d[0], d[1], d[2]);
+    if (len < 1e-6) return mid;
+    const scale = 1 - Math.abs((d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2]) / len);
+    const fl = Math.hypot(fwd[0], fwd[1], fwd[2]) || 1;
+    for (let i = 0; i < 3; i++) mid[i] += fwd[i] * bulge * len * scale / fl;
+    return mid;
+}
+
 const CONSTRAINTS = {
     'constrain distance to control point': (mod, sys) => {
         const minD = attr(mod, 'minimum distance', 0);
@@ -1815,10 +1839,14 @@ const CONSTRAINTS = {
         // расстояния вдоль пути - квадратичная кривая Безье по трём
         // «maximum distance» (начало, середина, конец): 60u − 50u² при
         // 0/30/10 совпало с симуляцией Valve покадрово, отрицательные
-        // средний/конечный - как у начала. Выпуклость пути (bulge) при
-        // нулевом random bulge не проявилась - не моделируется
-        const start = sys.getControlPoint(attr(mod, 'start control point number', 0));
-        const end = sys.getControlPoint(attr(mod, 'end control point number', 1));
+        // средний/конечный - как у начала. Путь - квадратичная кривая
+        // через середину, сдвинутую на bulge (CalculatePathValues): так
+        // гнётся луч медика
+        const startNo = attr(mod, 'start control point number', 0);
+        const endNo = attr(mod, 'end control point number', 1);
+        const start = sys.getControlPoint(startNo);
+        const end = sys.getControlPoint(endNo);
+        const mid = _pathMid(mod, sys, start, end, startNo, endNo);
         const travel = attr(mod, 'travel time', 1);
         const maxStart = attr(mod, 'maximum distance', 0);
         const maxMidRaw = attr(mod, 'maximum distance middle', -1);
@@ -1829,7 +1857,9 @@ const CONSTRAINTS = {
         for (const p of sys.particles) {
             const age = sys.curTime - p.spawnTime;
             const u = travel > 0 ? saturate(age / travel) : 1;
-            const px = lerp(start[0], end[0], u), py = lerp(start[1], end[1], u), pz = lerp(start[2], end[2], u);
+            const px = _bezier(start[0], mid[0], end[0], u);
+            const py = _bezier(start[1], mid[1], end[1], u);
+            const pz = _bezier(start[2], mid[2], end[2], u);
             const dx = p.pos[0] - px, dy = p.pos[1] - py, dz = p.pos[2] - pz;
             const dist = Math.hypot(dx, dy, dz);
             if (dist < 1e-6) continue;

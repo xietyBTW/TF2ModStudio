@@ -556,14 +556,14 @@ export async function loadPcf(source, label = '', system = '', { keepList = fals
 
   setTree(data.tree || []);
   setDiff(data.diff || {});
-  loadedFile = source;
+  loadedFile = data.source || source;
   loadedInstalled = !!data.installed;
   keepListShown = keepList;
   showSource(data);
   applyToolsMenu();            // «Сохранить PCF» - теперь есть что
   // Выпадашка показывает открытый файл, если дерево - его, из списка эффектов
   // игры она остаётся на «Все эффекты», как и сам список
-  if (!keepList && [...els.cat.options].some((o) => o.value === source)) els.cat.value = source;
+  if (!keepList && [...els.cat.options].some((o) => o.value === loadedFile)) els.cat.value = loadedFile;
   refreshDrops();
   // Новый файл - свои узлы, старое состояние свёрнутости к ним не относится
   pcfCollapsed.clear();

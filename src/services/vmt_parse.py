@@ -298,6 +298,28 @@ def basetexture_scroll(doc: VmtDoc) -> Optional[Tuple[float, float]]:
     return None
 
 
+def basetexture_spin(doc: VmtDoc) -> Optional[Tuple[float, float, float, float]]:
+    """
+    (градусов в секунду, начальный угол, центр u, центр v) поворота
+    `$basetexture`: TextureTransform берёт угол из переменной, которую гонит
+    LinearRamp (линзы Гипноглаза)
+    """
+    for node in blocks_named(doc.root, "texturetransform"):
+        if _key(node.get("resultvar") or "") != "basetexturetransform":
+            continue
+        angle_var = _key(node.get("rotatevar") or "")
+        ramp = next((r for r in blocks_named(doc.root, "linearramp")
+                     if angle_var and _key(r.get("resultvar") or "") == angle_var), None)
+        rate = _number(ramp.get("rate")) if ramp else None
+        if not rate:
+            continue
+        center = doc.root.find(node.get("centervar") or "") if node.get("centervar") else None
+        nums = [n for n in (_number(x) for x in re.findall(r"[-\d.]+", center or "")) if n is not None]
+        cu, cv = (nums + [0.5, 0.5])[:2] if len(nums) != 1 else (nums[0], nums[0])
+        return rate, _number(ramp.get("initialvalue")) or 0.0, cu, cv
+    return None
+
+
 def blocks_named(node: VmtNode, name: str):
     """Все блоки с этим именем на любой глубине - прокси бывают и внутри
     ветки качества (`>=DX90 { Proxies { … } }`)"""

@@ -53,3 +53,32 @@ def test_detail_alone_is_not_an_animation():
                           '{ "animatedtexturevar" "$detail" "animatedtextureframerate" 30 } } }')
     assert vmt_parse.basetexture_fps(doc) is None
     assert 'scroll' not in vmt_render.from_doc(doc).as_dict()
+
+
+# Линза Гипноглаза (sum20_spectre_cles_style2_1.vmt): крутится не кадрами,
+# а поворотом текстуры
+HYPNO_LENS = '''"VertexLitGeneric"
+{
+\t"$angle" "0.000000"
+\t"$translate" "[0.0 0.0]"
+\t"$center" "[0.5 0.5]"
+\t"proxies"
+\t{
+\t\t"LinearRamp" { "rate" "-360" "initialValue" "0.000000" "resultVar" "$angle" }
+\t\t"TextureTransform" { "translateVar" "$translate" "rotateVar" "$angle"
+\t\t\t"centerVar" "$center" "resultVar" "$basetexturetransform" }
+\t}
+}
+'''
+
+
+def test_spin_comes_from_texture_transform_and_its_ramp():
+    doc = vmt_parse.parse(HYPNO_LENS)
+    assert vmt_parse.basetexture_spin(doc) == (-360.0, 0.0, 0.5, 0.5)
+    assert vmt_render.from_doc(doc).as_dict()['spin'] == [-360.0, 0.0, 0.5, 0.5]
+
+
+def test_transform_without_ramp_does_not_spin():
+    doc = vmt_parse.parse(HYPNO_LENS.replace('"resultVar" "$angle"', '"resultVar" "$other"'))
+    assert vmt_parse.basetexture_spin(doc) is None
+    assert 'spin' not in vmt_render.from_doc(doc).as_dict()

@@ -61,6 +61,8 @@ class RenderSpec:
     two_sided: bool = False
     #: Прокси TextureScroll: (повторов в секунду, угол в градусах)
     scroll: Optional[Tuple[float, float]] = None
+    #: Поворот TextureTransform + LinearRamp: (град/с, начальный угол, центр u, v)
+    spin: Optional[Tuple[float, float, float, float]] = None
 
     @property
     def is_transparent(self) -> bool:
@@ -71,7 +73,7 @@ class RenderSpec:
     def is_plain(self) -> bool:
         """Ничего особенного - вьюверу можно не передавать"""
         return (self.blend == BLEND_OPAQUE and self.opacity >= 1.0
-                and not self.two_sided and not self.scroll)
+                and not self.two_sided and not self.scroll and not self.spin)
 
     def as_dict(self) -> dict:
         """Компактный JSON для вьювера (только значимые поля)"""
@@ -84,6 +86,8 @@ class RenderSpec:
             out["twoSided"] = True
         if self.scroll:
             out["scroll"] = list(self.scroll)
+        if self.spin:
+            out["spin"] = list(self.spin)
         return out
 
 
@@ -132,4 +136,5 @@ def from_doc(doc: vmt_parse.VmtDoc) -> RenderSpec:
         alpha_test=alpha_test,
         two_sided=doc.flag("nocull"),
         scroll=vmt_parse.basetexture_scroll(doc),
+        spin=vmt_parse.basetexture_spin(doc),
     )

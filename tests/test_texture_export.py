@@ -48,12 +48,28 @@ class ExportImageTests(unittest.TestCase):
         png = texture_export.export_image(src, self.dir, 'a', 'PNG')
         jpg = texture_export.export_image(src, self.dir, 'a', 'JPG')
         tga = texture_export.export_image(src, self.dir, 'a', 'TGA')
-        # VTF в настройках - всё равно картинка для графического редактора
-        vtf = texture_export.export_image(src, self.dir, 'b', 'VTF')
         self.assertEqual(Image.open(png).getpixel((0, 0)), (255, 0, 0, 128))
         self.assertEqual(Image.open(jpg).mode, 'RGB')
         self.assertEqual(Image.open(tga).getpixel((0, 0))[3], 128)
-        self.assertEqual(vtf.suffix, '.png')
+
+    def test_vtf_follows_the_setting(self):
+        """Регресс: при формате VTF в настройках экспорт писал PNG"""
+        from srctools.vtf import VTF
+        clear = texture_export.export_image(
+            _png(self.dir / 'a.png', (255, 0, 0, 128)), self.dir, 'a', 'VTF')
+        solid = texture_export.export_image(
+            _png(self.dir / 'b.png', (0, 255, 0, 255)), self.dir, 'b', 'VTF')
+        self.assertEqual(clear.suffix, '.vtf')
+        with open(clear, 'rb') as fh:
+            self.assertEqual(VTF.read(fh).format.name, 'DXT5')
+        with open(solid, 'rb') as fh:
+            self.assertEqual(VTF.read(fh).format.name, 'DXT1')
+
+    def test_game_vtf_is_copied_as_is(self):
+        game = self.dir / 'game.vtf'
+        game.write_bytes(b'VTF\0 game bytes')
+        out = texture_export.export_image(str(game), self.dir / 'out', 'gun', 'VTF')
+        self.assertEqual(out.read_bytes(), game.read_bytes())
 
     def test_png_bytes_source(self):
         buf = io.BytesIO()

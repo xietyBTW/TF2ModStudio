@@ -2,20 +2,21 @@
 Одна текстура карточки - в папку экспорта
 
 Источник - картинка, которую приложение уже показывает: файл на диске или
-байты PNG. VTF здесь не пишем: текстуру карточки выгружают, чтобы открыть в
-графическом редакторе, поэтому при формате экспорта VTF сохраняем PNG
+байты PNG. Формат - из настроек. VTF игры отдаём файлом как есть, остальное
+сжимаем в DXT: DXT5, если в альфе что-то есть, иначе DXT1
 """
 
 from __future__ import annotations
 
 import io
 import re
+import shutil
 from pathlib import Path
 from typing import Union
 
 from PIL import Image
 
-_EXT = {'PNG': 'png', 'TGA': 'tga', 'JPG': 'jpg', 'JPEG': 'jpg'}
+_EXT = {'PNG': 'png', 'TGA': 'tga', 'JPG': 'jpg', 'JPEG': 'jpg', 'VTF': 'vtf'}
 
 
 def file_stem(name: str) -> str:
@@ -52,8 +53,16 @@ def export_image(source: Union[str, bytes], folder, name: str, fmt: str = 'PNG')
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     target = free_path(folder, file_stem(name), ext)
+    if ext == 'vtf' and isinstance(source, str) and source.lower().endswith('.vtf'):
+        shutil.copyfile(source, target)
+        return target
     with _open(source) as img:
-        if ext == 'jpg':
+        if ext == 'vtf':
+            from src.services import vtf_writer
+            rgba = img.convert('RGBA')
+            opaque = rgba.getchannel('A').getextrema()[0] == 255
+            vtf_writer.write_vtf(rgba, target, 'DXT1' if opaque else 'DXT5')
+        elif ext == 'jpg':
             img.convert('RGB').save(target, quality=95)
         else:
             img.convert('RGBA').save(target)

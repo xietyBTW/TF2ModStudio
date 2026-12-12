@@ -1,6 +1,6 @@
-﻿; Установщик Tf2SkinGenerator: ОДИН файл, приложение внутри.
+﻿; Установщик TF2 Mod Studio: ОДИН файл, приложение внутри.
 ;
-; Чем отличается от прежнего Tf2SkinGenerator.iss: тот был загрузчиком —
+; Чем отличается от прежнего установщика: тот был загрузчиком —
 ; сам весил 2 МБ, а во время установки качал zip с GitHub. Значит:
 ;   * в релизе приходилось держать два файла и не путать их местами;
 ;   * установка требовала сети и умела сорваться на середине;
@@ -10,16 +10,16 @@
 ;
 ; Собирается не руками, а через build-release.ps1 — он передаёт сюда версию и
 ; папку с готовой сборкой:
-;   ISCC.exe /DAppVersion=1.0.4 /DPayloadDir=<...\dist\Tf2SkinGenerator> ...
+;   ISCC.exe /DAppVersion=1.0.4 /DPayloadDir=<...\build\release\TF2ModStudio> ...
 
-; AppName - внутреннее имя: мьютекс, папка установки и папка данных
-; (src/shared/paths.py). Смена отрезала бы установленные копии от их данных.
-; Человек видит AppDisplayName: ярлыки, мастер, «Программы и компоненты»
-#define AppName "Tf2SkinGenerator"
+; AppName - имя без пробелов: мьютекс, папка установки и папка данных
+; (src/shared/paths.py). AppDisplayName - в ярлыках, мастере и «Программах и
+; компонентах»
+#define AppName "TF2ModStudio"
 #define AppDisplayName "TF2 Mod Studio"
 #define AppPublisher "xietyBTW"
 #define AppURL "https://github.com/xietyBTW/TF2ModStudio"
-#define AppExe "Tf2SkinGenerator.exe"
+#define AppExe "TF2ModStudio.exe"
 ; Имя файла установщика в релизе. По нему его находит обновление из
 ; приложения (ASSET_NAME в src/services/update_checker.py)
 #ifndef ReleaseName
@@ -36,7 +36,7 @@
   #define AppVersion "0.0.0"
 #endif
 #ifndef PayloadDir
-  #define PayloadDir "..\dist\Tf2SkinGenerator"
+  #define PayloadDir "..\build\release\TF2ModStudio"
 #endif
 
 [Setup]
@@ -103,8 +103,8 @@ english.RemoveDataGroup=When uninstalling:
 english.RemoveData=Also delete my works, mods and settings
 russian.RemoveDataGroup=При удалении программы:
 russian.RemoveData=Удалить и мои работы, моды и настройки
-english.DirNotWritable=You can't write to this folder without administrator rights:%n%n%1%n%nChoose a folder in your user profile or on another drive, for example D:\Games\Tf2SkinGenerator.
-russian.DirNotWritable=В эту папку нельзя записывать без прав администратора:%n%n%1%n%nВыберите папку в своём профиле или на другом диске, например D:\Games\Tf2SkinGenerator.
+english.DirNotWritable=You can't write to this folder without administrator rights:%n%n%1%n%nChoose a folder in your user profile or on another drive, for example D:\Games\TF2ModStudio.
+russian.DirNotWritable=В эту папку нельзя записывать без прав администратора:%n%n%1%n%nВыберите папку в своём профиле или на другом диске, например D:\Games\TF2ModStudio.
 english.WebView2Group=Missing component:
 english.WebView2Task=Download and install Microsoft Edge WebView2 from Microsoft (needed for the app window)
 english.WebView2Installing=Installing Microsoft Edge WebView2...
@@ -116,7 +116,7 @@ russian.WebView2Failed=Не удалось скачать Microsoft Edge WebView
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-; Работы, моды, настройки и кэш лежат в %LOCALAPPDATA%\Tf2SkinGenerator, а не
+; Работы, моды, настройки и кэш лежат в %LOCALAPPDATA%\TF2ModStudio, а не
 ; в папке установки (см. src/shared/paths.py). Обычное удаление их не трогает,
 ; эта галка — способ снести всё вместе с программой.
 Name: "removedata"; Description: "{cm:RemoveData}"; GroupDescription: "{cm:RemoveDataGroup}"; Flags: unchecked
@@ -132,11 +132,6 @@ Name: "webview2"; Description: "{cm:WebView2Task}"; GroupDescription: "{cm:WebVi
 ; Данные человека здесь не лежат — они в %LOCALAPPDATA%.
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\tools"
-; Ярлыки под прежним названием: новые создаются под AppDisplayName, а
-; старые Inno сам не убирает, и значков стало бы два. Портативная копия
-; ярлыков не заводит, и чужие (установленной) ей трогать нельзя
-Type: files; Name: "{group}\{#AppName}.lnk"; Check: not IsPortable
-Type: files; Name: "{autodesktop}\{#AppName}.lnk"; Check: not IsPortable
 
 [Files]
 ; Вся собранная папка целиком. PayloadDir приходит от build-release.ps1.
@@ -165,7 +160,7 @@ Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent;
 Type: files; Name: "{app}\tf2sg.log"
 Type: files; Name: "{app}\tf2sg.log.*"
 Type: files; Name: "{app}\tf2sg_crash.log"
-; Данные прежних версий, до переезда в %LOCALAPPDATA% (см. migrate_legacy_data).
+; Данные рядом с программой, если LOCALAPPDATA не задан (см. data_dir).
 Type: filesandordirs; Name: "{app}\config"; Tasks: removedata
 Type: filesandordirs; Name: "{app}\export"; Tasks: removedata
 Type: filesandordirs; Name: "{app}\work"; Tasks: removedata
@@ -173,9 +168,6 @@ Type: filesandordirs; Name: "{app}\mods"; Tasks: removedata
 Type: filesandordirs; Name: "{app}\cache"; Tasks: removedata
 ; Работы, моды, настройки и кэш нынешних версий.
 Type: filesandordirs; Name: "{localappdata}\{#AppName}"; Tasks: removedata
-; Кэш разобранных моделей прежних версий, до переезда в папку данных (см.
-; migrate_legacy_data). Это только кэш, убираем всегда
-Type: filesandordirs; Name: "{%USERPROFILE}\.tf2skingen_cache"
 ; Папку убираем, только если она пуста: человек мог поставить программу в уже
 ; существующую папку, и её содержимое не наше.
 Type: dirifempty; Name: "{app}"

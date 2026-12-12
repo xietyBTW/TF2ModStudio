@@ -108,5 +108,5 @@ class GoneClientTest(unittest.TestCase):
         h.client_address = ("127.0.0.1", 0)
         h.send_response = h.send_header = h.end_headers = lambda *a, **k: None
         with patch.dict(devserver.ALLOWED, {"ping_gone": lambda: 1}), \
-                self.assertNoLogs("tf2_skin_generator.frontend.server", level="ERROR"):
+                self.assertNoLogs("tf2modstudio.frontend.server", level="ERROR"):
             h.do_POST()

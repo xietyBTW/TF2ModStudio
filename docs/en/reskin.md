@@ -111,7 +111,7 @@ Click **Build VPK** in the bottom right corner. While the build runs, the button
 | **No changes** | There's no image of yours, no VMT edit, no material maps, no custom model. | **Build anyway** builds a mod with the game's own look, which is useful for testing paths. |
 | **Custom model for the "part" part** | Only with a [custom model](custom-models.md) when the weapon has extra model states. | Keep the game part or choose an SMD for it. |
 
-When the build is done, the bottom bar shows **VPK successfully created** with the full path to the file. If something needs your attention, the warnings are listed under it. The file is in the export folder, which you can open with **Tools → Open export folder**. In the installed app it is `%LOCALAPPDATA%\Tf2SkinGenerator\export` unless you chose another folder in the settings.
+When the build is done, the bottom bar shows **VPK successfully created** with the full path to the file. If something needs your attention, the warnings are listed under it. The file is in the export folder, which you can open with **Tools → Open export folder**. In the installed app it is `%LOCALAPPDATA%\TF2ModStudio\export` unless you chose another folder in the settings.
 
 If the build fails, a window explains what went wrong in plain words. **Technical details** shows the original error message, **Open the log** opens the folder with `tf2sg.log`, and **Copy** puts the whole thing on the clipboard for a bug report.
 

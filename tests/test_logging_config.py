@@ -21,7 +21,7 @@ class LoggingConfigTests(unittest.TestCase):
 
     def test_get_logger_name(self):
         logger = get_logger("module")
-        self.assertTrue(logger.name.endswith("tf2_skin_generator.module"))
+        self.assertTrue(logger.name.endswith("tf2modstudio.module"))
 
 
 if __name__ == "__main__":

@@ -9,12 +9,12 @@
 from typing import Optional
 
 
-class TF2SkinGeneratorError(Exception):
+class TF2ModStudioError(Exception):
     """Базовое исключение приложения"""
     pass
 
 
-class RequiredFileMissingError(TF2SkinGeneratorError, FileNotFoundError):
+class RequiredFileMissingError(TF2ModStudioError, FileNotFoundError):
     """
     Необходимый для работы файл не найден
 
@@ -28,7 +28,7 @@ class RequiredFileMissingError(TF2SkinGeneratorError, FileNotFoundError):
         super().__init__(message)
 
 
-class VTFCreationError(TF2SkinGeneratorError):
+class VTFCreationError(TF2ModStudioError):
     """Ошибка создания VTF файла"""
     def __init__(self, command: str, stdout: str = "", stderr: str = ""):
         self.command = command
@@ -42,7 +42,7 @@ class VTFCreationError(TF2SkinGeneratorError):
         super().__init__(message)
 
 
-class FileLockedError(TF2SkinGeneratorError):
+class FileLockedError(TF2ModStudioError):
     """Файл занят другим процессом (Windows не даёт его перезаписать)
 
     Отдельно от прочих ошибок сборки: причина всегда одна и чинится не
@@ -55,7 +55,7 @@ class FileLockedError(TF2SkinGeneratorError):
         super().__init__(message or f"Файл занят другим процессом: {file_path}")
 
 
-class VPKCreationError(TF2SkinGeneratorError):
+class VPKCreationError(TF2ModStudioError):
     """Ошибка создания VPK файла"""
     def __init__(self, stdout: str = "", stderr: str = ""):
         self.stdout = stdout

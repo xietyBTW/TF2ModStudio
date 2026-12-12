@@ -70,7 +70,7 @@ _SETUP_FLAGS = ("/SILENT", "/NOCANCEL", "/RESTARTAPPLICATIONS")
 #: не трогает). Обновляется она тем же Setup.exe в портативном режиме: он
 #: подменяет файлы в ЭТОЙ папке и не оставляет следов - ни ярлыков, ни
 #: записи в «Программах и компонентах», ни деинсталлятора (см. /PORTABLE в
-#: installer/Tf2SkinGenerator-bundle.iss)
+#: installer/TF2ModStudio-bundle.iss)
 PORTABLE_MARKER = "PORTABLE"
 
 #: Сколько ждать перед запуском установщика. Приложение за это время успевает

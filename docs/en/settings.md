@@ -98,8 +98,8 @@ The program files and your data live in different places. An update replaces the
 
 | What | Installed or portable app | Running from source |
 |---|---|---|
-| Program | `%LOCALAPPDATA%\Programs\Tf2SkinGenerator` by default, or the folder you unzipped | the repository |
-| Your data | `%LOCALAPPDATA%\Tf2SkinGenerator` | the repository folder |
+| Program | `%LOCALAPPDATA%\Programs\TF2ModStudio` by default, or the folder you unzipped | the repository |
+| Your data | `%LOCALAPPDATA%\TF2ModStudio` | the repository folder |
 
 Inside the data folder:
 
@@ -116,8 +116,6 @@ Inside the data folder:
 | `tf2sg_crash.log` | Stack traces of native crashes, if there ever were any. |
 
 The model cache is limited to about 1 GB. When it grows past that, the entries used least recently are removed. Entries are also rebuilt by themselves when the game updates its archives.
-
-Earlier versions kept data next to the program. The first launch of a newer version moves `config`, `work`, `mods`, `export` and `cache` into the data folder, unless they're already there. The model cache moves there too from `%USERPROFILE%\.tf2skingen_cache`, where it used to live.
 
 The data folder path and the size of works, mods and cache are shown in the settings on the Maintenance tab, next to an Open folder button.
 

@@ -83,8 +83,8 @@ def main():
             logger.info("Приложение уже запущено - выходим")
             return
 
-        # Данные прежних версий лежали рядом с .exe. Переносим один раз, до
-        # первого обращения к config/ и work/
+        # Данные под прежним именем приложения переносим до первого
+        # обращения к config/ и work/
         paths.migrate_legacy_data()
 
         DirectoryPaths.ensure_exists()

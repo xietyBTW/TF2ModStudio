@@ -3,7 +3,7 @@
 
 Две задачи, одна и та же строчка Windows API
 
-1. Установщик. В installer/*.iss стоит ``AppMutex=Tf2SkinGenerator``. По
+1. Установщик. В installer/*.iss стоит ``AppMutex=TF2ModStudio``. По
    документации Inno это работает только если САМО приложение создаёт мьютекс
    с таким именем, без него установка (в том числе тихая - та, на которой
    держится автообновление) молча пыталась бы заменить занятые файлы
@@ -30,7 +30,7 @@ from src.shared.logging_config import get_logger
 logger = get_logger(__name__)
 
 #: То же имя, что AppMutex в installer/*.iss
-MUTEX_NAME = "Tf2SkinGenerator"
+MUTEX_NAME = "TF2ModStudio"
 
 _ERROR_ALREADY_EXISTS = 183
 

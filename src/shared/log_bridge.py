@@ -61,7 +61,7 @@ class RingHandler(logging.Handler):
                 "seq": self._seq,
                 "time": record.created,
                 "level": record.levelname,
-                # Полное имя логгера длинное («tf2_skin_generator.src.services.
+                # Полное имя логгера длинное («tf2modstudio.src.services.
                 # vpk_service»), странице интересен хвост
                 "source": record.name.rsplit(".", 1)[-1],
                 "text": text,
@@ -100,7 +100,7 @@ _handler: Optional[RingHandler] = None
 _attach_lock = threading.Lock()
 
 
-def attach(logger_name: str = "tf2_skin_generator") -> RingHandler:
+def attach(logger_name: str = "tf2modstudio") -> RingHandler:
     """
     Вешает кольцо на логгер приложения. Повторный вызов ничего не делает
 

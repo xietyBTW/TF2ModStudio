@@ -38,16 +38,10 @@ logger = get_logger(__name__)
 
 #: Имя папки в %LOCALAPPDATA%. Совпадает с AppName в installer/*.iss - по нему
 #: же человек найдёт свои работы руками, если понадобится
-APP_DIR_NAME = "Tf2SkinGenerator"
+APP_DIR_NAME = "TF2ModStudio"
 
-#: Что переносим из папки установки при первом запуске новой версии. Только
-#: данные человека и кэш; tools/ и код остаются на месте
-_LEGACY_DIRS = ("config", "work", "mods", "export", "cache")
-
-#: Прежние версии клали часть кэша в профиль, мимо папки данных: его не видно
-#: в приложении и не убирает ни деинсталлятор, ни удаление папки данных
-_HOME_CACHE = Path.home() / ".tf2skingen_cache"
-_HOME_CACHE_ITEMS = ("decompiled", "particle_attr_catalog.json")
+#: Папка данных до переименования приложения
+_OLD_APP_DIR_NAME = "Tf2SkinGenerator"
 
 
 def is_frozen() -> bool:
@@ -70,7 +64,7 @@ def data_dir() -> Path:
     """
     Папка данных человека. Пишем только сюда
 
-    В собранном приложении - ``%LOCALAPPDATA%\\Tf2SkinGenerator``. Если
+    В собранном приложении - ``%LOCALAPPDATA%\\TF2ModStudio``. Если
     LOCALAPPDATA почему-то не задан (запуск из-под службы, урезанное
     окружение), падать нельзя: возвращаемся к папке рядом с .exe
     """
@@ -105,36 +99,31 @@ def export_dir() -> Path:
 
 def migrate_legacy_data() -> None:
     """
-    Переносит данные из папки установки в папку данных - один раз
+    Переносит папку данных со старым именем приложения в новую
 
-    Нужно ровно для тех, кто ставил прежние версии: их config/, work/ и mods/
-    лежат рядом с .exe и первое же обновление их потеряет. Туда же кэш из
-    профиля (``~/.tf2skingen_cache``). Переносим только то, чего ещё нет в
-    новом месте: повторный запуск ничего не перетирает, а сбой на одном пункте
-    не мешает остальным
+    По пунктам, а не одним переименованием: новая папка уже может быть -
+    её заводит профиль WebView2 запуска из исходников. Что уже есть в новом
+    месте, не трогаем, сбой на одном пункте не мешает остальным
 
-    Из исходников не переносим: там папка данных - репозиторий, часто на
-    другом диске, и гигабайт кэша копировался бы, а не переименовывался
+    Из исходников не переносим: там папка данных - репозиторий
     """
-    if not is_frozen():
+    base = os.environ.get("LOCALAPPDATA")
+    if not is_frozen() or not base:
         return
-    target_root = data_dir()
-    moves = [(_HOME_CACHE / name, target_root / "cache" / name)
-             for name in _HOME_CACHE_ITEMS]
-    if install_dir().resolve() != target_root.resolve():
-        moves = [(install_dir() / name, target_root / name)
-                 for name in _LEGACY_DIRS] + moves
-
-    for source, target in moves:
-        if not source.exists() or target.exists():
+    old_root, new_root = Path(base) / _OLD_APP_DIR_NAME, data_dir()
+    if not old_root.is_dir():
+        return
+    new_root.mkdir(parents=True, exist_ok=True)
+    for source in old_root.iterdir():
+        target = new_root / source.name
+        if target.exists():
             continue
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(source), str(target))
-            logger.info(f"Данные перенесены: {source} -> {target}")
         except OSError as exc:                       # занято, нет прав - не фатально
             logger.warning(f"Не удалось перенести {source}: {exc}")
     try:
-        _HOME_CACHE.rmdir()                          # только пустую
+        old_root.rmdir()                             # только пустую
+        logger.info(f"Данные перенесены: {old_root} -> {new_root}")
     except OSError:
         pass

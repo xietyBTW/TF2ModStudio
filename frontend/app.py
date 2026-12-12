@@ -234,7 +234,8 @@ def _open_browser_app(url: str) -> bool:
         return False
     # Свой профиль: иначе окно прилипает к уже открытому браузеру пользователя
     # и закрывается вместе с ним
-    profile = Path(os.environ.get("LOCALAPPDATA", ".")) / "tf2skingen" / "webview"
+    from src.shared.paths import APP_DIR_NAME
+    profile = Path(os.environ.get("LOCALAPPDATA", ".")) / APP_DIR_NAME / "browser"
     profile.mkdir(parents=True, exist_ok=True)
     proc = subprocess.Popen([
         exe, f"--app={url}",

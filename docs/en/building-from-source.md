@@ -82,7 +82,7 @@ src/
 tools/                    bundled third-party tools
 tests/                    the test suite
 scripts/                  maintenance: coverage gate, frontend check, data table builders, meshoptimizer build
-Tf2SkinGenerator.spec     PyInstaller spec: the single source of what goes into the build
+TF2ModStudio.spec         PyInstaller spec: the single source of what goes into the build
 build-release.ps1         release script
 ```
 
@@ -98,7 +98,7 @@ build-release.ps1         release script
 
 **Layers.** `domain` imports nothing from `app` or `services`, and `services` imports nothing from `app`. `tests/test_layer_boundaries.py` enforces this by parsing the imports.
 
-**Two roots on disk.** `src/shared/paths.py` separates `install_dir()`, the program files, which are read-only because an update replaces them, from `data_dir()`, where everything the app writes goes. In the built app the data folder is `%LOCALAPPDATA%\Tf2SkinGenerator`; from source both are the current folder. New code that writes files must go through `data_dir()`.
+**Two roots on disk.** `src/shared/paths.py` separates `install_dir()`, the program files, which are read-only because an update replaces them, from `data_dir()`, where everything the app writes goes. In the built app the data folder is `%LOCALAPPDATA%\TF2ModStudio`; from source both are the current folder. New code that writes files must go through `data_dir()`.
 
 **The build pipeline.** A skin build decompiles the item with Crowbar (the result is cached in `cache\decompiled` in the data folder), patches the QC so its materials point into the sv_pure bypass folder, converts images to VTF with srctools, writes the VMTs, compiles the model with `studiomdl` and packs the folder with `vpk.exe`. `BuildRequest` describes a build, `BuildWorker` runs it in a thread, `VPKService` does the work.
 
@@ -137,14 +137,14 @@ Without `-Version` it asks for one (Enter keeps the current version); `-SkipDeps
 
 1. Writes the version into `src/shared/version.py`, the single source of the version for the app, the update check and the installer.
 2. Installs the dependencies and PyInstaller into `.venv` and checks that pywebview is importable.
-3. Builds the app with PyInstaller from `Tf2SkinGenerator.spec` (one folder, no console) into `build\release\`.
+3. Builds the app with PyInstaller from `TF2ModStudio.spec` (one folder, no console) into `build\release\`.
 4. Copies `tools\` next to the executable, leaving out scratch folders and the game content that must not be redistributed.
 5. Refuses to continue if a personal `app_config.json` slipped into the build.
 6. Builds the installer with Inno Setup, then the zip, and prints the SHA-256 of the installer.
 
 Both files end up in `installer\Output\`.
 
-The Inno Setup script (`installer\Tf2SkinGenerator-bundle.iss`) and the app icon (`installer\assets\icon.ico`) are in the `installer/` folder. Both the release script and the PyInstaller spec use them.
+The Inno Setup script (`installer\TF2ModStudio-bundle.iss`) and the app icon (`installer\assets\icon.ico`) are in the `installer/` folder. Both the release script and the PyInstaller spec use them.
 
 After the script:
 

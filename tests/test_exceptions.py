@@ -1,7 +1,7 @@
 import unittest
 
 from src.shared.exceptions import (
-    TF2SkinGeneratorError,
+    TF2ModStudioError,
     RequiredFileMissingError,
     VTFCreationError,
     VPKCreationError,
@@ -22,7 +22,7 @@ class ExceptionsTests(unittest.TestCase):
         """except FileNotFoundError должен ловить кастомный тип"""
         err = RequiredFileMissingError("path.txt")
         self.assertIsInstance(err, FileNotFoundError)
-        self.assertIsInstance(err, TF2SkinGeneratorError)
+        self.assertIsInstance(err, TF2ModStudioError)
 
     def test_vtf_creation_error(self):
         err = VTFCreationError("cmd", stdout="out", stderr="err")

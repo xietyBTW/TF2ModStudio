@@ -59,7 +59,7 @@ def setup_logging(
     )
     
     # Получаем корневой logger
-    logger = logging.getLogger('tf2_skin_generator')
+    logger = logging.getLogger('tf2modstudio')
     logger.setLevel(getattr(logging, log_level.upper(), logging.INFO))
     
     # Очищаем существующие handlers
@@ -107,7 +107,7 @@ def set_debug(enabled: bool) -> None:
     Нужно настройке «Режим отладки», иначе logger.debug молчал бы при любом её
     положении. Перезапуск для смены уровня не нужен: логгер один и живёт весь сеанс
     """
-    logging.getLogger('tf2_skin_generator').setLevel(
+    logging.getLogger('tf2modstudio').setLevel(
         logging.DEBUG if enabled else logging.INFO)
 
 
@@ -121,9 +121,9 @@ def get_logger(name: str) -> logging.Logger:
     Returns:
         Logger для модуля
     """
-    base_logger = logging.getLogger('tf2_skin_generator')
+    base_logger = logging.getLogger('tf2modstudio')
     if not base_logger.handlers:
         base_logger.addHandler(logging.NullHandler())
         base_logger.propagate = False
-    return logging.getLogger(f'tf2_skin_generator.{name}')
+    return logging.getLogger(f'tf2modstudio.{name}')
 

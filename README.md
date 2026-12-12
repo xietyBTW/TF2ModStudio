@@ -35,10 +35,10 @@ Download the latest release from the [Releases page](https://github.com/xietyBTW
 
 | File | What it is |
 |---|---|
-| `TF2ModStudio-Setup.exe` | The installer. It doesn't ask for administrator rights and installs for the current user, by default into `%LOCALAPPDATA%\Programs\Tf2SkinGenerator`. |
-| `TF2ModStudio-portable.zip` | The same app as a plain folder. Unzip it into any folder you can write to and run `Tf2SkinGenerator.exe`. |
+| `TF2ModStudio-Setup.exe` | The installer. It doesn't ask for administrator rights and installs for the current user, by default into `%LOCALAPPDATA%\Programs\TF2ModStudio`. |
+| `TF2ModStudio-portable.zip` | The same app as a plain folder. Unzip it into any folder you can write to and run `TF2ModStudio.exe`. |
 
-Both versions update from inside the app: **Settings → Check for updates**. Your works, imported mods, settings and the export folder are stored in `%LOCALAPPDATA%\Tf2SkinGenerator`, apart from the program files, so updating or reinstalling doesn't touch them. This holds for the portable version too.
+Both versions update from inside the app: **Settings → Check for updates**. Your works, imported mods, settings and the export folder are stored in `%LOCALAPPDATA%\TF2ModStudio`, apart from the program files, so updating or reinstalling doesn't touch them. This holds for the portable version too.
 
 ## First launch
 

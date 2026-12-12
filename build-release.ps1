@@ -6,7 +6,7 @@
 # в src\services\update_checker.py), качает, сверяет SHA-256 и запускает тихо.
 # Zip — та же сборка для тех, кто не хочет ставить: распаковал и запустил.
 # Обновляется он тем же установщиком в портативном режиме (см. /PORTABLE в
-# installer\Tf2SkinGenerator-bundle.iss), поэтому второго файла апдейтеру не
+# installer\TF2ModStudio-bundle.iss), поэтому второго файла апдейтеру не
 # нужно; отличает портативную копию файл-маркер PORTABLE в корне zip.
 #
 # Запуск:
@@ -25,19 +25,18 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# Внутреннее имя: .exe, спека, установщик, папка данных. Не менять, иначе
-# установленные копии потеряют свои данные
-$AppName      = "Tf2SkinGenerator"
-# Имя файлов релиза. Его ищет обновление из приложения (ASSET_NAME в
-# src\services\update_checker.py), установщик получает его через /DReleaseName
-$ReleaseName  = "TF2ModStudio"
+# Имя спеки, установщика, .exe, папки сборки и файлов релиза. Файл установщика
+# ищет обновление из приложения (ASSET_NAME в src\services\update_checker.py),
+# установщик получает имя через /DReleaseName
+$AppName      = "TF2ModStudio"
+$ReleaseName  = $AppName
 $Root         = $PSScriptRoot
 $VenvPython   = Join-Path $Root ".venv\Scripts\python.exe"
 $SpecFile     = Join-Path $Root "$AppName.spec"
 $VersionFile  = Join-Path $Root "src\shared\version.py"
 $IssFile      = Join-Path $Root "installer\$AppName-bundle.iss"
 # Промежуточные папки — свои, чтобы не задеть dist\ с прошлыми сборками.
-$PayloadDir   = Join-Path $Root "build\release\$AppName"
+$PayloadDir   = Join-Path $Root "build\release\$ReleaseName"
 $WorkDir      = Join-Path $Root "build\release-work"
 $SetupPath    = Join-Path $Root "installer\Output\$ReleaseName-Setup.exe"
 $ZipPath      = Join-Path $Root "installer\Output\$ReleaseName-portable.zip"
@@ -87,7 +86,7 @@ function Invoke-Native {
     if ($LASTEXITCODE -ne 0) { Fail "$What (код $LASTEXITCODE)" }
 }
 
-Write-Host "=== Сборка релиза $AppName ===" -ForegroundColor Green
+Write-Host "=== Сборка релиза $ReleaseName ===" -ForegroundColor Green
 
 # ── Проверки окружения ──────────────────────────────────────────────────────
 if (-not (Test-Path $VenvPython)) { Fail "нет .venv — создайте: python -m venv .venv" }
@@ -167,7 +166,7 @@ Invoke-Native $VenvPython @(
     "--distpath", (Join-Path $Root "build\release"), "--workpath", $WorkDir
 ) "PyInstaller не собрал приложение"
 
-$ExePath = Join-Path $PayloadDir "$AppName.exe"
+$ExePath = Join-Path $PayloadDir "$ReleaseName.exe"
 if (-not (Test-Path $ExePath)) { Fail "после сборки нет $ExePath" }
 
 # ── Инструменты рядом с .exe ────────────────────────────────────────────────

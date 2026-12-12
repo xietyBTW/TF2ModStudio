@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 """
-Сборка Tf2SkinGenerator.
+Сборка TF2 Mod Studio.
 
 Интерфейс — веб-страница в окне WebView2 (pywebview). Раньше здесь была
 длинная чистка PySide6: из 424 МБ дистрибутива 349 МБ занимал Qt, из них
@@ -78,6 +78,36 @@ def _drop(entry) -> bool:
 a.binaries = [e for e in a.binaries if not _drop(e)]
 a.datas = [e for e in a.datas if not _drop(e)]
 
+
+def _version_info():
+    """
+    Сведения о файле: без них диспетчер задач, панель задач и закреплённый
+    значок подписывают программу именем exe. Версию берём из version.py
+    """
+    import re
+    from PyInstaller.utils.win32 import versioninfo as vi
+
+    text = open('src\\shared\\version.py', encoding='utf-8-sig').read()
+    version = re.search(r'__version__\s*=\s*"([\d.]+)"', text).group(1)
+    nums = tuple(int(n) for n in version.split('.')) + (0,)
+    strings = {
+        'CompanyName': 'xietyBTW',
+        'FileDescription': 'TF2 Mod Studio',
+        'FileVersion': version,
+        'InternalName': 'TF2ModStudio',
+        'OriginalFilename': 'TF2ModStudio.exe',
+        'ProductName': 'TF2 Mod Studio',
+        'ProductVersion': version,
+    }
+    return vi.VSVersionInfo(
+        ffi=vi.FixedFileInfo(filevers=nums, prodvers=nums),
+        kids=[
+            vi.StringFileInfo([vi.StringTable('040904B0', [
+                vi.StringStruct(k, v) for k, v in strings.items()])]),
+            vi.VarFileInfo([vi.VarStruct('Translation', [0x0409, 1200])]),
+        ])
+
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -85,7 +115,8 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='Tf2SkinGenerator',
+    name='TF2ModStudio',
+    version=_version_info(),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -106,5 +137,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='Tf2SkinGenerator',
+    name='TF2ModStudio',
 )

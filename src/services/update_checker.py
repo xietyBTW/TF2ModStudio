@@ -77,10 +77,17 @@ PORTABLE_MARKER = "PORTABLE"
 #: закрыться и отпустить мьютекс и свои файлы - иначе Setup упрётся в занятые
 #: .exe и .dll (см. AppMutex в installer/*.iss)
 #:
-#: Пауза делается через `ping -n`, а не через `timeout`: у отвязанного процесса
-#: нет консоли, а timeout.exe в таком окружении отказывается работать («Input
-#: redirection is not supported»). ping ждёт одинаково в любом
+#: Пауза делается через `ping -n`, а не через `timeout`: timeout.exe без
+#: настоящего ввода отказывается работать («Input redirection is not
+#: supported»). ping ждёт одинаково в любом окружении
 _HANDOFF_DELAY_SEC = 3
+
+#: CREATE_NO_WINDOW, а не DETACHED_PROCESS: у отвязанного cmd нет консоли, и
+#: Windows открывала для ping.exe новое чёрное окно - человек видел консоль
+#: посреди обновления. Со скрытой консолью ping наследует её и окна нет.
+#: Процесс и так переживает наш выход: Windows не убивает детей вместе с
+#: родителем
+_HANDOFF_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _CHUNK = 64 * 1024
 
@@ -278,8 +285,8 @@ def install_update(setup_path: str) -> None:
     Запускает установщик отдельным процессом и оставляет его работать
 
     Ждём перед запуском: Windows не даст заменить .exe и .dll работающего
-    приложения, поэтому сначала должны закрыться мы. Отсюда `cmd /c timeout &
-    setup` - процесс отвязан от нашего (DETACHED_PROCESS) и переживёт выход
+    приложения, поэтому сначала должны закрыться мы. Отсюда `cmd /c ping &
+    setup` в скрытой консоли - он переживёт наш выход
 
     Вызывающий обязан после этого завершить приложение (см. api.install_update)
     """
@@ -300,7 +307,7 @@ def install_update(setup_path: str) -> None:
                f'"{setup}" {setup_arguments(portable)}')
     subprocess.Popen(
         command,
-        creationflags=subprocess.DETACHED_PROCESS,
+        creationflags=_HANDOFF_FLAGS,
         close_fds=True,
     )
     where = f" (портативно, в {portable})" if portable else ""

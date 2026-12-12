@@ -9,6 +9,7 @@
 import hashlib
 import io
 import json
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -109,6 +110,18 @@ class DownloadTests(unittest.TestCase):
         self.assertIsInstance(args, str, "команда должна быть одной строкой")
         self.assertIn(f'"{setup}"', args, "путь обязан быть в кавычках")
         self.assertIn("ping", args, "пауза перед запуском обязана остаться")
+
+    def test_install_shows_no_console_window(self):
+        """Регресс: с DETACHED_PROCESS ping.exe открывал чёрное окно консоли"""
+        setup = Path(self._tmp.name) / uc.ASSET_NAME
+        setup.write_bytes(b"MZ")
+
+        with patch("subprocess.Popen") as popen:
+            uc.install_update(str(setup))
+
+        flags = popen.call_args.kwargs["creationflags"]
+        self.assertTrue(flags & subprocess.CREATE_NO_WINDOW)
+        self.assertFalse(flags & subprocess.DETACHED_PROCESS)
 
 
 class PortableTests(unittest.TestCase):

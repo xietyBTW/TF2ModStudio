@@ -4,8 +4,8 @@
 персонажа на модель рук вершина едет за своей костью. Стоят они почти в одной
 позе покоя, но оси костей и сами суставы у рук свои (у пиро сдвинуты на 5
 юнитов), поэтому положение берётся у сустава рук, а разворот считается после
-того, как оси приведены к одному порядку. Руки ещё и толще персонажа: на
-столько же раздвигается ткань
+того, как оси приведены к одному порядку. Размер вещи не меняется, даже если
+рука толще персонажа: лишнее прячет `tuck`
 """
 
 from __future__ import annotations
@@ -20,12 +20,14 @@ from src.services.arm_wear.arms import Body, Links, dense
 from src.services.arm_wear.bend import FINGERS, Bend
 from src.services.arm_wear.garment import Garment
 from src.services.arm_wear.layers import Cloth, Layers
-from src.services.arm_wear.surface import SHOULDERS, along, below, from_axis, islands, nearest, skinned
+from src.services.arm_wear.limb import Limb
+from src.services.arm_wear.surface import (
+    SHOULDERS, along, below, from_axis, islands, nearest, samples, sections, skinned)
 
 #: Меньшую долю веса на руке держит туловище: такой кусок остаётся у шапки
 _ON_ARM = 0.5
 _BULGE = 1.0                # толще персонажа руки не больше чем на столько
-_SMOOTH = 12                # по скольким точкам персонажа раздвигать ткань
+_SMOOTH = 12                # по скольким точкам персонажа считать толщину
 _BLUR = 1.0
 
 
@@ -94,7 +96,7 @@ class Skin:
                 self.carry[i] = _carry(player.bones[at].world, self.joints[self.target[i]].world)
         for side in "lr":
             self._hold_palm(player, arm, side)
-        self._bulge(player)
+        self._limbs = {side: limb for side in "lr" if (limb := self._hold_limb(player, arm, side))}
         self._bend = Bend(bodies)
         self._layers = self._player_layers(player)
 
@@ -112,25 +114,42 @@ class Skin:
         palm[:3, 3] = target.mean(0) - turn @ source.mean(0)
         self.carry[self.target == arm[f"bip_hand_{side}"]] = palm
 
-    def _bulge(self, player: Garment) -> None:
-        """На сколько руки толще персонажа в каждой точке его рук"""
+    def _hold_limb(self, player: Garment, arm: Mapping[str, int], side: str) -> Optional[Limb]:
+        if not all(f"bip_{part}_{side}" in arm for part in ("upperarm", "lowerarm", "hand")):
+            return None
+        limb = Limb(samples(*self._surface())[0], {name: self.joints[b] for name, b in arm.items()}, side)
         corner, weight = self.on_arm(player.bone, player.weight)
-        point, normal = self._move(player.position[corner], player.normal[corner],
-                                   player.bone[corner], weight)
-        _u, first = np.unique(point.round(3), axis=0, return_index=True)
-        point, normal = point[first], normal[first]
-        tri, tri_normal = (np.concatenate([a.reshape(-1, 3, 3)[~b.prop()] for a, b in zip(corners, self.bodies)])
-                           for corners in ([b.position for b in self.bodies], [b.normal for b in self.bodies]))
-        height = along(point, normal, tri, tri_normal, _BULGE, _BULGE, nearest_layer=True).height
-        known = np.isfinite(height)
-        self._skin = point[known]
-        self._push = normal[known] * height[known, None]
+        body = self._move(player.position[corner], player.normal[corner], player.bone[corner], weight)
+        beyond = {part: below(self.joints, [f"bip_{part}_{side}"]) for part in ("upperarm", "lowerarm", "hand")}
+        for part, step in limb.steps(samples(*(a.reshape(-1, 3, 3) for a in body))[0]).items():
+            bones = beyond[part] - beyond["lowerarm" if part == "upperarm" else "hand"]
+            rows = np.isin(self.target, list(bones))
+            self.carry[rows] = step @ self.carry[rows]
+        return limb
+
+    def _surface(self) -> Tuple[np.ndarray, np.ndarray]:
+        """Треугольники рук и их нормали, без ракеты и прочего в кулаке"""
+        return tuple(np.concatenate([a.reshape(-1, 3, 3)[~b.prop()] for a, b in zip(corners, self.bodies)])
+                     for corners in ([b.position for b in self.bodies], [b.normal for b in self.bodies]))
 
     def _player_layers(self, player: Garment) -> Layers:
         corner, weight = self.on_arm(player.bone, player.weight)
         position, normal = player.position[corner], player.normal[corner]
-        seat, _normal = self._move(position, normal, player.bone[corner], weight)
-        return Layers(position, normal, seat + self._swell(seat), self._bend)
+        seat, seat_normal = self._move(position, normal, player.bone[corner], weight)
+        return Layers(position, normal, seat + self._bulge(seat, seat_normal), self._bend)
+
+    def _bulge(self, point: np.ndarray, normal: np.ndarray) -> np.ndarray:
+        """На сколько руки толще персонажа вокруг каждой его точки. Без этого не
+        понять, какого слоя персонажа у модели рук нет"""
+        _u, first = np.unique(point.round(3), axis=0, return_index=True)
+        height = along(point[first], normal[first], *self._surface(), _BULGE, _BULGE, nearest_layer=True).height
+        known = np.isfinite(height)
+        if not known.any():
+            return np.zeros_like(point)
+        push = normal[first][known] * height[known, None]
+        rows, gaps = nearest(point, point[first][known], _SMOOTH)
+        pull = np.exp(-((gaps - gaps.min(1, keepdims=True)) / _BLUR) ** 2)
+        return (push[rows] * pull[:, :, None]).sum(1) / pull.sum(1, keepdims=True)
 
     def on_arm(self, bone: np.ndarray, weight: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """(углы треугольников, что целиком на руке, их веса без туловища)"""
@@ -166,20 +185,29 @@ class Skin:
         position, normal = self._move(worn, normal, bone, weight)
         own = dense([[(t, w) for t, w in zip(self.target[b], share) if w > 0] for b, share in zip(bone, weight)],
                     self._bend.order)
-        position = position + self._swell(position)
+        position, whole = self._cut(position, own, _torn(garment.position, corner))
         cloth, over = self._layers.hide(Cloth(worn, away, position, normal, garment.uv[corner], own,
-                                              garment.material[corner[::3]], islands(worn)[::3]))
+                                              garment.material[corner[::3]], islands(worn)[::3]).only(whole))
         if not len(cloth.position):
             return None
         return Piece(cloth.position, cloth.normal, cloth.uv, self._bend.follow(cloth.position, cloth.weight),
                      cloth.material, over)
 
-    def _swell(self, position: np.ndarray) -> np.ndarray:
-        if not len(self._skin):
-            return np.zeros_like(position)
-        rows, gaps = nearest(position, self._skin, _SMOOTH)
-        pull = np.exp(-((gaps - gaps.min(1, keepdims=True)) / _BLUR) ** 2)
-        return (self._push[rows] * pull[:, :, None]).sum(1) / pull.sum(1, keepdims=True)
+    def _cut(self, position: np.ndarray, own: np.ndarray, torn: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """(места, какие треугольники остались) рукава, обрезанного по концу модели рук"""
+        section = sections(self.joints)
+        stays = np.ones(len(position), bool)
+        for side, limb in self._limbs.items():
+            bones = np.array([section.get(b) == f"arm_{side}" for b in self._bend.order])
+            position, rest = limb.cut(position, own[:, bones].sum(1) > 0.5, torn)
+            stays &= rest
+        return position, stays.reshape(-1, 3).any(1)
+
+
+def _torn(position: np.ndarray, corner: np.ndarray) -> np.ndarray:
+    """Углы на срезе: по ним рукав продолжался на туловище"""
+    spot = np.unique(position.round(3), axis=0, return_inverse=True)[1].reshape(-1)
+    return np.isin(spot[corner], spot[~corner])
 
 
 def _climb(bones, start: int, known: Mapping[str, int]) -> int:

@@ -5,6 +5,7 @@
 
 Числа - проценты видимых пикселей рук и ткани:
   hole  на месте руки пустота
+  open  пустота внутри рукава, видно его изнанку
   poke  рука прорвала ткань
   tear  ткань вытянута или сжата сильнее, чем с её собственными весами
   arm   рука заметно сдвинута относительно голой
@@ -33,8 +34,9 @@ from src.services.arm_wear import arms, build, catalog, fit, garment, surface, t
 from src.services.game_vpk_reader import GameVpkReader
 from src.services.mdl_anims import MdlAnims
 
-COLUMNS = ("hole", "poke", "tear", "arm")
-W, H, FOV = 200, 125, 60
+COLUMNS = ("hole", "open", "poke", "tear", "arm")
+#: viewmodel_fov 100, чтобы в кадр попал и локоть, по вертикали
+W, H, FOV = 200, 125, 83.6
 FOCAL = (H / 2) / np.tan(np.radians(FOV / 2))
 _DELTA = 4                  # флаг STUDIO_DELTA: добавка к другой анимации, а не поза
 _NEAR = 0.7                 # ближняя плоскость
@@ -243,7 +245,7 @@ def _measure(arm, plain, rest, worn, alone, bare, covered):
     pixel = np.flatnonzero(owner >= 0)
     if len(pixel) < 80:                 # руки в кадре почти нет
         return None
-    hole = ((owner < 0) & (draw(tri)[0] >= 0) & bare).sum()
+    hollow = (owner < 0) & (draw(tri)[0] >= 0)
     owner, place = owner[pixel], place[pixel]
     is_arm = owner < len(arm)
     (high, low), (high0, low0) = stretch(rest, worn), stretch(rest, alone)
@@ -252,7 +254,7 @@ def _measure(arm, plain, rest, worn, alone, bare, covered):
     visible = np.unique(owner[is_arm])
     visible = visible[covered[visible]]
     poke = np.isin(owner, visible[_over(arm[visible], worn, 1.5, 0.05)]).sum() if len(visible) else 0
-    counts = (hole, poke, torn[owner[~is_arm] - len(arm)].sum(),
+    counts = ((hollow & bare).sum(), (hollow & ~bare).sum(), poke, torn[owner[~is_arm] - len(arm)].sum(),
               ((moved[owner[is_arm]] * place[is_arm]).sum(1) > 0.5).sum())
     return [round(100.0 * float(c) / len(pixel), 1) for c in counts]
 

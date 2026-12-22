@@ -16,6 +16,7 @@ from src.services.arm_wear.surface import Hits, along, below, from_axis, islands
 
 _OUTSIDE = 3.0              # ткань дальше от руки её не закрывает: это рукав мантии
 _INSIDE = 1.0               # рука выступает из ткани не глубже
+_UPPER_INSIDE = 2.5         # за локтем у инженера родной рукав толще вещи и на два юнита
 _MARGIN = 0.1               # на столько рука уходит под ткань
 #: Рядом с краем ткани рука остаётся: в манжету видно запястье
 _EDGE = 1.2
@@ -25,6 +26,8 @@ _BEND = 1.2                 # радианы: так кисть солдата �
 _DEEPEST = 1.5
 _FADE = 2.5                 # на таком расстоянии от ткани рука уже своей толщины
 _SPECK = 0.8                # открытое пятно кожи меньше этого - не палец, а щёлка в перчатке
+#: Манжета ближе этого к руке сидит плотно: кисть под ней гнётся с ней вместе
+_TIGHT = 1.0
 _SCRAP = 0.5                # полоска родного рукава уже этого - крошки у кромки, а не манжета
 #: Треугольники руки крупные: кромка ткани на них рвалась зубцами
 _FINE = 0.8
@@ -58,24 +61,25 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     # У манжеты есть кромка и изнанка: их нормаль смотрит мимо ткани, поэтому
     # ткань ищется и по лучу от оси кости
     ways = [body.normal[first], from_axis(point, owner[first], body.joints)]
-    above, way = _over(point, ways, cloth)
+    reach = np.where(_behind_elbow(point, owner[first], body.joints), _UPPER_INSIDE, _INSIDE)
+    above, way = _over(point, ways, cloth, reach)
     depth = above.height
     covered = np.isfinite(depth)
     order = list(body.joints)
     own = dense([body.links[c] for c in first], order)
     cloth_links = _under_cloth(own, covered, above, dense(piece.links, order))
     together = _together(own, cloth_links, body.joints)
+    together = np.maximum(together, np.clip(_TIGHT + 0.5 - depth, 0.0, 1.0))
     tri = back.reshape(-1, 3)
     # Перчатка, в которую уходит рукав, остаётся как есть
     over = body.prop() | np.isin(body.part, [part for path, part in piece.over if path == body.path])
     bare = np.ones(len(point), bool)
     bare[tri[over]] = False
-    # Кисть под манжетой, что держится за предплечье, гнётся сама по себе. Но
-    # что торчит из ткани уже в покое, прячется всё равно
-    covered &= ((together > 0.5) | (depth < 0)) & bare
+    # Кисть под свободной манжетой, что держится за предплечье, гнётся сама по себе
+    covered &= (together > 0.5) & bare
     if not covered.any():
         return np.ones(len(body.material), bool)
-    inside = _inside(point, tri, body.material, above, ways, cloth)
+    inside = _inside(point, tri, body.material, above, ways, cloth, reach)
     deep = inside > _EDGE + _PEEK * np.where(np.isfinite(depth), np.maximum(depth, 0.0), 0.0)
     loose = np.flatnonzero(deep & np.isfinite(depth) & ~covered)
     if len(loose):
@@ -101,6 +105,21 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     return keep
 
 
+def _behind_elbow(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Joint]) -> np.ndarray:
+    """За локтем только рука: до соседних пальцев и манжет оттуда далеко"""
+    out = np.zeros(len(point), bool)
+    by_name = {j.name.lower(): b for b, j in joints.items()}
+    section = sections(joints)
+    for side in "lr":
+        elbow, hand = (by_name.get(f"bip_{part}_{side}") for part in ("lowerarm", "hand"))
+        if elbow is None or hand is None:
+            continue
+        start = joints[elbow].world[:3, 3]
+        mine = np.array([section.get(int(b)) == f"arm_{side}" for b in owner])
+        out |= mine & ((point - start) @ (joints[hand].world[:3, 3] - start) < 0)
+    return out
+
+
 def _sleeve(count: int, tri: np.ndarray, material: Sequence[str]) -> np.ndarray:
     """Точки родного рукава: у него свой материал, без "hand" в имени"""
     out = np.zeros(count, bool)
@@ -109,13 +128,13 @@ def _sleeve(count: int, tri: np.ndarray, material: Sequence[str]) -> np.ndarray:
 
 
 def _inside(point: np.ndarray, tri: np.ndarray, material: Sequence[str], above: Hits,
-            ways: Sequence[np.ndarray], cloth) -> np.ndarray:
+            ways: Sequence[np.ndarray], cloth, reach: np.ndarray) -> np.ndarray:
     """Сколько от точки под тканью до открытой руки, у открытой 0"""
     covered = np.isfinite(above.height)
     sleeve = _sleeve(len(point), tri, material)
     scrap = _scraps(point, tri[sleeve[tri].all(1)], covered)
     hidden = covered | scrap | _specks(point, tri, covered)
-    hole, edge = _gaps(point, tri[hidden[tri].all(1)], above.triangle, ways, cloth)
+    hole, edge = _gaps(point, tri[hidden[tri].all(1)], above.triangle, ways, cloth, reach)
     out = np.where(hidden, np.inf, 0.0)
     # Рукав держит у кромки только открытый рукав, а не близкая кожа: иначе
     # под чужой манжетой остаётся его кусок и прорывает её на сгибе. Щели в
@@ -129,15 +148,15 @@ def _inside(point: np.ndarray, tri: np.ndarray, material: Sequence[str], above: 
     return out
 
 
-def _over(point: np.ndarray, ways: Sequence[np.ndarray], cloth) -> Tuple[Hits, np.ndarray]:
+def _over(point: np.ndarray, ways: Sequence[np.ndarray], cloth, reach: np.ndarray) -> Tuple[Hits, np.ndarray]:
     """Ткань над точками и по какому из направлений она нашлась"""
-    hits = [along(point, way, *cloth, _INSIDE, _OUTSIDE) for way in ways]
+    hits = [along(point, way, *cloth, reach, _OUTSIDE) for way in ways]
     way = np.argmin([hit.height for hit in hits], axis=0)
     return Hits(*(np.where(way.reshape(-1, *[1] * (a.ndim - 1)), b, a) for a, b in zip(*hits))), way
 
 
 def _gaps(point: np.ndarray, tri: np.ndarray, under: np.ndarray, ways,
-          cloth) -> Tuple[np.ndarray, np.ndarray]:
+          cloth, reach: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """Щели в ткани уже треугольника руки: концы ребра закрыты, а середина нет.
     Без них между ремнями браслета рука пропадала. Точки и вершины рядом"""
     edge = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1), axis=0)
@@ -145,7 +164,7 @@ def _gaps(point: np.ndarray, tri: np.ndarray, under: np.ndarray, ways,
     if not len(edge):
         return np.zeros((0, 3)), np.zeros(0, int)
     middle = point[edge].mean(1)
-    found, _way = _over(middle, [unit(way[edge].sum(1)) for way in ways], cloth)
+    found, _way = _over(middle, [unit(way[edge].sum(1)) for way in ways], cloth, reach[edge[:, 0]])
     open_ = np.isinf(found.height)
     return middle[open_], edge[open_, 0]
 

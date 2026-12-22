@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Sequence, Set, Tuple, Union
 
 import numpy as np
 
@@ -23,9 +23,9 @@ class Hits(NamedTuple):
 
 
 def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np.ndarray,
-          below: float, above: float, nearest_layer: bool = False) -> Hits:
+          below: Union[float, np.ndarray], above: float, nearest_layer: bool = False) -> Hits:
     """Поверхность над точкой вдоль её нормали. Высота меньше нуля - точка
-    выступает наружу. Слоёв бывает несколько: берётся нижний, а с
+    выступает наружу, у каждой не глубже своего `below`. Слоёв бывает несколько: берётся нижний, а с
     `nearest_layer` ближайший"""
     out = Hits(np.full(len(point), np.inf), np.zeros(len(point), int), np.zeros((len(point), 3)))
     edge1, edge2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
@@ -42,12 +42,13 @@ def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np
     radius = np.linalg.norm(tri - centre[:, None], axis=2).max(1)
     facing = tri_normal[known].mean(1)
     height0, u0, v0 = ((start * way).sum(1) for way in (plane, to_u, to_v))
+    below = np.broadcast_to(below, len(point))
     order = np.lexsort(point.T)
     for at in range(0, len(order), 64):
         rows = order[at:at + 64]
         p, n = point[rows], normal[rows]
         middle = p.mean(0)
-        reach = np.linalg.norm(p - middle, axis=1).max() + max(below, above)
+        reach = np.linalg.norm(p - middle, axis=1).max() + max(below[rows].max(), above)
         close = np.flatnonzero(np.linalg.norm(centre - middle, axis=1) < reach + radius)
         if not len(close):
             continue
@@ -57,7 +58,7 @@ def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np
         u = p @ to_u[close].T + t * (n @ to_u[close].T) - u0[close]
         v = p @ to_v[close].T + t * (n @ to_v[close].T) - v0[close]
         hit = (~flat & (u >= -0.01) & (v >= -0.01) & (u + v <= 1.01)
-               & (t > -below) & (t < above) & (n @ facing[close].T > _FACING))
+               & (t > -below[rows, None]) & (t < above) & (n @ facing[close].T > _FACING))
         best = np.where(hit, np.abs(t) if nearest_layer else t, np.inf).argmin(1)
         found = hit.any(1)
         cell = found, best[found]
@@ -185,15 +186,17 @@ def samples(position: np.ndarray, normal: np.ndarray, *rest: np.ndarray) -> List
 
 
 def sections(joints: Mapping[int, Joint]) -> Dict[int, str]:
-    """{кость руки: её участок} - плечо, предплечье или кисть с пальцами"""
-    roots = [f"bip_{part}_{side}" for part in ("upperarm", "lowerarm", "hand") for side in "lr"]
+    """{кость руки: её участок} - рука до запястья или кисть с пальцами. Плечо
+    отдельно не считается: в локте вещь гнётся как модель рук, а не как персонаж"""
+    roots = {f"bip_{part}_{side}": f"{name}_{side}" for side in "lr"
+             for part, name in (("upperarm", "arm"), ("lowerarm", "arm"), ("hand", "hand"))}
     out: Dict[int, str] = {}
     for b in joints:
         at = b
         while at in joints and joints[at].name.lower() not in roots:
             at = joints[at].parent
         if at in joints:
-            out[b] = joints[at].name.lower()
+            out[b] = roots[joints[at].name.lower()]
     return out
 
 

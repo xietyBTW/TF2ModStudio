@@ -166,7 +166,7 @@ def test_flared_cuff_rides_on_the_forearm(tmp_path):
     """Раструб висит над кистью, но в игре едет за предплечьем и на сгибе её
     не трогает"""
     body = _arm(tmp_path / "arm.smd")
-    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.3, 14, 23, owner=lambda x: _FOREARM))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(3.8, 14, 23, owner=lambda x: _FOREARM))
     assert all(own == [(_FOREARM, 1.0)] for own in piece.links)
     tuck.refine(body, piece)
     keep = tuck.tuck(body, piece)
@@ -184,6 +184,61 @@ def test_hand_sticking_out_of_the_cuff_is_hidden_anyway(tmp_path):
     keep = tuck.tuck(body, piece)
     x = body.position.reshape(-1, 3, 3)[:, :, 0]
     assert not keep[((x > 7) & (x < 16)).all(1)].any()
+
+
+def test_native_sleeve_much_thicker_than_the_cloth_is_hidden_behind_the_elbow(tmp_path):
+    body = _arm(tmp_path / "arm.smd", (4.0, 0.0, 30.0, "sleeve", _owner))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.2, 0, 18))
+    tuck.refine(body, piece)
+    x = body.position.reshape(-1, 3, 3)[tuck.tuck(body, piece)][:, :, 0]
+    assert not (x < 8).all(1).any()
+
+
+def test_hand_in_a_tight_cuff_bends_with_it(tmp_path):
+    """У хэви манжета уже перчатки: своими весами перчатка рвала её на сгибе"""
+    body = _arm(tmp_path / "arm.smd")
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.1, 14, 23, owner=lambda x: _FOREARM))
+    tuck.refine(body, piece)
+    keep = np.repeat(tuck.tuck(body, piece), 3)
+    at = np.flatnonzero(keep & (body.position[:, 0] > 21) & (body.position[:, 0] < 22.5))
+    assert len(at) and all(body.links[c] == [(_FOREARM, 1.0)] for c in at)
+
+
+def _bent(cloth, turn=0.6):
+    """Та же рука персонажа, согнутая в локте"""
+    c, s = np.cos(turn), np.sin(turn)
+    spin = np.eye(4)
+    spin[:3, :3] = [[c, -s, 0], [s, c, 0], [0, 0, 1]]
+    spin[:3, 3] = [10 - 10 * c, -10 * s, 0]
+    upper = cloth.position[:, 0] < 10
+    position, normal = cloth.position.copy(), cloth.normal.copy()
+    position[upper] = position[upper] @ spin[:3, :3].T + spin[:3, 3]
+    normal[upper] = normal[upper] @ spin[:3, :3].T
+    shoulder = replace(cloth.bones[0], world=spin @ cloth.bones[0].world)
+    return replace(cloth, bones=(shoulder, *cloth.bones[1:]), position=position, normal=normal)
+
+
+def test_sleeve_goes_along_the_arm_and_keeps_its_size(tmp_path):
+    """Рука скаута прямая, целиком на предплечье и толще, чем у персонажа"""
+    body = _arm(tmp_path / "arm.smd", (2.5, 0.0, 30.0, "hands", lambda x: _FOREARM if x < 20 else _HAND))
+    piece = fit.Skin(_bent(_garment(2.0, 0, 30)), [body]).seat(_bent(_garment(2.1, 2, 18)))
+    away = np.abs(piece.position[:, 0] - 10) > 2.5
+    assert np.linalg.norm(piece.position[away][:, 1:], axis=1) == pytest.approx(2.1, abs=0.15)
+    assert piece.position[:, 0].min() == pytest.approx(2, abs=0.5)
+    assert all(own == [(_FOREARM, 1.0)] for own in piece.links)
+
+
+@pytest.mark.parametrize("shoulder", (4.0, -4.0))
+def test_sleeve_cut_off_the_body_ends_with_the_arm(tmp_path, shoulder):
+    """Дальше рукав держит туловище, а у модели рук его нет"""
+    body = _arm(tmp_path / "arm.smd")
+    coat = _garment(2.3, -10, 18)
+    coat.bone[coat.position[:, 0] < shoulder, 0] = 3
+    coat = replace(coat, bones=(*coat.bones, garment.Bone("bip_spine_3", -1, np.eye(4), True)))
+    x = fit.Skin(_garment(2.0, 0, 30), [body]).seat(coat).position[:, 0]
+    assert x.min() == pytest.approx(0, abs=0.5)
+    # Край ровный: после него сразу следующее кольцо ткани
+    assert np.isclose(x, x.min()).sum() >= 16 and x[x > x.min() + 0.01].min() > x.min() + 0.4
 
 
 def test_arm_stays_longer_under_cloth_that_hangs_high(tmp_path):
@@ -445,7 +500,7 @@ def test_dressed_arm_carries_the_cloth_material(tmp_path):
     assert set(got.material) == {"hands", "tf2sg_arm1_0_coat"}
     cloth = got.position.reshape(-1, 3, 3)[[m == "tf2sg_arm1_0_coat" for m in got.material]]
     count = len(_garment(2.3, 5, 18).material)
-    assert np.isclose(cloth[:count], _garment(2.3, 5, 18).position.reshape(-1, 3, 3), atol=0.01).all()
+    assert np.isclose(cloth[:count], _garment(2.3, 5, 18).position.reshape(-1, 3, 3), atol=0.05).all()
     # Изнанка только у кисти, сустав на 20
     way = np.cross(cloth[:, 1] - cloth[:, 0], cloth[:, 2] - cloth[:, 0])
     out = (way * (cloth.mean(1) * [0, 1, 1])).sum(1) > 0

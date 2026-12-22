@@ -543,7 +543,8 @@ class OwnGarlandTests(unittest.TestCase):
         s = PreviewSession()
         s.decor_models = {"xmas": str(self.dir / "own.smd")}
         self.assertTrue(s.has_user_edits())
-        edits = work_store._own_paths(s.user_edits(), self.dir / "files")
+        edits = work_store._own_paths(
+            s.user_edits(), lambda p: work_store._own_file(p, self.dir / "files"))
         own = edits["decor_models"]["xmas"]
         self.assertEqual(Path(own).parent, self.dir / "files")
         back = PreviewSession()
@@ -605,7 +606,8 @@ class OwnGarlandTests(unittest.TestCase):
         s = PreviewSession()
         s.decor_wrapped = {"xmas": str(self.dir / "own.smd")}
         self.assertTrue(s.has_user_edits())
-        edits = work_store._own_paths(s.user_edits(), self.dir / "files")
+        edits = work_store._own_paths(
+            s.user_edits(), lambda p: work_store._own_file(p, self.dir / "files"))
         back = PreviewSession()
         back.apply_user_edits(edits)
         self.assertEqual(Path(back.decor_wrapped["xmas"]).parent, self.dir / "files")

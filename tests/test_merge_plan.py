@@ -1,6 +1,5 @@
 """План объединения модов: пересечения по путям файлов, по предметам"""
 
-from pathlib import Path
 
 import pytest
 import vpk

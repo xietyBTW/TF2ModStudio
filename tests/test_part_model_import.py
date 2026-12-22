@@ -57,7 +57,7 @@ class PartModelImportTests(unittest.TestCase):
         fitted, _ = pmi.refit(done.smd, {'scale': 3}, str(out2))
         from src.services import work_store
         files = self.tmp / 'files'
-        own = work_store._own_part_model(fitted, files)
+        own = work_store._own_part_model(fitted, lambda p: work_store._own_file(p, files))
         known = pmi.info(own)
         self.assertEqual(known['fit']['scale'], 3)
         self.assertTrue(os.path.dirname(known['base']) == str(files.resolve()))

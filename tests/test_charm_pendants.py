@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from src.services.charms import build, meshes, model, pendants, pose, rig
+from src.services.charms import build, model, pendants, pose, rig
 
 _SMD = """version 1
 nodes

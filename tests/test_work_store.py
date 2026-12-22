@@ -235,6 +235,23 @@ class WorkStoreTests(unittest.TestCase):
                 work_store.save(self.key, {'force_team': True}))
         self.assertEqual([f.name for f in files.iterdir()], ['skin.png'])
 
+    def test_lost_files_leave_with_everything_that_needs_them(self):
+        img = Path(self._tmp.name) / 'a.png'
+        img.write_bytes(b'x')
+        here, gone = str(img), str(img) + '.gone'
+        edits = {
+            'australium_user_tex': gone,
+            'part_textures': {'m': {'1': [{'path': gone}, {'path': here, 'fit': 'cover'}],
+                                    '2': {'path': gone}}},
+            'texture_maps': {'m': {'normal': {'image': gone},
+                                   'rimlight': {'enabled': True, 'rim_image': gone}}},
+        }
+        self.assertEqual(work_store._prune(edits), {
+            'australium_user_tex': None,
+            'part_textures': {'m': {'1': [{'path': here, 'fit': 'cover'}]}},
+            'texture_maps': {'m': {'rimlight': {'enabled': True, 'rim_mask': 'all'}}},
+        })
+
     def test_item_identity_survives_and_is_not_lost_by_a_blind_save(self):
         """По имени папки шапку не найти: слаг от `…/hat.mdl` не ведёт ни к
         имени в каталоге, ни к иконке, ни к самой модели"""

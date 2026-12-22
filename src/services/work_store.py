@@ -24,7 +24,7 @@ import re
 import shutil
 import threading
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, Optional
+from typing import Callable, Dict, Iterable, Iterator, Optional
 
 from src.shared.file_utils import write_json_atomic
 from src.shared.logging_config import get_logger
@@ -99,26 +99,33 @@ def _folder(key: str) -> Path:
     return folder
 
 
-def _own_part_image(spec, files_dir: Path):
-    """Копия картинки части рядом с работой, настройка посадки сохраняется.
+#: Путь файла правки -> путь, который останется. None - файла нет
+Own = Callable[[Optional[str]], Optional[str]]
+
+
+def _existing(path: Optional[str]) -> Optional[str]:
+    return path if path and os.path.isfile(path) else None
+
+
+def _own_part_image(spec, own: Own):
+    """Картинка части по новому пути, настройка посадки сохраняется.
     Картинок на части бывает несколько - списком, в порядке наложения"""
     if isinstance(spec, list):
-        owned = [o for s in spec if (o := _own_part_image(s, files_dir))]
-        return owned or None
+        return [o for s in spec if (o := _own_part_image(s, own))] or None
     if isinstance(spec, dict):
-        owned = _own_file(spec.get('path'), files_dir)
+        owned = own(spec.get('path'))
         return {**spec, 'path': owned} if owned else None
-    return _own_file(spec, files_dir)
+    return own(spec)
 
 
-def _own_part_model(smd: Optional[str], files_dir: Path) -> Optional[str]:
+def _own_part_model(smd: Optional[str], own: Own) -> Optional[str]:
     """Своя модель части - с основой и записью подгонки рядом
     (part_model_import): без них подгонку после перезапуска не пересчитать"""
-    own = _own_file(smd, files_dir)
-    if own and os.path.abspath(own) != os.path.abspath(smd or ''):
+    kept = own(smd)
+    if kept and os.path.abspath(kept) != os.path.abspath(smd or ''):
         from src.services import part_model_import
-        part_model_import.keep_with(smd, own, lambda p: _own_file(p, files_dir))
-    return own
+        part_model_import.keep_with(smd, kept, own)
+    return kept
 
 
 def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
@@ -159,9 +166,10 @@ def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
     return str(target)
 
 
-def _own_paths(edits: Dict[str, object], files_dir: Path) -> Dict[str, object]:
+def _own_paths(edits: Dict[str, object], own: Own) -> Dict[str, object]:
     """
-    Заменяет пути в правках на свои копии
+    Проводит все пути в правках через `own`: копия рядом с работой при записи,
+    проверка «файл ещё есть» при чтении
 
     Места перечислены явно, а не обходом по всему словарю: так видно, что
     именно считается файлом, и случайная строка не превратится в копию
@@ -170,12 +178,12 @@ def _own_paths(edits: Dict[str, object], files_dir: Path) -> Dict[str, object]:
 
     out['textures'] = {
         team: {mat: owned for mat, path in (paths or {}).items()
-               if (owned := _own_file(path, files_dir))}
+               if (owned := own(path))}
         for team, paths in (edits.get('textures') or {}).items()
     }
     out['skin_overrides'] = {
         skin: {mat: owned for mat, path in (paths or {}).items()
-               if (owned := _own_file(path, files_dir))}
+               if (owned := own(path))}
         for skin, paths in (edits.get('skin_overrides') or {}).items()
     }
     # Картинки частей: без своей копии «покрасил ствол» пропадало бы, стоило
@@ -184,31 +192,30 @@ def _own_paths(edits: Dict[str, object], files_dir: Path) -> Dict[str, object]:
     # остальное оставляем как есть
     out['part_textures'] = {
         mat: {part: owned for part, spec in (items or {}).items()
-              if (owned := _own_part_image(spec, files_dir))}
+              if (owned := _own_part_image(spec, own))}
         for mat, items in (edits.get('part_textures') or {}).items()
     }
     # Своя текстура человека ПОД мазками: сама склейка из неё и собирается.
     # Пусто - под мазками игровая, копировать нечего, пропавший файл - тоже
     # игровая, но слот остаётся покрашенным (запись есть - склейка наша)
     out['part_bases'] = {
-        slot: (_own_file(base, files_dir) or '') if base else ''
+        slot: (own(base) or '') if base else ''
         for slot, base in (edits.get('part_bases') or {}).items()
     }
-    out['australium_user_tex'] = _own_file(
-        edits.get('australium_user_tex'), files_dir)
-    out['custom_smd_path'] = _own_file(edits.get('custom_smd_path'), files_dir)
-    out['custom_source_path'] = _own_file(edits.get('custom_source_path'), files_dir)
-    out['decor_models'] = {kind: own for kind, smd in (edits.get('decor_models') or {}).items()
-                           if (own := _own_file(smd, files_dir))}
-    out['decor_wrapped'] = {kind: own for kind, smd in (edits.get('decor_wrapped') or {}).items()
-                            if (own := _own_file(smd, files_dir))}
-    out['part_models'] = {part: own for part, smd in (edits.get('part_models') or {}).items()
-                          if (own := _own_part_model(smd, files_dir))}
+    out['australium_user_tex'] = own(edits.get('australium_user_tex'))
+    out['custom_smd_path'] = own(edits.get('custom_smd_path'))
+    out['custom_source_path'] = own(edits.get('custom_source_path'))
+    out['decor_models'] = {kind: owned for kind, smd in (edits.get('decor_models') or {}).items()
+                           if (owned := own(smd))}
+    out['decor_wrapped'] = {kind: owned for kind, smd in (edits.get('decor_wrapped') or {}).items()
+                            if (owned := own(smd))}
+    out['part_models'] = {part: owned for part, smd in (edits.get('part_models') or {}).items()
+                          if (owned := _own_part_model(smd, own))}
 
     if edits.get('charms'):
         # Свои картинки брелка; сама модель живёт в «Моих брелках» (charms/library)
-        out['charms'] = [{**c, 'textures': {m: own for m, p in (c.get('textures') or {}).items()
-                                            if (own := _own_file(p, files_dir))}}
+        out['charms'] = [{**c, 'textures': {m: owned for m, p in (c.get('textures') or {}).items()
+                                            if (owned := own(p))}}
                          for c in edits['charms'] if isinstance(c, dict)]
 
     maps: Dict[str, dict] = {}
@@ -217,13 +224,13 @@ def _own_paths(edits: Dict[str, object], files_dir: Path) -> Dict[str, object]:
         for map_id, spec in (by_id or {}).items():
             spec = dict(spec or {})
             if spec.get('image'):
-                owned = _own_file(spec['image'], files_dir)
+                owned = own(spec['image'])
                 if not owned:
                     continue          # картинки больше нет - карта без неё пуста
                 spec['image'] = owned
             if spec.get('rim_image'):
                 # Маска обводки: пропала - обводка «везде», а не битый путь
-                owned = _own_file(spec['rim_image'], files_dir)
+                owned = own(spec['rim_image'])
                 if owned:
                     spec['rim_image'] = owned
                 else:
@@ -340,13 +347,17 @@ def _save(key: str, edits: Dict[str, object], styles: Optional[Dict[int, dict]],
           item: Optional[Dict[str, object]]) -> Optional[Path]:
     folder = _folder(key)
     files_dir = folder / 'files'
-    owned = _own_paths(edits or {}, files_dir)
+
+    def copied(path: Optional[str]) -> Optional[str]:
+        return _own_file(path, files_dir)
+
+    owned = _own_paths(edits or {}, copied)
     payload = {'format': FORMAT, 'edits': owned}
     if styles:
         payload['styles'] = {
             str(index): {**snap,
-                         'edits': _own_paths(snap.get('edits') or {}, files_dir),
-                         'image_path': _own_file(snap.get('image_path'), files_dir)}
+                         'edits': _own_paths(snap.get('edits') or {}, copied),
+                         'image_path': copied(snap.get('image_path'))}
             for index, snap in styles.items()}
     item = dict(item) if item else item_of(key)
     if item:
@@ -383,30 +394,8 @@ def load(key: str) -> Optional[Dict[str, object]]:
 
 def _prune(edits: Dict[str, object]) -> Dict[str, object]:
     """Правки без путей, файлов по которым уже нет"""
-    for team, paths in list((edits.get('textures') or {}).items()):
-        edits['textures'][team] = {m: p for m, p in paths.items()
-                                   if os.path.isfile(p)}
-    for skin, paths in list((edits.get('skin_overrides') or {}).items()):
-        edits['skin_overrides'][skin] = {m: p for m, p in paths.items()
-                                         if os.path.isfile(p)}
-    if 'part_bases' in edits:
-        edits['part_bases'] = {slot: (b if b and os.path.isfile(b) else '')
-                               for slot, b in (edits['part_bases'] or {}).items()}
-    if edits.get('custom_smd_path') and not os.path.isfile(edits['custom_smd_path']):
-        edits['custom_smd_path'] = None
-    if edits.get('custom_source_path') and not os.path.isfile(edits['custom_source_path']):
-        edits['custom_source_path'] = None
-    for key in ('decor_models', 'decor_wrapped'):
-        if key in edits:
-            edits[key] = {kind: smd for kind, smd in (edits[key] or {}).items()
-                          if smd and os.path.isfile(smd)}
-    if 'part_models' in edits:
-        edits['part_models'] = {part: smd for part, smd in (edits['part_models'] or {}).items()
-                                if smd and os.path.isfile(smd)}
-    for charm in edits.get('charms') or ():
-        if isinstance(charm, dict) and charm.get('textures'):
-            charm['textures'] = {m: p for m, p in charm['textures'].items() if os.path.isfile(p)}
-    return edits
+    left = _own_paths(edits, _existing)
+    return {key: left[key] for key in edits}
 
 
 def styles_of(key: str) -> Dict[int, dict]:
@@ -422,8 +411,7 @@ def styles_of(key: str) -> Dict[int, dict]:
     for index, snap in (payload.get('styles') or {}).items():
         snap = dict(snap or {})
         snap['edits'] = _prune(snap.get('edits') or {})
-        if snap.get('image_path') and not os.path.isfile(snap['image_path']):
-            snap['image_path'] = None
+        snap['image_path'] = _existing(snap.get('image_path'))
         out[int(index)] = snap
     return out
 

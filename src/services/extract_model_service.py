@@ -11,7 +11,6 @@ from src.services.model_locator import first_existing, mdl_candidates, not_found
 from src.shared.game_paths import game_path
 from src.services import model_decompile_service as mds
 from src.services.tf2_paths import TF2Paths, build_hat_mdl_candidates
-from src.services.tf2_vpk_extract_service import TF2VPKExtractService
 from src.shared.file_utils import ensure_directory_exists
 from src.shared.logging_config import get_logger
 

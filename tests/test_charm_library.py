@@ -158,7 +158,7 @@ def test_work_takes_its_own_copy_of_the_charm_picture(tmp_path):
     files.mkdir()
     charm = {**model.Charm(anchor=(0, 0, 0)).to_dict(),
              "textures": {"gem": str(picture), "lost": str(tmp_path / "none.png")}}
-    edits = work_store._own_paths({"charms": [charm]}, files)
+    edits = work_store._own_paths({"charms": [charm]}, lambda p: work_store._own_file(p, files))
     kept = edits["charms"][0]["textures"]
     assert set(kept) == {"gem"} and str(files) in kept["gem"]
     picture.unlink()

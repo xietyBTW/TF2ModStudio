@@ -972,7 +972,9 @@ class PreviewSession:
         self.vmt.apply(edits)
 
     def forget_user_edits(self) -> None:
-        """Сброс правок предмета - «начать с чистого» без смены предмета"""
+        """Сброс правок предмета. Единственное место, где он описан: новое поле
+        правок, забытое здесь, переехало бы на следующий предмет
+        (tests/test_edits_reset.py)"""
         self.edits_epoch += 1
         self.textures.textures = {Team.RED: {}, Team.BLU: {}}
         self.textures.skin_overrides = {}
@@ -991,7 +993,9 @@ class PreviewSession:
         self.paintkit_layouts, self.vmt = {}, VmtEdits()
         self.part_materials = {}
         self.sync_part_cards()
-        self.part_edge = 0.0
+        self.part_tint = PreviewSession.part_tint
+        self.part_exact = PreviewSession.part_exact
+        self.part_edge = PreviewSession.part_edge
         self.part_edge_color = PreviewSession.part_edge_color
         self.reset_custom_model()
         self.custom_qc_text = None
@@ -1100,43 +1104,13 @@ class PreviewSession:
 
         self.weapon_key = weapon_key
         self.weapon_mode = mode
-        self.edits_epoch += 1
+        self.forget_user_edits()
 
         t = self.textures
-        t.textures = {Team.RED: {}, Team.BLU: {}}
-        t.blu_like_red = set()
-        t.variant_source = {}
         t.material_names = []
         t.main_material = None
         t.reset_skybox()
         self.reset_skins()
-        self.reset_custom_model()
-        # Карты и настройки привязаны к именам материалов ЭТОГО предмета -
-        # у следующего они назвались бы чужими и ушли бы в сборку вслепую
-        self.texture_maps = {}
-        self.texture_overrides = {}
-        # Номера частей - тем более: у другой модели под номером 3 совсем
-        # другой кусок
-        self.part_textures = {}
-        self.part_colors = {}
-        self.part_bases = {}
-        self.part_regions = {}
-        self.part_cuts = {}
-        self.paintkit_layouts, self.vmt = {}, VmtEdits()
-        self.part_materials = {}
-        self.sync_part_cards()
-        self.part_edge = 0.0
-        self.custom_qc_text = None
-        # Гирлянда и снаряд в оружии - у каждого оружия свои: оставшись, снаряд
-        # прошлого предмета уехал бы в работу и сборку следующего
-        self.decor_fit = {}
-        self.decor_bends = {}
-        self.decor_models = {}
-        self.decor_wrapped = {}
-        self.decor_baked = ''
-        self.part_models = {}
-        self.charms = []
-        self.arm_wear = []
         self.decor_cards = []
         self.textures.decor_stock = {}
         self.per_mesh_active = False

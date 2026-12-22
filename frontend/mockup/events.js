@@ -39,6 +39,7 @@ import {
   showDecor,
   festiveFailed,
 } from './preview.js';
+import { setFpRig } from './fov.js';
 
 // События воркеров
 // Порядок важен. У ОДНОМАТЕРИАЛЬНОЙ модели текстура приезжает прямо в
@@ -156,7 +157,7 @@ api.subscribe((ev) => {
       withViewer((w) => {
         // Риг СТРОГО до сцены: applyTransform читает его при показе модели,
         // иначе камера встаёт орбитой и кадр оказывается пустым
-        w.setViewRig(ev.rig);
+        setFpRig(w, ev.rig);
         w.loadViewmodelAnimated(ev.scene, 0);
       });
       fpClipArrived();      // целая сцена - тоже приезд клипа шага

@@ -558,6 +558,16 @@
         <!-- Одной панелью: высота общая, и рядом не стоят две рамки разного
              размера. Разделитель - только когда видны обе половины -->
         <div class="vdock vcorner">
+          <!-- FOV вида от первого лица (fov.js). Крайний слева: появляясь,
+               сброс не сдвигает соседние плашки -->
+          <div class="vcorner__group vfov" id="fovbar" hidden title="FOV рук и оружия, viewmodel_fov в игре">
+            <button class="ptools__btn" type="button" id="fovreset" hidden aria-label="Вернуть FOV из игры">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H5M5.5 3.5 3 6l2.5 2.5"/></svg>
+            </button>
+            <label class="label" for="fov">FOV</label>
+            <input class="slider" type="range" id="fov" min="50" max="130">
+            <output class="mono" id="fovvalue" for="fov"></output>
+          </div>
           <!-- Модельные стили шапки: у каждого своя геометрия. Список приходит
                из каталога вместе с предметом -->
           <div class="vcorner__group" id="hatstyles" hidden title="Стиль шапки"></div>

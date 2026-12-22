@@ -10,11 +10,14 @@
 """
 
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from src.services.viewmodel_scene import VIEWMODEL_RIG
 
 MODULE = Path("src/static/js/viewer_camera.js").resolve()
 
@@ -43,7 +46,7 @@ def test_camera_sits_in_the_eye_and_looks_forward():
     assert out["position"] == [0, 0, 0]
     assert out["target"] == [0, 0, 1]
     assert out["up"] == [0, 1, 0]
-    assert out["fov"] == 54
+    assert out["fov"] == pytest.approx(41.82, abs=0.01)
 
 
 def test_eye_offset_moves_the_target_with_it():
@@ -92,13 +95,23 @@ def test_fov_is_clamped_to_a_usable_range():
     assert out["junk"] == 54 and out["none"] == 54
 
 
-def test_rig_fov_reaches_the_camera():
-    out = _run("return firstPersonCamera({fov: 90});")
-    assert out["fov"] == 90
+def _game_vertical_fov(cvar: float, aspect: float) -> float:
+    """Путь угла в игре: view.cpp растягивает его под экран, vmatrix.cpp делит обратно"""
+    def scale(fov, ratio):               # ScaleFOVByWidthRatio
+        return math.degrees(math.atan(math.tan(math.radians(fov) / 2) * ratio)) * 2
+    horizontal = scale(cvar, aspect / (4 / 3))
+    return scale(horizontal, 1 / aspect)
+
+
+@pytest.mark.parametrize("aspect", [4 / 3, 16 / 9, 21 / 9, 0.8])
+def test_rig_fov_is_the_game_cvar(aspect):
+    out = _run("return [54, 70, 90, 130].map(fov => firstPersonCamera({fov}).fov);")
+    assert out == pytest.approx(
+        [_game_vertical_fov(cvar, aspect) for cvar in (54, 70, 90, 130)])
 
 
 def test_defaults_are_the_measured_axes():
     """Если конвертацию осей когда-нибудь поменяют, тест обязан упасть здесь"""
     out = _run("return DEFAULT_RIG;")
-    assert out == {"eye": [0, 0, 0], "forward": [0, 0, 1],
-                   "up": [0, 1, 0], "fov": 54}
+    assert out == VIEWMODEL_RIG == {"eye": [0, 0, 0], "forward": [0, 0, 1],
+                                    "up": [0, 1, 0], "fov": 54}

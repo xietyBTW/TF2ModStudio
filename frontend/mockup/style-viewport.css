@@ -67,6 +67,12 @@
 .vcorner__btn { width: auto; height: auto; min-width: 31px; min-height: 31px; }
 .vcorner__btn svg { width: 14px; height: 14px; }
 .vcorner__group .festive__note { padding: 0 8px; align-self: center; }
+.vcorner > .vfov { align-items: center; gap: 8px; padding: 3px 9px; }
+.vfov .slider { flex: none; width: 96px; }
+.vfov output { min-width: 3ch; text-align: right; color: var(--ink); }
+.vfov .ptools__btn { width: 22px; height: 22px; margin-left: -6px; }
+.vfov .ptools__btn[hidden] { display: none; }
+.vfov .ptools__btn svg { width: 14px; height: 14px; }
 
 /* Подгонка - колонка значков у левого края. Пустая (своей модели и гирлянды
    нет) пропадает целиком, а в режиме частей уступает место их списку */

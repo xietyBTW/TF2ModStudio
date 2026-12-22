@@ -17,6 +17,7 @@ import { cardTitles, showMaterials } from './preview-frames.js';
 import { still } from './motion.js';
 import { contextMenu } from './menu.js';
 import { fpGroups, chainProgress, stepDone } from './fp-groups.js';
+import { setFpRig } from './fov.js';
 
 let frameTurn = 0;
 
@@ -572,7 +573,7 @@ export async function showFirstPerson(objPath, rig) {
     if (!isCurrent()) return;
     // Риг до загрузки: сцена уже стоит там, где надо относительно глаза, и
     // центрировать её нельзя - двигается камера
-    w.setViewRig(rig);
+    setFpRig(w, rig);
     w.loadModelFromContent(obj, '', 0, 0, 0, 1, 0);
     say('');
   } catch (err) {

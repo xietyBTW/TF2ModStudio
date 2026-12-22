@@ -144,6 +144,8 @@ The buttons above the 3D view choose what it shows.
 
 Scenes take a few seconds to assemble the first time. **Taunt** and **On the character** with a new class can take up to half a minute, because the app unpacks that class's animations. It keeps the animations it used separately, so after that these scenes open in a couple of seconds, after a restart too. Switching animations within a scene is fast because the app reuses the mesh and textures.
 
+The **First person** scene has an **FOV** slider in the top right corner of the view, which is the game's `viewmodel_fov`. It starts at the value from your game, and the app remembers your choice for all items. The arrow to the left of the slider brings the game's value back.
+
 ### Rows under the view
 
 These rows appear when the item has something to choose:

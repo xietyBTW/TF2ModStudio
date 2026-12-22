@@ -105,6 +105,8 @@ _UI_STATE = {
     # Предупреждения при первом входе в раздел - битовой маской. Биты заданы
     # в frontend/mockup/notices.js (NOTICES[…].bit)
     'notices_done': (0, 255, 0),
+    # FOV вида от первого лица, 0 - как в игре (services/viewmodel_fov.py)
+    'viewmodel_fov': (0, 130, 0),
 }
 
 

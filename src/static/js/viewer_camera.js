@@ -13,15 +13,13 @@
 // режиме: она уже стоит там, где должна, относительно глаза. Камере остаётся
 // встать в глаз и посмотреть вперёд
 //
-// FOV - калибровочная ручка. У Source вьюмодель рисуется своим полем зрения
-// (cvar viewmodel_fov), и «правильного» числа, выводимого из данных, нет:
-// его подбирают глазами. По умолчанию берём значение из стоковой настройки
+// FOV в риге - игровой viewmodel_fov, угол в вертикальный переводит verticalFov
 //
 // Модуль чистый (без THREE) - чтобы его считал тест на Node
 
 export const DEFAULT_VIEWMODEL_FOV = 54;
-export const MIN_VIEWMODEL_FOV = 20;
-export const MAX_VIEWMODEL_FOV = 120;
+export const MIN_VIEWMODEL_FOV = 50;
+export const MAX_VIEWMODEL_FOV = 130;
 
 export const DEFAULT_RIG = {
   eye: [0, 0, 0],
@@ -33,7 +31,7 @@ export const DEFAULT_RIG = {
 // Куда поставить камеру и куда ей смотреть
 //
 // rig: { eye, forward, up, fov } - любое поле можно опустить.
-// Возвращает { position, target, up, fov } в координатах сцены
+// Возвращает { position, target, up, fov } в координатах сцены, fov - вертикальный
 export function firstPersonCamera(rig) {
   const source = rig || {};
   const eye = vec3(source.eye, DEFAULT_RIG.eye);
@@ -45,7 +43,7 @@ export function firstPersonCamera(rig) {
     // Точка взгляда на единицу вперёд: направление важно, расстояние нет
     target: [eye[0] + forward[0], eye[1] + forward[1], eye[2] + forward[2]],
     up,
-    fov: clampFov(source.fov),
+    fov: verticalFov(source.fov),
   };
 }
 
@@ -53,6 +51,13 @@ export function clampFov(value) {
   const fov = Number(value);
   if (!Number.isFinite(fov)) return DEFAULT_VIEWMODEL_FOV;
   return Math.min(MAX_VIEWMODEL_FOV, Math.max(MIN_VIEWMODEL_FOV, fov));
+}
+
+// viewmodel_fov - горизонтальный угол кадра 4:3, а камере Three.js нужен
+// вертикальный. Пропорции окна не участвуют: игра растягивает под них только
+// горизонталь (CViewRender::Render, ScaleFOVByWidthRatio)
+export function verticalFov(value) {
+  return Math.atan(Math.tan(clampFov(value) * Math.PI / 360) * 3 / 4) * 360 / Math.PI;
 }
 
 // Внутреннее

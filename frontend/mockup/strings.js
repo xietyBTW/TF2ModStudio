@@ -147,6 +147,9 @@ export const EN = {
   'Инспектор материалов: наведите на модель, щелчок откроет карточку':
     'Material inspector: hover over the model, click to open its card',
   'Инспектор материалов': 'Material inspector',
+  'FOV рук и оружия, viewmodel_fov в игре': 'FOV of the hands and weapon, viewmodel_fov in the game',
+  'Вернуть FOV из игры': 'Back to the FOV from the game',
+  'Как в игре: {}': 'As in the game: {}',
   'Не красить': 'Keep as is',
   'Не красить: деталь оставит текстуру, что была до War Paint':
     'Keep as is: the part keeps the texture it had before the War Paint',

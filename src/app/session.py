@@ -99,8 +99,8 @@ def _stamps(*texture_maps: Dict[str, str]) -> Dict[str, int]:
 
 def _viewmodel_rig() -> dict:
     """Камера вида от первого лица. Импорт отложен - модуль тянет сцену"""
-    from src.services.viewmodel_scene import VIEWMODEL_RIG
-    return dict(VIEWMODEL_RIG)
+    from src.services.viewmodel_fov import rig
+    return rig()
 
 
 def _skybox_mode():

@@ -492,6 +492,21 @@ class Handler(SimpleHTTPRequestHandler):
             super().log_message(fmt, *args)
 
 
+def _own_config(folder: Path) -> None:
+    """Настройки в `folder`: первый раз копия настроек приложения, иначе
+    серверу неоткуда взять папку игры"""
+    import shutil
+
+    from src.config.app_config import AppConfig
+
+    own = folder / AppConfig.CONFIG_FILE.name
+    folder.mkdir(parents=True, exist_ok=True)
+    if AppConfig.CONFIG_FILE.is_file() and not own.exists():
+        shutil.copy2(AppConfig.CONFIG_FILE, own)
+    AppConfig.CONFIG_DIR, AppConfig.CONFIG_FILE = folder, own
+    AppConfig.invalidate_cache()
+
+
 def main() -> None:
     global DEV_CORS
     # Логирование как в приложении. Без этого у логгера уровень унаследованный
@@ -511,8 +526,8 @@ def main() -> None:
     # заходит, поэтому там остаётся закрыто
     DEV_CORS = True
     args = sys.argv[1:]
-    # `--work-dir <папка>` - черновики и работы dev-сервера отдельно от
-    # приложения. В разработке оба пишут в work/ репозитория, и проверка на
+    # `--work-dir <папка>` - черновики, работы и настройки dev-сервера отдельно
+    # от приложения. В разработке оба пишут в work/ репозитория, и проверка на
     # dev-сервере, пока открыто приложение, перезаписывала бы живой черновик
     # человека своей правкой
     if '--work-dir' in args:
@@ -520,6 +535,7 @@ def main() -> None:
         from src.services import work_store
         work_store.WORK_DIR = Path(args[at + 1]).resolve()
         _FILE_ROOTS.append(work_store.WORK_DIR)
+        _own_config(work_store.WORK_DIR)
         del args[at:at + 2]
     port = int(args[0]) if args else 5173
     server = Server(("127.0.0.1", port), Handler)

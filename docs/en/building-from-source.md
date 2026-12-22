@@ -55,7 +55,7 @@ When you run from source, the data folder is the repository itself: `config/`, `
 The development server serves the same page and the same API over HTTP, so you can work on the interface in a normal browser with its developer tools.
 
 - Open `127.0.0.1`, not `localhost`. With `localhost`, Chromium tries IPv6 first, gets refused and falls back, which adds about 300 ms to every API call.
-- `--work-dir .devwork` keeps the server's drafts and works out of `work/`. Without it, a server running next to the open app writes into the same drafts as the app. The settings file and VMT edits are still shared between the two.
+- `--work-dir .devwork` keeps the server's drafts, works and settings out of the app's own files. Without it, a server running next to the open app writes into the same drafts as the app. The settings are copied from the app once: delete `app_config.json` in that folder to copy them again. VMT edits and the `export` folder are still shared between the two.
 - The server answers only the API functions marked `@endpoint` in the `src/app/api/` package. A function without the decorator is not reachable from the page.
 
 ## Project layout

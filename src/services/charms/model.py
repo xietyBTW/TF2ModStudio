@@ -11,6 +11,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.services import item_paint
 from src.services.charms import hangers, pendants
 
 #: Встроенные подвески; "model" - игровой предмет или свой файл (pendants.py)
@@ -43,11 +44,12 @@ class Charm:
     rot: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
     #: Свои картинки подвески-модели: материал модели -> файл
     textures: Dict[str, str] = field(default_factory=dict)
+    paint: Tuple[str, ...] = ()             # краска шапки (RED, BLU), пусто - родной цвет
     visible: bool = True                    # скрытый не виден и в мод не идёт
 
     def to_dict(self) -> dict:
         out = asdict(self)
-        out["anchor"] = list(self.anchor)
+        out["anchor"], out["paint"] = list(self.anchor), list(self.paint)
         return out
 
 
@@ -86,6 +88,7 @@ def from_dict(raw: Any) -> Optional[Charm]:
         offset=tuple(_clamp(v, OFFSET_RANGE, 0.0) for v in _numbers(raw.get("offset"), 3, base.offset)),
         rot=_quat(raw.get("rot")),
         textures=_textures(raw.get("textures")) if model else {},
+        paint=item_paint.colors(raw.get("paint")) if model.startswith("game:") else (),
         visible=raw.get("visible") is not False,
     )
 

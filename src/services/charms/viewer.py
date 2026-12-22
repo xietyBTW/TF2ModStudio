@@ -51,8 +51,10 @@ def scene(ready: Prepared, checks: bool = False) -> Dict[str, Any]:
         "materials": {**{name: {"finish": finish, "color": color}
                          for name, (finish, color) in rig.materials.items()},
                       # Картинку страница превращает в адрес (api.fileUrl)
-                      **{name: {"finish": "model", "color": "#ffffff", "texture": m.preview}
-                         for name, m in rig.models.items()}},
+                      **{name: {"finish": "model", "color": "#ffffff", "texture": m.preview,
+                                 "blue": rig.models[rig.blue[name]].preview if name in rig.blue else "",
+                                 "paintable": m.paintable}
+                         for name, m in rig.models.items() if name not in rig.blue.values()}},
         "meshes": _meshes(rig.mesh.triangles, index, _part_ranges(rig)),
         # Подвески отдельно: гизмо двигает их, не пересобирая брелок
         "parts": [{"charm": p.charm, "bone": index[p.bone], "top": p.top, "half": p.half,

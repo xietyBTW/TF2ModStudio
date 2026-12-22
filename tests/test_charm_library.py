@@ -174,7 +174,33 @@ def test_recent_models_come_first_and_junk_is_dropped(own):
     for name in ("a", "b", "c", "d", "e", "f", "g", "b"):
         recent.remember({"pendant": "model", "model": "game:" + name, "model_name": name})
     recent.remember({"pendant": "cube", "model": ""})
-    assert [i["name"] for i in recent.items()] == ["b", "g", "f", "e", "d", "c"]
+    assert [i["model_name"] for i in recent.items()] == ["b", "g", "f", "e", "d", "c"]
     # Своей модели, которой нет в «Моих», нет и здесь
     recent.remember({"pendant": "model", "model": "own:0123456789ab"})
-    assert [i["name"] for i in recent.items()] == ["b", "g", "f", "e", "d"]
+    assert [i["model_name"] for i in recent.items()] == ["b", "g", "f", "e", "d"]
+
+
+def test_recent_charm_keeps_its_look_but_not_its_place(own, tmp_path):
+    from src.config.app_config import AppConfig
+    from src.services.charms import recent
+
+    AppConfig.set(recent.RECENT_KEY, [])
+    picture = tmp_path / "own.png"
+    picture.write_bytes(b"png")
+    charm = model.Charm(anchor=(1, 2, 3), hanger="cord", length=7.0, pendant="model",
+                        model="game:models/x.mdl", paint=("#ff0000", "#0000ff"), visible=False,
+                        textures={"gem": str(picture), "lost": str(tmp_path / "none.png")}).to_dict()
+    recent.remember(charm)
+    (look,) = recent.items()
+    assert "anchor" not in look and "visible" not in look
+    assert (look["hanger"], look["length"], look["paint"]) == ("cord", 7.0, ["#ff0000", "#0000ff"])
+    assert look["textures"] == {"gem": str(picture)}
+
+
+def test_recent_list_of_an_older_version_is_read(own):
+    from src.config.app_config import AppConfig
+    from src.services.charms import recent
+
+    AppConfig.set(recent.RECENT_KEY, [{"model": "game:models/x.mdl", "name": "Шлем", "icon": "backpack/x"}])
+    (look,) = recent.items()
+    assert (look["model_name"], look["icon"], look["pendant"]) == ("Шлем", "backpack/x", "model")

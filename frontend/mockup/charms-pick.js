@@ -38,7 +38,7 @@ let done = null;             // кому отдать выбор, null - экр�
 let tab = 'shapes', kind = 'hats', seq = 0;
 
 //: Относится к подвеске, а не к брелку: у новой подвески всё своё
-const FRESH = { offset: [0, 0, 0], rot: [0, 0, 0, 1], textures: {} };
+const FRESH = { offset: [0, 0, 0], rot: [0, 0, 0, 1], textures: {}, paint: [] };
 const shapeFields = (pendant) =>
   ({ ...FRESH, pendant, size: SHAPE_SIZE, model: '', model_name: '', icon: '' });
 const modelFields = (model, name, icon) =>
@@ -117,13 +117,14 @@ async function showOwn(request) {
   show(res.items.map((r) => ({ fields: modelFields(r.model, r.name, r.thumb), name: r.name, id: r.id })));
 }
 
-/** Недавние видны на любой вкладке, но не в поиске: там ищут другое */
+/** Недавние приносят весь свой вид: подвес, размер, цвета, краску. Видны на
+ *  любой вкладке, но не в поиске: там ищут другое */
 async function showRecent() {
   let items = [];
   try { items = (await api.charmRecent()).items; } catch { /* без недавних выбор работает как прежде */ }
   if (!done) return;
   clearCovers(recentRow);
-  recentRow.replaceChildren(...items.map((r) => pickButton(modelFields(r.model, r.name, r.icon), r.name)));
+  recentRow.replaceChildren(...items.map((r) => pickButton(r, r.model_name)));
   syncRecent();
 }
 

@@ -22,6 +22,7 @@ import { dropCovers } from './catalog-cover.js';
 import { PENDANTS, thumb, openPicker, closePicker, pickerOpen } from './charms-pick.js';
 import { showTextures, putTexture } from './charms-textures.js';
 import { act, panelRow } from './panel-row.js';
+import { loadPaints, paintCans, paintOf, paintsNow } from './paint-cans.js';
 
 const $ = (id) => document.getElementById(id);
 const panel = $('charmspanel');
@@ -51,7 +52,9 @@ const TOOLS = { KeyG: 'translate', KeyR: 'rotate', KeyS: 'scale' };
 let list = [];
 let sel = 0;
 let picking = null;          // null, 'add' или 'move'
-let scene = null;            // последний собранный Rig, с подсказками проверки
+let raw = null;              // последний собранный Rig, с подсказками проверки
+let scene = null;            // он же с картинками показанной команды
+let blue = false;            // в кадре синяя команда
 let chosen = {};             // поля подвески для нового брелка
 let tool = 'translate';      // инструмент гизмо на подвеске
 let near = false;            // камера стоит у брелка
@@ -60,11 +63,22 @@ let flyTo = null;            // приблизить этот брелок, ко
 
 /** Брелки из события - во вьювер и в панель. Пусто - брелков нет */
 export function showCharms(ev) {
-  scene = withTextures(ev.scene || null);
-  withViewer((w) => w.setCharms && w.setCharms(scene));
+  raw = ev.scene || null;
+  dress();
+  document.dispatchEvent(new Event('charms:changed'));
   if (Array.isArray(ev.charms)) render(ev.charms);
   if (flyTo !== null && partOf(flyTo)) { const i = flyTo; flyTo = null; focusOn(i); }
 }
+
+/** Rig во вьювер, подвески - в цветах показанной команды */
+function dress() {
+  scene = withTextures(raw);
+  withViewer((w) => w.setCharms && w.setCharms(scene));
+}
+
+/** Есть ли брелок, который у синих другой: тогда и у нейтрального оружия
+ *  нужны кнопки команд */
+export const charmsHaveTeams = () => Object.values((raw || {}).materials || {}).some((m) => m.blue);
 
 /** Щелчки и броски по кадру: точка крепления, выбор брелка, картинка */
 export function bindCharmsViewer(w) {
@@ -93,6 +107,10 @@ export function showCharmsButton(st) {
   const can = Boolean(modeControls.charms && st.can_split && st.can_bake_festive);
   button.hidden = !can;
   if (!can) setOpen(false);
+  if (st.team && blue !== (st.team.toUpperCase() === 'BLU')) {
+    blue = !blue;
+    if (charmsHaveTeams()) dress();
+  }
 }
 
 /** Новый брелок - как выбранный (подвес, цвета, физика), подвеска - выбранная на экране */
@@ -180,10 +198,11 @@ async function ghost(fields) {
 /** Картинки подвесок-моделей - адресами для вьювера */
 function withTextures(sc) {
   if (!sc || !sc.materials) return sc;
-  for (const m of Object.values(sc.materials)) {
-    if (m.texture && !m.texture.startsWith('/')) m.texture = api.fileUrl(m.texture);
-  }
-  return sc;
+  const materials = Object.entries(sc.materials).map(([name, m]) => {
+    const file = (blue && m.blue) || m.texture;
+    return [name, file ? { ...m, texture: api.fileUrl(file) } : m];
+  });
+  return { ...sc, materials: Object.fromEntries(materials) };
 }
 
 function setOpen(on) {
@@ -244,9 +263,10 @@ function render(charms, fresh = false) {
   }
   const model = c.pendant === 'model';
   // Цветом красятся фигуры и материалы моделей без картинки
-  const plain = !model || ((partOf(sel) || {}).meshes || [])
-    .some((m) => !(((scene || {}).materials || {})[m.material] || {}).texture);
-  const kinds = [model ? 'model' : '', plain ? 'color' : '', c.hanger === 'none' ? '' : 'hanger'];
+  const looks = ((partOf(sel) || {}).meshes || []).map((m) => ((scene || {}).materials || {})[m.material] || {});
+  const plain = !model || looks.some((m) => !m.texture);
+  const kinds = [model ? 'model' : '', plain ? 'color' : '', c.hanger === 'none' ? '' : 'hanger',
+    looks.some((m) => m.paintable) ? 'paint' : ''];
   props.querySelectorAll('[data-for]').forEach((el) => { el.hidden = !kinds.includes(el.dataset.for); });
   props.querySelectorAll('[data-field]').forEach((el) => {
     const v = c[el.dataset.field];
@@ -255,8 +275,19 @@ function render(charms, fresh = false) {
     showValue(el);
   });
   mark($('charms-swing'), Object.keys(SWING).find((k) => sameSwing(c, SWING[k])));
+  if (kinds.includes('paint')) showPaints(c);
   showTextures(c, partOf(sel), (scene || {}).materials, (material, file) => texture(sel, material, file));
   showNotes();
+}
+
+async function showPaints(c) {
+  if (!paintsNow().length) {
+    await loadPaints();
+    if (!panel.hidden) render(list);
+    return;
+  }
+  $('charms-paints').replaceChildren(...paintCans(paintOf(c.paint),
+    (p) => update({ paint: p ? [p.red, p.blu] : [] })));
 }
 
 const mark = (seg, v) => seg.querySelectorAll('.tag')

@@ -734,6 +734,7 @@ export const EN = {
   'Тяжесть': 'Weight',
   'Живость': 'Liveliness',
   'Успокоение': 'Settling',
+  'Детализация': 'Detail',
   'Снять брелок': 'Remove the charm',
   'Размер подвески': 'Pendant size',
   'Тяжёлый брелок провисает и качается медленнее': 'A heavy charm sags and swings slower',

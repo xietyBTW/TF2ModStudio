@@ -54,6 +54,8 @@ class Rig:
     materials: Dict[str, Tuple[str, str]] = field(default_factory=dict)
     #: материал подвески-модели -> pendants.Material (VMT игры или своя картинка)
     models: Dict[str, Any] = field(default_factory=dict)
+    #: красный материал подвески -> синий, у подвески с цветами команд
+    blue: Dict[str, str] = field(default_factory=dict)
     #: материал подвески-модели в Rig -> как он зовётся в самой модели
     sources: Dict[str, str] = field(default_factory=dict)
     parts: List[Part] = field(default_factory=list)
@@ -134,7 +136,7 @@ def placement(at, quat, size: float) -> np.ndarray:
 def _model_materials(rig: Rig, charm: Charm, model) -> Dict[str, str]:
     """Материалы модели -> имена в Rig. Своя картинка человека важнее родной,
     без текстуры и VMT - цвет подвески"""
-    look = (charm.model.lower(), sorted(charm.textures.items()), charm.pendant_color)
+    look = (charm.model.lower(), sorted(charm.textures.items()), charm.pendant_color, charm.paint)
     tag = hashlib.sha1(repr(look).encode("utf-8")).hexdigest()[:8]
     out = {}
     for k, (name, _first, _count) in enumerate(model.groups):
@@ -150,6 +152,9 @@ def _model_materials(rig: Rig, charm: Charm, model) -> Dict[str, str]:
             rig.materials[out[name]] = ("metal", charm.pendant_color)
         else:
             rig.models[out[name]] = found
+            if found.blue:
+                rig.blue[out[name]] = twin = out[name] + "_blue"
+                rig.models[twin] = pendants.Material(vmt=found.blue, preview=found.blue_preview)
     return out
 
 

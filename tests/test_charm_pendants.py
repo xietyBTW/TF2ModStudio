@@ -132,3 +132,63 @@ def test_gizmo_fields_are_cleaned():
     c = model.from_dict({"anchor": [0, 0, 0], "offset": [99, 0, -1], "rot": [0, 0, 2, 0]})
     assert c.offset == (model.OFFSET_RANGE[1], 0, -1) and c.rot == (0, 0, 1, 0)
     assert model.from_dict(c.to_dict()) == c
+
+
+class _Game:
+    """Шапка с двумя командами и краской, без файлов игры"""
+
+    def __init__(self, vmts):
+        self._vmts = vmts
+
+    def find_vmt(self, _cds, name):
+        text = self._vmts.get(name)
+        return (f"materials/{name}.vmt", text) if text else (None, None)
+
+    def read(self, path):
+        text = self._vmts.get(path[len("materials/"):-len(".vmt")])
+        return text.encode() if text else None
+
+    def find_vtf_for_basetexture(self, _name):
+        return None
+
+
+_PAINTED = ('"VertexLitGeneric"\n{{\n\t"$basetexture" "models/{0}"\n\t"$colortint_base" "{{ {1} }}"\n'
+            '\t"Proxies"\n\t{{\n\t\t"ItemTintColor"\n\t\t{{\n\t\t\t"resultVar" "$colortint_tmp"\n\t\t}}\n\t}}\n}}\n')
+
+
+def _look(tmp_path, paint=(), blue="180 0 0"):
+    game = _Game({"hat": _PAINTED.format("hat", "180 0 0"), "hat_blue": _PAINTED.format("hat", blue)})
+    return pendants._game_materials(game, ["hat"], ["hat", "hat_blue"], [], (("hat",), ("hat_blue",)),
+                                    str(tmp_path), paint)["hat"]
+
+
+def test_game_pendant_keeps_both_teams(tmp_path):
+    look = _look(tmp_path, blue="0 0 180")
+    assert "180 0 0" in look.vmt and "0 0 180" in look.blue and look.paintable
+
+
+def test_same_look_of_both_teams_makes_no_blue_material(tmp_path):
+    assert _look(tmp_path).blue == ""
+
+
+def test_paint_is_written_into_the_material(tmp_path):
+    look = _look(tmp_path, paint=("#ff8000", "#0080ff"))
+    assert "255 128 0" in look.vmt and "0 128 255" in look.blue
+    assert "ItemTintColor" not in look.vmt
+
+
+def test_team_pendant_adds_a_skin_row_to_the_weapon(smd):
+    look = pendants.Material(vmt="red", blue="blue")
+    p = pendants.load("file:" + smd, 800)
+    p = pendants.Pendant(p.corners, p.groups, {"gem": look})
+    charm = model.Charm(anchor=(0.0, 0.0, 0.0), pendant="model", model="game:models/x.mdl")
+    built = rig.build([charm], [rig.Mount("blade", pose.hang_rotation(pose.WORLD_DOWN))], {0: p})
+    (red, twin), = built.blue.items()
+    assert (built.models[red].vmt, built.models[twin].vmt) == ("red", "blue")
+    assert twin not in {m for m, _v in built.mesh.triangles}
+
+
+def test_only_game_pendants_are_painted():
+    raw = {"anchor": [0, 0, 0], "pendant": "model", "paint": ["#FF8000", "#0080ff"]}
+    assert model.from_dict({**raw, "model": "game:models/x.mdl"}).paint == ("#ff8000", "#0080ff")
+    assert model.from_dict({**raw, "model": "own:0123456789ab"}).paint == ()

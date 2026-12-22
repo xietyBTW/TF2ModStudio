@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -46,6 +46,9 @@ class Material:
     vmt: str = ""            # текст VMT игры
     image: str = ""          # своя картинка
     preview: str = ""        # картинка для превью
+    blue: str = ""           # VMT синей команды, пусто - у команд он один
+    blue_preview: str = ""
+    paintable: bool = False  # предмет красят банкой
 
 
 @dataclass(frozen=True)
@@ -55,7 +58,7 @@ class Pendant:
     materials: Dict[str, Material] = field(default_factory=dict)
 
 
-_raw: Dict[tuple, tuple] = {}          # (источник, mtime) -> (Mesh, материалы, оси)
+_raw: Dict[tuple, tuple] = {}          # (источник, mtime, краска) -> (Mesh, материалы, оси)
 _cache: Dict[tuple, Pendant] = {}
 # ponytail: один замок на все загрузки - превью и призрак не пишут одни и те же
 # картинки разом; загрузка долей секунды, своя блокировка на ключ, если станет тесно
@@ -63,17 +66,17 @@ _lock = threading.Lock()
 
 
 def load(source: str, detail: int, misc_vpk: str = "", textures_vpk: str = "",
-         out_dir: str = "", tf2_root: str = "") -> Pendant:
+         out_dir: str = "", tf2_root: str = "", paint: Sequence[str] = ()) -> Pendant:
     """Подвеска из источника, уже приведённая и упрощённая. Ошибки - PendantError"""
     kind, _, ref = (source or "").partition(":")
-    stamp = (source, _stamp(kind, ref))
+    stamp = (source, _stamp(kind, ref), tuple(paint))
     with _lock:
         hit = _cache.get((*stamp, int(detail)))
         if hit is not None:
             return hit
         try:
             raw = _raw.get(stamp) or _read(kind, ref, misc_vpk, textures_vpk,
-                                           _own_dir(out_dir, source), tf2_root)
+                                           _own_dir(out_dir, source + "|".join(paint)), tf2_root, paint)
             mesh, materials, up = raw
             if mesh.triangle_count > detail:
                 mesh = mi.simplify(mesh, int(detail))
@@ -99,11 +102,12 @@ def _own_dir(out_dir: str, source: str) -> str:
     return os.path.join(out_dir, hashlib.sha1(source.lower().encode("utf-8")).hexdigest()[:12])
 
 
-def _read(kind: str, ref: str, misc_vpk: str, textures_vpk: str, out_dir: str, tf2_root: str):
+def _read(kind: str, ref: str, misc_vpk: str, textures_vpk: str, out_dir: str, tf2_root: str,
+          paint: Sequence[str]):
     if kind == "weapon":
         kind, ref = "game", _weapon_mdl(ref, misc_vpk, tf2_root)
     if kind == "game":
-        return _game(ref, misc_vpk, textures_vpk, out_dir)
+        return _game(ref, misc_vpk, textures_vpk, out_dir, paint)
     if kind == "own":
         from src.services.charms import library
         return library.load(ref)
@@ -130,11 +134,9 @@ def _weapon_mdl(mode: str, misc_vpk: str, tf2_root: str) -> str:
     return path
 
 
-def _game(mdl_path: str, misc_vpk: str, textures_vpk: str, out_dir: str):
+def _game(mdl_path: str, misc_vpk: str, textures_vpk: str, out_dir: str, paint: Sequence[str]):
     from src.services import mdl_mesh, qc_skin_parser
     from src.services.game_vpk_reader import GameVpkReader
-    from src.services.material_resolver import MaterialResolver
-
     reader = GameVpkReader([misc_vpk, textures_vpk])
     try:
         base = mdl_path[:-4] if mdl_path.lower().endswith(".mdl") else mdl_path
@@ -147,18 +149,45 @@ def _game(mdl_path: str, misc_vpk: str, textures_vpk: str, out_dir: str):
         tris = [t for m in mdl_mesh.read_meshes(mdl, vvd, vtx) if m.model == 0 for t in m.tris]
         names, cds = mdl_mesh.materials(mdl)
         cdmaterials = qc_skin_parser.resolve_cdmaterials(cds)
-        full = {n.rsplit("/", 1)[-1].lower(): n for n in names}
-        os.makedirs(out_dir, exist_ok=True)
-        resolver = MaterialResolver(reader, out_dir)
-        materials: Dict[str, Material] = {}
-        for name in sorted({t.material for t in tris}):
-            res = resolver.resolve(full.get(name.lower(), name), cdmaterials)
-            raw = reader.read(res.vmt_path) if res.vmt_path else None
-            materials[name] = Material(vmt=raw.decode("utf-8", "replace") if raw else "",
-                                       preview=res.png_path or "")
+        used = sorted({t.material for t in tris})
+        materials = _game_materials(reader, used, names, cdmaterials, mdl_mesh.skins(mdl, names),
+                                    out_dir, paint)
     finally:
         reader.close()
     return _mesh([(t.material, t.verts) for t in tris]), materials, _Z_UP
+
+
+def _game_materials(reader, used, names, cdmaterials, skins, out_dir: str,
+                    paint: Sequence[str]) -> Dict[str, Material]:
+    """Материалы предмета, красные и синие. Краска вписана в VMT: предмета, на
+    который игра надевает банку, у брелка нет"""
+    from src.services import item_paint
+    from src.services.material_resolver import MaterialResolver
+    from src.shared.skin_rows import blue_row
+
+    os.makedirs(out_dir, exist_ok=True)
+    game = MaterialResolver(reader, out_dir)
+    full = {n.rsplit("/", 1)[-1].lower(): n for n in names}
+    blues = dict(zip(skins[0], skins[blue_row(skins, 0)])) if skins else {}
+    out: Dict[str, Material] = {}
+    for name in used:
+        red = full.get(name.lower(), name)
+        sides = []
+        for mat, color, tag in ((red, paint[0] if paint else "", ""),
+                                (blues.get(red) or red, paint[-1] if paint else "", "_blue")):
+            found = game.describe(mat, cdmaterials)
+            raw = reader.read(found.vmt_path) if found.vmt_path else None
+            text = raw.decode("utf-8", "replace") if raw else ""
+            look = item_paint.painted(text, color)
+            if tag and look == sides[0][0]:
+                break
+            shown = (game.resolve(mat, cdmaterials) if look == text else
+                     MaterialResolver(item_paint.Reader(reader, {f"{name}{tag}": look}), out_dir)
+                     .resolve(f"{name}{tag}", []))
+            sides.append((look, shown.png_path or "", item_paint.paintable(text)))
+        out[name] = Material(vmt=sides[0][0], preview=sides[0][1], paintable=any(s[2] for s in sides),
+                             **({"blue": sides[1][0], "blue_preview": sides[1][1]} if sides[1:] else {}))
+    return out
 
 
 def read_file(path: str, out_dir: str):

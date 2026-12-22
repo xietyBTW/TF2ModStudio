@@ -51,7 +51,7 @@ def bake(ctx, charms_raw, qc_path: str, weapon_key: str, *, tf2_root: str, misc_
 
     Path(body).write_text("".join(_with_rig(ready.lines, nodes, worlds, rig)), encoding="utf-8")
     cd_dir = ModelBuildService.apply_cdmaterials_prefix(MATERIALS_ROOT, bypass_prefix)
-    decor_bake.add_to_qc(qc_path, cd_dir, [])
+    decor_bake.add_to_qc(qc_path, cd_dir, [list(rig.blue), list(rig.blue.values())] if rig.blue else [])
     with open(qc_path, "a", encoding="utf-8") as qc:
         qc.write("\n" + "\n".join(physics.qc_block(name, j) for name, j in rig.jiggles) + "\n")
     ModelBuildService.define_missing_bones(qc_path, body)
@@ -120,7 +120,7 @@ def _models(charms: Sequence[Charm], misc_vpk: str, textures_vpk: str,
             continue
         try:
             out[i] = pendants.load(c.model, c.detail, misc_vpk, textures_vpk,
-                                   str(data_dir() / "cache" / "charms"), tf2_root)
+                                   str(data_dir() / "cache" / "charms"), tf2_root, c.paint)
         except pendants.PendantError as e:
             logger.warning(f"[брелки] подвеска {c.model}: {e}")
     return out

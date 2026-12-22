@@ -243,3 +243,16 @@ def test_color_name():
     assert vmt_tint.color_name((183, 56, 61), "ru") == "красный"
     assert vmt_tint.color_name((88, 133, 162), "en") == "blue"
     assert vmt_tint.color_name((128, 128, 128), "ru") == "серый"
+
+
+def test_preview_tint_shows_paint_written_into_the_material():
+    """Краска брелка и рукава: ItemTintColor убран, а `$colortint_base` в
+    `$color2` кладёт SelectFirstIfNonZero"""
+    from src.services import item_paint
+
+    text = PROXY.replace('\t}\r\n}', '\t\t"SelectFirstIfNonZero"\r\n\t\t{\r\n'
+                         '\t\t\t"srcVar1" "$colortint_tmp"\r\n\t\t\t"srcVar2" "$colortint_base"\r\n'
+                         '\t\t\t"resultVar" "$color2"\r\n\t\t}\r\n\t}\r\n}')
+    painted = item_paint.painted(text, "#ff8000")
+    assert "itemtintcolor" not in painted.lower()
+    assert vmt_tint.preview_tint(painted) == vmt_tint.TintSpec((255, 128, 0), whole=True, fixed=True)

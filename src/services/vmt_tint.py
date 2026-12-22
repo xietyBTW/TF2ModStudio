@@ -36,6 +36,8 @@ parse_color = vmt_parse.parse_color
 
 #: Прокси, который пишет в `$color2`: написанное в VMT значение при нём не действует
 _COLOR2_WRITTEN = re.compile(r'resultvar"?\s+"?\$color2\b', re.IGNORECASE)
+#: Прокси, который без банки краски отдаёт в `$color2` сам `$colortint_base`
+_BASE_SELECTED = re.compile(r'selectfirstifnonzero"?\s*\{[^}]*\$colortint_base[^}]*\}', re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -98,8 +100,8 @@ def preview_tint(vmt_text: str) -> Optional[TintSpec]:
       гарнитуры отличается у команд только этим цветом
 
     Написанный `$color2` действует, только пока его не переписывают прокси.
-    С ItemTintColor в него попадает `$colortint_base` (и тогда цвет меняет
-    банка краски). Остальные шаблоны кладут туда YellowLevel, обычно белый:
+    `$colortint_base` попадает в него через ItemTintColor (и тогда цвет меняет
+    банка краски) или прямо через SelectFirstIfNonZero. Остальные шаблоны кладут туда YellowLevel, обычно белый:
     у Sightseer в VMT стоит `$color2 {0 0 0}`, а шапка не чёрная
     """
     if not vmt_text:
@@ -107,8 +109,9 @@ def preview_tint(vmt_text: str) -> Optional[TintSpec]:
     vmt = vmt_parse.parse(vmt_text)
     if vmt.flag("blendtintbybasealpha"):
         return _masked(vmt)
-    if "itemtintcolor" in vmt_text.lower():
-        color, fixed = vmt.color("colortint_base") or vmt.color("color2"), False
+    can = "itemtintcolor" in vmt_text.lower()
+    if can or _BASE_SELECTED.search(vmt_text):
+        color, fixed = vmt.color("colortint_base") or vmt.color("color2"), not can
     elif _COLOR2_WRITTEN.search(vmt_text):
         return None
     else:

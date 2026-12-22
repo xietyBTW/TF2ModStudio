@@ -169,6 +169,7 @@ The buttons on the bottom right of the model view work on the model itself:
 | **Edit QC** | A custom model loaded with its own materials and bones | Opens the model's compile script. |
 | **Make team-colored** | The item has no team variant and can get one | Adds RED and BLU versions. |
 | **Split into parts** | Models that came from decompiling: weapons, cosmetics, bodies, hands | Opens painting by parts. See [Painting by parts](model-parts.md). |
+| **Charms** | Weapons held in the hands | Hangs swinging charms on the weapon. See [Weapon charms](charms.md). |
 | **Remove custom model** | Your model, or your festive lights, are in place | Brings back the game model. If both are replaced, it asks which one. |
 
 ## Bottom bar

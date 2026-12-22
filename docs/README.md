@@ -14,6 +14,7 @@ Every guide exists in English and Russian. The two versions describe the same ap
 | [Interface tour](en/usage.md) | Every part of the window, what each button does and when it appears, keyboard shortcuts |
 | [Cosmetics](en/cosmetics.md) | Hats and other cosmetics: search and filters, styles, game paints, the character preview, picking classes |
 | [Painting by parts](en/model-parts.md) | Splitting a model into pieces, brush, gradient, eyedropper, scissors, outline, placing images on a part |
+| [Weapon charms](en/charms.md) | Hanging a charm on a weapon, its look, paint and team colors, how it swings, limits |
 | [War Paint](en/war-paint.md) | Baking an in-game War Paint into a texture, wear and seed, universal mode, arranging patterns by part |
 | [Materials and effects](en/materials.md) | Material maps, normal maps, the VMT editor with its presets, game paint in VMT, hidden materials |
 | [Custom models](en/custom-models.md) | Replacing a model with SMD, OBJ or GLB, the two import modes, fitting, QC, game limits, festive lights |
@@ -33,6 +34,7 @@ Every guide exists in English and Russian. The two versions describe the same ap
 | [Обзор интерфейса](ru/usage.md) | Все части окна, что делает каждая кнопка и когда она появляется, сочетания клавиш |
 | [Косметика](ru/cosmetics.md) | Шапки и прочая косметика: поиск и фильтры, стили, краски из игры, показ на персонаже, выбор классов |
 | [Покраска по частям](ru/model-parts.md) | Деление модели на куски, кисть, градиент, пипетка, ножницы, окантовка, картинка на части |
+| [Брелки на оружии](ru/charms.md) | Как повесить брелок, его вид, краска и цвета команд, качание, ограничения |
 | [War Paint](ru/war-paint.md) | Запекание игрового War Paint в текстуру, износ и сид, универсальный режим, раскладка узоров по деталям |
 | [Материалы и эффекты](ru/materials.md) | Карты материала, карта нормалей, редактор VMT и готовые эффекты, краска игры в VMT, скрытые материалы |
 | [Своя модель](ru/custom-models.md) | Замена модели на SMD, OBJ или GLB, два режима загрузки, подгонка, QC, лимиты игры, праздничные гирлянды |

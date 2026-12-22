@@ -22,7 +22,7 @@ import { hideWarpaint, warpaintPreview } from './warpaint.js';
 import { closeParts, bindParts, syncParts } from './parts.js';
 import { updateDockSummary } from './build.js';
 import { refreshNormal } from './normals.js';
-import { bindCharmsViewer, showCharmsButton } from './charms.js';
+import { bindCharmsViewer, charmsHaveTeams, showCharmsButton } from './charms.js';
 import { offerHat, showArmsButton } from './arms.js';
 import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
   from './custom-model.js';
@@ -400,24 +400,7 @@ export function applyView(st) {
     b.classList.toggle('is-active', Number(b.dataset.skin) === st.active_skin);
   });
 
-  // Кнопки команд появляются, только если командный вариант ЕСТЬ: иначе
-  // переключатель ничего бы не менял (правило в domain has_team_variant)
-  const teams = document.querySelector('.teams');
-  teams.querySelectorAll('.tag').forEach((b) => {
-    const key = b.textContent.trim().toUpperCase();
-    if (b.id === 'paint') {
-      // Краска - про шапки: режим решает Python (controls_for)
-      b.hidden = !modeControls.hat_paints;
-      return;
-    }
-    if (key === 'RED' || key === 'BLU') {
-      b.hidden = !st.has_teams;
-      b.classList.toggle('is-active', st.team.toUpperCase() === key);
-    } else {
-      b.hidden = !(modeControls.teams && st.has_australium);
-      b.classList.toggle('is-active', st.australium_active);
-    }
-  });
+  showTeams(st);
 
   // «Прочее» - служебные материалы модели: показать можно только то, что у
   // модели есть, поэтому решает состояние, а не режим
@@ -628,6 +611,30 @@ document.querySelector('.modes').addEventListener('click', (e) => {
     apply();
   }
 });
+
+/** Кнопки команд, австралия и краски над кадром */
+function showTeams(st) {
+  // Кнопки команд появляются, только если командный вариант ЕСТЬ: иначе
+  // переключатель ничего бы не менял (правило в domain has_team_variant)
+  const teams = document.querySelector('.teams');
+  teams.querySelectorAll('.tag').forEach((b) => {
+    const key = b.textContent.trim().toUpperCase();
+    if (b.id === 'paint') {
+      // Краска - про шапки: режим решает Python (controls_for)
+      b.hidden = !modeControls.hat_paints;
+      return;
+    }
+    if (key === 'RED' || key === 'BLU') {
+      b.hidden = !(st.has_teams || charmsHaveTeams());
+      b.classList.toggle('is-active', st.team.toUpperCase() === key);
+    } else {
+      b.hidden = !(modeControls.teams && st.has_australium);
+      b.classList.toggle('is-active', st.australium_active);
+    }
+  });
+}
+// Брелок с цветами команд повесили или сняли: у оружия это могло и не меняться
+document.addEventListener('charms:changed', () => { if (lastView && lastView.team) showTeams(lastView); });
 
 // Команды и вариант: решение принимает Python, страница применяет ответ
 document.querySelector('.teams').addEventListener('click', async (e) => {

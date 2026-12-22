@@ -34,7 +34,7 @@ def stats(ready: Prepared) -> Dict[str, int]:
     rig = ready.rig
     body = {ready.lines[i].strip() for i in _triangle_rows(ready.lines)}
     return {"bones": len(ready.nodes) + len(rig.bones), "maxBones": MAX_BONES,
-            "materials": len(body) + len({m for m, _v in rig.mesh.triangles}),
+            "materials": len(body) + len({m for m, _v in rig.mesh.triangles}) + len(rig.blue),
             "maxMaterials": MAX_MATERIALS, "triangles": len(rig.mesh.triangles)}
 
 

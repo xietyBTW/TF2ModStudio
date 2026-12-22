@@ -17,6 +17,7 @@ import { clearCovers, dropCovers, fillCover } from './catalog-cover.js';
 import { contextMenu } from './menu.js';
 import { matchTypos, wordsOf } from './typo-search.js';
 import { act, panelRow } from './panel-row.js';
+import { loadPaints, paintCans, paintOf, paintsNow } from './paint-cans.js';
 import { applyView } from './preview.js';
 import { reloadSceneIfFp } from './preview-scenes.js';
 import { openItem } from './catalog.js';
@@ -38,7 +39,6 @@ let list = [];
 let sel = 0;
 let catalog = { cls: '', lang: '', items: [] };
 let busy = false;
-let paints = null;
 
 const itemOf = (wear) => catalog.items.find((it) => it.key === wear.key);
 const styleOf = (wear) => (itemOf(wear)?.styles || [])
@@ -139,7 +139,7 @@ function row(wear, i) {
   const thumb = document.createElement('span');
   thumb.className = 'cpanel__thumb';
   if (wear.icon) fillCover(thumb, { icon: wear.icon, key: wear.icon });
-  const paint = paintOf(wear);
+  const paint = paintOf(wear.paint);
   return panelRow({
     thumb, name: itemOf(wear)?.name || wear.name, off: !wear.visible, chosen: i === sel,
     note: [wear.style, paint && paint.name].filter(Boolean).join(' · '),
@@ -166,34 +166,14 @@ style.addEventListener('change', () => {
   if (s) apply(() => api.updateArmWear(sel, { style: s.name, model: s.model, row: s.row, ...(s.paint ? {} : { paint: [] }) }));
 });
 
-const paintOf = (wear) => wear.paint.length
-  && (paints || []).find((p) => p.red === wear.paint[0] && p.blu === wear.paint[1]);
-
 async function showPaints(wear) {
-  if (!paints) {
-    paints = await api.paints();
+  if (!paintsNow().length) {
+    await loadPaints();
     if (!panel.hidden) render(list);
     return;
   }
-  const none = document.createElement('button');
-  none.type = 'button';
-  none.className = 'textbtn textbtn--sm paints__none' + (wear.paint.length ? '' : ' is-active');
-  none.textContent = t('Без краски');
-  none.addEventListener('click', () => apply(() => api.updateArmWear(sel, { paint: [] })));
-  const grid = document.createElement('div');
-  grid.className = 'paints__grid';
-  grid.append(...paints.map((p) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'swatch' + (p === paintOf(wear) ? ' is-active' : '');
-    b.title = p.name;
-    b.setAttribute('aria-label', p.name);
-    b.style.setProperty('--c', p.red);
-    b.style.setProperty('--c2', p.blu);
-    b.addEventListener('click', () => apply(() => api.updateArmWear(sel, { paint: [p.red, p.blu] })));
-    return b;
-  }));
-  swatches.replaceChildren(none, grid);
+  swatches.replaceChildren(...paintCans(paintOf(wear.paint),
+    (p) => apply(() => api.updateArmWear(sel, { paint: p ? [p.red, p.blu] : [] }))));
 }
 
 /** Экран выбора вещи на месте списка */

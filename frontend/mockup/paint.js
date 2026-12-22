@@ -10,13 +10,13 @@
 import * as api from './api.js';
 import { applyView } from './preview.js';
 import { still, staggerIn } from './motion.js';
+import { loadPaints, paintCans, paintsNow } from './paint-cans.js';
 
 const button = document.getElementById('paint');
 const box = document.getElementById('paints');
-//: Банки: [{key, name, red, blu}], один раз за сеанс
-let list = null;
 //: Ключ выбранной банки - из ответа Python (см. syncPaint)
 let chosen = '';
+const byKey = (key) => paintsNow().find((p) => p.key === key) || null;
 
 /** Точка цвета на кнопке: видно, что превью покрашено, не открывая список */
 export function syncPaint(st) {
@@ -25,11 +25,11 @@ export function syncPaint(st) {
   const dot = button.querySelector('.paint__dot');
   // Краска выбрана до того, как список спросили (Python помнит её между
   // перезагрузками страницы): цвет точки узнаём и возвращаемся
-  if (chosen && !list) {
-    api.paints().then((got) => { list = got; syncPaint(st); });
+  if (chosen && !paintsNow().length) {
+    loadPaints().then(() => syncPaint(st));
     return;
   }
-  const paint = (list || []).find((p) => p.key === chosen);
+  const paint = byKey(chosen);
   dot.hidden = !chosen;
   if (paint) {
     dot.style.setProperty('--c', paint.red);
@@ -58,27 +58,9 @@ async function pick(key) {
 
 async function open() {
   if (box.matches(':popover-open')) { close(); return; }
-  if (!list) list = await api.paints();
-  box.innerHTML = '';
-  const none = document.createElement('button');
-  none.type = 'button';
-  none.className = 'textbtn textbtn--sm paints__none' + (chosen ? '' : ' is-active');
-  none.textContent = 'Без краски';
-  none.addEventListener('click', () => pick(''));
-  box.append(none);
-  const grid = document.createElement('div');
-  grid.className = 'paints__grid';
-  for (const p of list) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'swatch' + (p.key === chosen ? ' is-active' : '');
-    b.title = p.name;
-    b.style.setProperty('--c', p.red);
-    b.style.setProperty('--c2', p.blu);
-    b.addEventListener('click', () => pick(p.key));
-    grid.append(b);
-  }
-  box.append(grid);
+  await loadPaints();
+  const [none, grid] = paintCans(byKey(chosen), (p) => pick(p ? p.key : ''));
+  box.replaceChildren(none, grid);
   box.showPopover();
   staggerIn(grid.children, Infinity);     // банки высыпаются лесенкой
   // Под кнопкой, правым краем к ней: кнопка у правого края экрана

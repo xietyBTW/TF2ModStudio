@@ -15,6 +15,7 @@ The app does the tedious part on its own. It finds the model and textures in the
 | Retexture a weapon, a projectile, a health or ammo pickup, a taunt prop | **Weapons** | [Your first skin](docs/en/reskin.md) |
 | Repaint a hat or any other cosmetic, each of its styles included | **Cosmetics** | [Cosmetics](docs/en/cosmetics.md) |
 | Paint one piece of a model: the scope, the grip, a logo on the stock | **Split into parts** | [Painting by parts](docs/en/model-parts.md) |
+| Hang a charm on a weapon: a shape, your own model, a hat or a medal | **Charms** | [Weapon charms](docs/en/charms.md) |
 | Bake an in-game War Paint into a texture and keep painting on top of it | **War Paint** | [War Paint](docs/en/war-paint.md) |
 | Add glow, gloss, reflections, transparency or surface relief | **Material maps**, **VMT**, build options | [Materials and effects](docs/en/materials.md) |
 | Replace a weapon model with your own SMD, OBJ or GLB | **Replace model** | [Custom models](docs/en/custom-models.md) |
@@ -73,6 +74,7 @@ The full guide set is in [`docs/`](docs/README.md).
 **Topics**
 - [Cosmetics](docs/en/cosmetics.md)
 - [Painting by parts](docs/en/model-parts.md)
+- [Weapon charms](docs/en/charms.md)
 - [War Paint](docs/en/war-paint.md)
 - [Materials and effects](docs/en/materials.md)
 - [Custom models](docs/en/custom-models.md)

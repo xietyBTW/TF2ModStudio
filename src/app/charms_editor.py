@@ -52,8 +52,7 @@ class CharmsEditor:
         if charm is None:
             return {'error': 'Точка брелка не задана'}
         items[index] = charm.to_dict()
-        if 'model' in (fields or {}):
-            recent.remember(items[index])
+        recent.remember(items[index])
         return self._changed()
 
     def remove(self, index: int) -> Dict[str, Any]:
@@ -170,7 +169,7 @@ class CharmsEditor:
         try:
             pendants.load(charm.model, charm.detail, paths['misc_vpk'],
                           paths.get('textures_vpk', ''), str(data_dir() / 'cache' / 'charms'),
-                          paths['root'])
+                          paths['root'], charm.paint)
         except pendants.PendantError as e:
             return str(e)
         return ''

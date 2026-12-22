@@ -1,140 +1,93 @@
-import tempfile
-import unittest
-from pathlib import Path
-from unittest.mock import patch
+"""Слияние модов: чей файл побеждает и что остаётся на диске при сбое"""
 
+import pytest
+import vpk
+
+from src.services import vpk_cache, vpk_writer
 from src.services.merge_vpk_service import MergeVPKService
-from src.shared.exceptions import VPKCreationError, RequiredFileMissingError
+
+merge = MergeVPKService.merge_vpk_files
 
 
-class FakeEntry:
-    def __init__(self, data: bytes):
-        self._data = data
-
-    def read(self) -> bytes:
-        return self._data
-
-
-class FakeVPK:
-    def __init__(self, files):
-        self._files = files
-
-    def __iter__(self):
-        return iter(self._files.keys())
-
-    def __getitem__(self, key):
-        return FakeEntry(self._files[key])
+@pytest.fixture(autouse=True)
+def fresh_cache():
+    vpk_cache.clear_vpk_cache()
+    yield
+    vpk_cache.clear_vpk_cache()
 
 
-class MergeVpkServiceTests(unittest.TestCase):
-    def test_merge_vpk_files_library_missing(self):
-        with patch("src.services.merge_vpk_service.VPK_AVAILABLE", False):
-            success, message = MergeVPKService.merge_vpk_files([], "out.vpk")
-        self.assertFalse(success)
-        self.assertTrue(message)
-
-    def test_merge_vpk_files_no_files(self):
-        with patch("src.services.merge_vpk_service.VPK_AVAILABLE", True):
-            success, message = MergeVPKService.merge_vpk_files([], "out.vpk")
-        self.assertFalse(success)
-        self.assertTrue(message)
-
-    def test_merge_vpk_files_missing_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            vpk_path = base / "missing.vpk"
-            with patch("src.services.merge_vpk_service.VPK_AVAILABLE", True):
-                success, message = MergeVPKService.merge_vpk_files([vpk_path], "out.vpk")
-            self.assertFalse(success)
-            self.assertIn("missing", message)
-
-    def test_merge_vpk_files_success(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            vpk_path = base / "a.vpk"
-            vpk_path.write_bytes(b"data")
-            fake_files = {"models/a.mdl": b"mdl"}
-            with patch("src.services.merge_vpk_service.VPK_AVAILABLE", True):
-                with patch("src.services.merge_vpk_service.vpk.open", return_value=FakeVPK(fake_files)):
-                    with patch("src.services.merge_vpk_service.MergeVPKService._create_vpk_from_directory", return_value=str(base / "out.vpk")):
-                        success, message = MergeVPKService.merge_vpk_files([vpk_path], "out.vpk", export_folder=str(base))
-                        self.assertTrue(success)
-                        self.assertIn("out.vpk", message)
-
-    def test_merge_directory_keeps_the_file_of_the_mod_above(self):
-        # Копия под другим именем (file_1.txt) игре не видна - это мусор в VPK.
-        # Остаётся файл мода, который выше в списке и пришёл первым
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            source = base / "source"
-            target = base / "target"
-            (source / "folder").mkdir(parents=True)
-            (target / "folder").mkdir(parents=True)
-            (source / "folder" / "file.txt").write_text("a", encoding="utf-8")
-            (target / "folder" / "file.txt").write_text("b", encoding="utf-8")
-            (source / "folder" / "new.txt").write_text("c", encoding="utf-8")
-            MergeVPKService._merge_directory(source, target)
-            files = sorted(p.name for p in (target / "folder").iterdir())
-            self.assertEqual(files, ["file.txt", "new.txt"])
-            self.assertEqual((target / "folder" / "file.txt").read_text(encoding="utf-8"), "b")
-    
-    def test_merge_vpk_files_cancel(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            vpk_path = base / "a.vpk"
-            vpk_path.write_bytes(b"data")
-            fake_files = {"models/a.mdl": b"mdl"}
-            with patch("src.services.merge_vpk_service.vpk.open", return_value=FakeVPK(fake_files)):
-                success, message = MergeVPKService.merge_vpk_files(
-                    [vpk_path],
-                    "out.vpk",
-                    export_folder=str(base),
-                    should_cancel=lambda: True
-                )
-            self.assertFalse(success)
-            self.assertTrue(message)
-
-    def test_create_vpk_from_directory_success(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            vpkroot = base / "vpkroot"
-            vpkroot.mkdir()
-            def fake_run(*args, **kwargs):
-                (base / "vpkroot.vpk").write_bytes(b"vpk")
-                return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-            vpk_tool = base / "vpk.exe"; vpk_tool.write_bytes(b"stub")  # pack_directory проверяет .exists()
-            # vpk.exe вызывается в PackagingService.pack_directory - патчим там
-            with patch("src.services.packaging_service.subprocess.run", side_effect=fake_run):
-                with patch("src.services.packaging_service.ToolPaths.get_vpk_tool", return_value=vpk_tool):
-                    result = MergeVPKService._create_vpk_from_directory(vpkroot, "out.vpk", export_folder=str(base))
-                    self.assertTrue(result.endswith("out.vpk"))
-
-    def test_create_vpk_from_directory_failure(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            vpkroot = base / "vpkroot"
-            vpkroot.mkdir()
-            def fake_run(*args, **kwargs):
-                return type("R", (), {"returncode": 1, "stdout": "bad", "stderr": "err"})()
-            vpk_tool = base / "vpk.exe"; vpk_tool.write_bytes(b"stub")  # pack_directory проверяет .exists()
-            # vpk.exe вызывается в PackagingService.pack_directory - патчим там
-            with patch("src.services.packaging_service.subprocess.run", side_effect=fake_run):
-                with patch("src.services.packaging_service.ToolPaths.get_vpk_tool", return_value=vpk_tool):
-                    with self.assertRaises(VPKCreationError):
-                        MergeVPKService._create_vpk_from_directory(vpkroot, "out.vpk", export_folder=str(base))
-
-    def test_create_vpk_missing_tool_raises_friendly(self):
-        # Нет ни бандла, ни vpk.exe из TF2 -> понятная RequiredFileMissingError
-        # (а не сырой FileNotFoundError из subprocess). pre-flight в pack_directory
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            vpkroot = base / "vpkroot"
-            vpkroot.mkdir()
-            missing = base / "nope" / "vpk.exe"   # не существует
-            with patch("src.services.packaging_service.ToolPaths.get_vpk_tool", return_value=missing):
-                with self.assertRaises(RequiredFileMissingError):
-                    MergeVPKService._create_vpk_from_directory(vpkroot, "out.vpk", export_folder=str(base))
+def _mod(path, files):
+    vpk_writer.write(path, [(n, lambda d=d: d) for n, d in files.items()])
+    return path
 
 
-if __name__ == "__main__":
-    unittest.main()
+def _files(path):
+    pak = vpk.open(str(path))
+    return {p: pak[p].read() for p in pak}
+
+
+def test_nothing_chosen(tmp_path):
+    ok, message = merge([], "out.vpk", str(tmp_path))
+    assert not ok and message
+
+
+def test_missing_mod_is_named(tmp_path):
+    ok, message = merge([tmp_path / "missing.vpk"], "out.vpk", str(tmp_path))
+    assert not ok and "missing.vpk" in message
+
+
+def test_the_mod_above_keeps_the_common_file(tmp_path):
+    first = _mod(tmp_path / "a.vpk", {"models/x.mdl": b"first", "a.txt": b"a"})
+    second = _mod(tmp_path / "b.vpk", {"Models/X.mdl": b"second", "b.txt": b"b"})
+    ok, message = merge([first, second], "out.vpk", str(tmp_path / "made"))
+    assert ok and "out.vpk" in message
+    assert _files(tmp_path / "made" / "out.vpk") == {
+        "models/x.mdl": b"first", "a.txt": b"a", "b.txt": b"b"}
+
+
+def test_result_may_replace_one_of_the_sources(tmp_path):
+    first = _mod(tmp_path / "a.vpk", {"a.txt": b"a"})
+    second = _mod(tmp_path / "b.vpk", {"b.txt": b"b"})
+    assert merge([first, second], "a.vpk", str(tmp_path))[0]
+    assert _files(first) == {"a.txt": b"a", "b.txt": b"b"}
+
+
+def test_unsafe_paths_are_left_out(tmp_path):
+    bad = _mod(tmp_path / "bad.vpk", {"../../evil.txt": b"x", "c:/evil.txt": b"x", "ok.txt": b"y"})
+    assert merge([bad], "out.vpk", str(tmp_path / "made"))[0]
+    assert list(_files(tmp_path / "made" / "out.vpk")) == ["ok.txt"]
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda raw: raw[:-60],
+    lambda raw: b"not a vpk",
+])
+def test_broken_mod_is_named_and_the_old_result_stays(tmp_path, spoil):
+    good = _mod(tmp_path / "good.vpk", {"a.txt": b"a"})
+    bad = _mod(tmp_path / "bad.vpk", {"b.txt": b"b" * 100})
+    bad.write_bytes(spoil(bad.read_bytes()))
+    made = tmp_path / "made"
+    made.mkdir()
+    (made / "out.vpk").write_bytes(b"previous")
+    ok, message = merge([good, bad], "out.vpk", str(made))
+    assert not ok and "bad.vpk" in message
+    assert (made / "out.vpk").read_bytes() == b"previous"
+    assert [p.name for p in made.iterdir()] == ["out.vpk"]
+
+
+def test_cancel_in_the_middle_leaves_nothing(tmp_path):
+    source = _mod(tmp_path / "a.vpk", {f"{n}.txt": b"x" for n in range(5)})
+    asked = iter([False, False, False, True])
+    ok, message = merge([source], "out.vpk", str(tmp_path / "made"), language="ru",
+                        should_cancel=lambda: next(asked))
+    assert not ok and "отменено" in message
+    assert not list((tmp_path / "made").iterdir())
+
+
+def test_old_materials_get_the_key_order_of_new_builds(tmp_path):
+    old = b'"VertexLitGeneric"\r\n{\r\n\t"$tf2sg_glow" "0"\r\n}\r\n'
+    mod = _mod(tmp_path / "a.vpk", {"materials/a.vmt": old, "materials/b.vmt": b"plain"})
+    assert merge([mod], "out.vpk", str(tmp_path / "made"))[0]
+    made = _files(tmp_path / "made" / "out.vpk")
+    assert made["materials/a.vmt"].index(b"$tf2sg_first") < made["materials/a.vmt"].index(b"$tf2sg_glow")
+    assert made["materials/b.vmt"] == b"plain"

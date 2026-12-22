@@ -41,12 +41,17 @@ def on_top(text: str) -> str:
     return f'{text[:brace + 1]}{nl}\t"{FIRST}" "0"{text[brace + 1:]}'
 
 
+def on_top_bytes(raw: bytes) -> bytes:
+    """То же для файла. latin-1 держит байты как есть: кириллица в
+    комментариях цела"""
+    return on_top(raw.decode('latin-1')).encode('latin-1')
+
+
 def in_mod(vpkroot: Path) -> None:
     """То же во всех VMT собираемого мода: ключи дописывает и сама сборка"""
     for vmt in (Path(vpkroot) / 'materials').rglob('*.vmt'):
-        # latin-1 держит байты как есть: кириллица в комментариях цела
-        text = vmt.read_bytes().decode('latin-1')
-        fixed = on_top(text)
-        if fixed != text:
-            vmt.write_bytes(fixed.encode('latin-1'))
+        raw = vmt.read_bytes()
+        fixed = on_top_bytes(raw)
+        if fixed != raw:
+            vmt.write_bytes(fixed)
             logger.info(f'[VMT] {vmt.name}: {FIRST} поставлен первым')

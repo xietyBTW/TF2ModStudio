@@ -55,7 +55,7 @@ class PackagingService:
         Запускает vpk.exe -v <vpkroot_dir>, перемещает результат в export_folder/filename
 
         Это единственное место в проекте где вызывается vpk.exe.
-        MergeVPKService и CustomVPKService должны использовать этот метод
+        CustomVPKService идёт через этот же метод
 
         Args:
             vpkroot_dir:   Директория с содержимым мода (любое имя; vpk.exe
@@ -72,9 +72,7 @@ class PackagingService:
             RequiredFileMissingError: vpk.exe не создал файл
         """
         from src.data.translations import TRANSLATIONS
-        from src.shared.exceptions import (
-            FileLockedError, RequiredFileMissingError, VPKCreationError,
-        )
+        from src.shared.exceptions import RequiredFileMissingError, VPKCreationError
 
         t = TRANSLATIONS.get(language, TRANSLATIONS['en'])
 
@@ -85,20 +83,6 @@ class PackagingService:
         vmt_first.in_mod(Path(vpkroot_dir))
         # Своя подпапка по имени мода: два мода не делят один путь маски
         sheen_patterns.materialize(Path(vpkroot_dir), namespace=Path(filename).stem)
-
-        def _locked(path: Path, exc: OSError) -> FileLockedError:
-            """Понятная ошибка вместо сырого WinError 32
-
-            Файл держит запущенная игра с примонтированным модом, GCFScape или
-            проводник с превью - самый частый сценарий повторной сборки. Из
-            системного сообщения не следует, что делать
-            """
-            msg = t.get(
-                'error_vpk_locked',
-                'The file {path} is in use by another process.'
-            ).format(path=path)
-            logger.error(f"{msg} ({exc})")
-            return FileLockedError(str(path), msg)
 
         # vpk.exe не умеет путей длиннее 260 символов: на таком он падает с
         # «error opening required file …» и обрезанным именем, из которого
@@ -117,7 +101,7 @@ class PackagingService:
             try:
                 temp_vpk_path.unlink()
             except OSError as exc:
-                raise _locked(temp_vpk_path, exc) from exc
+                raise PackagingService._locked(temp_vpk_path, exc, language) from exc
 
         # vpk.exe берётся из bin установленной TF2 (или из бандла). Если ни того,
         # ни другого нет - сразу понятная ошибка «укажите папку TF2», а не сырой
@@ -163,20 +147,40 @@ class PackagingService:
             logger.error(error_msg)
             raise RequiredFileMissingError(str(temp_vpk_path), error_msg)
 
-        export_folder_path = Path(export_folder)
-        ensure_directory_exists(export_folder_path)
-        final_output = export_folder_path / filename
-        # Прежний мод заменяем, только когда новый целиком лежит рядом: папка
-        # сборки бывает на другом диске, и копирование может оборваться
-        ready = final_output.with_name(f"{filename}.{uuid.uuid4().hex[:8]}.tmp")
+        final_output = Path(export_folder) / filename
+        PackagingService.publish(temp_vpk_path, final_output, language)
+        logger.info(f"VPK успешно создан: {final_output}")
+        return str(final_output)
+
+    @staticmethod
+    def publish(made: Path, final_output: Path, language: str = "en") -> None:
+        """Ставит готовый архив на место прежнего. Прежний мод заменяем, только
+        когда новый целиком лежит рядом: папка сборки бывает на другом диске, и
+        копирование может оборваться"""
+        ensure_directory_exists(final_output.parent)
+        ready = final_output.with_name(f"{final_output.name}.{uuid.uuid4().hex[:8]}.tmp")
         try:
-            shutil.move(str(temp_vpk_path), str(ready))
+            shutil.move(str(made), str(ready))
             try:
                 replace_busy(ready, final_output)
             except OSError as exc:
-                raise _locked(final_output, exc) from exc
+                raise PackagingService._locked(final_output, exc, language) from exc
         finally:
             ready.unlink(missing_ok=True)
 
-        logger.info(f"VPK успешно создан: {final_output}")
-        return str(final_output)
+    @staticmethod
+    def _locked(path: Path, exc: OSError, language: str) -> Exception:
+        """Понятная ошибка вместо сырого WinError 32
+
+        Файл держит запущенная игра с примонтированным модом, GCFScape или
+        проводник с превью - самый частый сценарий повторной сборки. Из
+        системного сообщения не следует, что делать
+        """
+        from src.data.translations import TRANSLATIONS
+        from src.shared.exceptions import FileLockedError
+
+        t = TRANSLATIONS.get(language, TRANSLATIONS['en'])
+        msg = t.get('error_vpk_locked',
+                    'The file {path} is in use by another process.').format(path=path)
+        logger.error(f"{msg} ({exc})")
+        return FileLockedError(str(path), msg)

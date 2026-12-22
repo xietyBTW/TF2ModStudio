@@ -593,7 +593,7 @@ class ForceTeamTests(TextureStateBase):
     def test_build_blue_under_force_team_follows_the_blue_choice(self):
         """Сборка синего скина: своей синей нет - игровая (сборка ссылается
         на игровую текстуру предмета, VTF не нужен); «Как красная» - главная"""
-        from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
+        from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
         red = self.png("red")
         self.state.active_team = Team.RED
         self.state.set_texture("c_gun", red)

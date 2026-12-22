@@ -168,3 +168,33 @@ def _write(smd: str, data: Dict[str, Any]) -> None:
             json.dump(data, f)
     except OSError as exc:
         logger.warning(f"подгонка не записана рядом с {smd}: {exc}")
+
+
+def with_part_models(decomp_dir: str, part_models: dict, out_dir: str) -> str:
+    """
+    Копия разобранной модели, где детали заменены своей геометрией человека
+
+    Кэш разборки общий - превью трогает копию. Файл детали остаётся под своим
+    именем: по именам SMD сборка находит треугольники частей (`# Sources:` в
+    OBJ, part_materials), и в моде деталь лежит под тем же именем. Сшивка та
+    же, что у сборки (SMDService.replace_model_sections): скелет и материал
+    игровой детали, кости человека - на её кость (у гранаты Loch-n-Load это
+    weapon_bone_4, её двигает рука на перезарядке)
+
+    Returns: папка копии
+    """
+    from src.services.smd_service import SMDService
+
+    shutil.copytree(decomp_dir, out_dir, dirs_exist_ok=True)
+    on_disk = {os.path.splitext(f)[0].lower(): f for f in os.listdir(out_dir)
+               if f.lower().endswith('.smd')}
+    for base, user_smd in part_models.items():
+        name = on_disk.get(str(base).lower())
+        if not name or not (user_smd and os.path.isfile(user_smd)):
+            continue
+        target = os.path.join(out_dir, name)
+        try:
+            SMDService.replace_model_sections(user_smd, target, target)
+        except Exception as exc:   # noqa: BLE001 - в кадре останется игровая деталь
+            logger.warning(f"[деталь] своя модель детали {name} не встала: {exc}")
+    return out_dir

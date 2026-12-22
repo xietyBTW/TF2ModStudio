@@ -53,7 +53,7 @@ EDIT_FIELDS = (
     # такая же правка, как своя геометрия предмета
     'decor_fit', 'decor_bends', 'decor_models', 'decor_wrapped', 'decor_baked',
     # Своя модель снаряда в оружии - та же правка геометрии
-    'part_models', 'vmt_edits', 'charms',
+    'part_models', 'vmt_edits', 'charms', 'arm_wear',
 )
 
 
@@ -127,6 +127,8 @@ class PreviewSession:
     part_models: Dict[str, str] = field(default_factory=dict)
     #: Брелки на оружии: словари charms.model.Charm, точка в осях модели
     charms: List[dict] = field(default_factory=list)
+    #: Косметика на руках от первого лица: словари arm_wear.model.Wear
+    arm_wear: List[dict] = field(default_factory=list)
     #: Карточки показанной гирлянды (`deco:<вид>/<материал>`). Пусто - гирлянда
     #: выключена: её правки остаются в работе, но в альбоме их не видно
     decor_cards: List[str] = field(default_factory=list)
@@ -257,6 +259,8 @@ class PreviewSession:
     #: строится и в сборку они не идут, но без текстур руки в кадре серые.
     #: Подкладываются ПОД текстуры предмета, чтобы правка оружия их перебивала
     scene_extra_textures: Dict[str, str] = field(default_factory=dict)
+    #: Синие картинки тех же мешей, если за BLU они другие (ткань на руках)
+    scene_extra_blu: Dict[str, str] = field(default_factory=dict)
     #: Материалы ТОГО ЖЕ кадра, которые предмету всё-таки принадлежат - их
     #: называет воркер сцены (editable_materials). Нужны, чтобы положить
     #: текстуру предмета на настоящие имена мешей: у одноматериальной модели
@@ -331,6 +335,11 @@ class PreviewSession:
                 str(blu).lower() != str(red).lower()
                 for red, blu in t.blu_name_map.items())
         return bool(t.blu_frames or t.vpk_blu_tex_map or t.blu_name_map)
+
+    def has_team_extra(self) -> bool:
+        """Меняет ли команда подложку сцены: одежда на нейтральных руках скаута"""
+        return any(png != self.scene_extra_textures.get(mesh)
+                   for mesh, png in self.scene_extra_blu.items())
 
     def card_materials(self) -> List[str]:
         """
@@ -561,7 +570,7 @@ class PreviewSession:
                 path = t.resolve_mesh(mat)
                 if path:
                     out[mat] = path
-            return {**self.scene_extra_textures, **self.mod_game_textures, **out}
+            return {**self._extra_textures(), **self.mod_game_textures, **out}
 
         # Вариантный стиль показывает СВОЁ поверх базы: материал без
         # переопределения наследует базовую текстуру, а не остаётся пустым.
@@ -577,8 +586,12 @@ class PreviewSession:
             if path:
                 out[mat] = path
         shown = self._with_variant(out)
-        return {**self.scene_extra_textures, **self._name_for_scene(shown),
+        return {**self._extra_textures(), **self._name_for_scene(shown),
                 **self.shape_only_meshes(shown)}
+
+    def _extra_textures(self) -> Dict[str, str]:
+        blue = self.textures.active_team == Team.BLU
+        return {**self.scene_extra_textures, **(self.scene_extra_blu if blue else {})}
 
     def shape_only_meshes(self, textures: Dict[str, str]) -> Dict[str, str]:
         """Меши «только формы» - картинкой главной карточки: имена у них свои,
@@ -819,6 +832,7 @@ class PreviewSession:
             'decor_baked': self.decor_baked,
             'part_models': dict(self.part_models), **self.vmt.as_edits(),
             'charms': [dict(c) for c in self.charms],
+            'arm_wear': [dict(w) for w in self.arm_wear],
         }
 
     def part_material_names(self) -> List[str]:
@@ -954,6 +968,7 @@ class PreviewSession:
         self.part_models = {str(part): str(smd) for part, smd
                             in (edits.get('part_models') or {}).items() if smd}
         self.charms = [dict(c) for c in edits.get('charms') or () if isinstance(c, dict)]
+        self.arm_wear = [dict(w) for w in edits.get('arm_wear') or () if isinstance(w, dict)]
         self.vmt.apply(edits)
 
     def forget_user_edits(self) -> None:
@@ -987,6 +1002,7 @@ class PreviewSession:
         self.decor_baked = ''
         self.part_models = {}
         self.charms = []
+        self.arm_wear = []
 
     # Частичные сбросы (у каждого есть своя половина в виджетах панели)
 
@@ -1120,12 +1136,14 @@ class PreviewSession:
         self.decor_baked = ''
         self.part_models = {}
         self.charms = []
+        self.arm_wear = []
         self.decor_cards = []
         self.textures.decor_stock = {}
         self.per_mesh_active = False
         self.per_mesh_base_image = None
         self.current_object = None
         self.scene_extra_textures = {}
+        self.scene_extra_blu = {}
         self.scene_item_materials = []
         return True
 

@@ -112,6 +112,8 @@ class ViewmodelPreviewWorker(BaseWorker):
         part_models: Optional[dict] = None,
         bodygroups: Optional[dict] = None,
         state_specs: Optional[list] = None,
+        arm_wear: Optional[list] = None,
+        hands_only: bool = False,
         parent=None,
     ):
         super().__init__(parent)
@@ -122,6 +124,11 @@ class ViewmodelPreviewWorker(BaseWorker):
         self.part_models = dict(part_models or {})
         self.bodygroups = dict(bodygroups or {})
         self.state_specs = list(state_specs or [])
+        #: Косметика на руках (services/arm_wear)
+        self.arm_wear = list(arm_wear or [])
+        #: Предмет - сами руки, а оружие лишь показано в них
+        self.hands_only = hands_only
+        self._wear = None
         #: Чужой мод из VPK, чей меш в руке: текстуры его материалов лежат в
         #: нём, а не в игре - без него модель в руке была белой
         self.mod_vpk_path = mod_vpk_path or ""
@@ -207,6 +214,12 @@ class ViewmodelPreviewWorker(BaseWorker):
                 return                       # причину уже сообщили
             weapon_dir, arms_dir, anims_dir = parts
             weapon_dir = self._with_own_states(weapon_dir)
+            if self.arm_wear and not self.clip_only:
+                from src.services.arm_wear import preview
+                stem = os.path.splitext(os.path.basename(viewmodel_anims.arms_mdl(tf2_class)))[0]
+                self._wear = preview.dressed(arms_dir, stem, tf2_class, self.arm_wear,
+                                             reader, self._preview_dir)
+                arms_dir = self._wear.directory if self._wear else arms_dir
 
             self.progress.emit(self._p['pose'])
             sequence = self._find_sequence(anims_dir, self._profile)
@@ -513,7 +526,7 @@ class ViewmodelPreviewWorker(BaseWorker):
         if not (self.part_models or self.state_specs) or self._hand_key != self.weapon_key:
             return weapon_dir
         from src.services import part_materials
-        from src.services.preview_3d_worker import with_part_models
+        from src.services.part_model_import import with_part_models
         copy = with_part_models(weapon_dir, self.part_models,
                                 os.path.join(self._preview_dir or "", "weapon"))
         model = qc_skin_parser.load_model(copy)
@@ -584,11 +597,16 @@ class ViewmodelPreviewWorker(BaseWorker):
         # бессмысленно, а положенная сюда текстура стала бы подложкой сцены
         from src.services.festive_decor import PREFIX
         weapon_names = [n for n in weapon_names if not n.startswith(PREFIX)]
+        cloth = self._wear.names if self._wear else set()
+        arms_names = [n for n in arms_names if n not in cloth]
 
         textures, hints = scene_textures.resolve(
             resolver, ((weapon_names, weapon_cd), (arms_names, arms_cd)))
         hints.update(screen)
         textures.update(self._blue_arms(resolver, arms_names, arms_cd, arms_dir))
+        if self._wear:
+            textures.update(self._wear.red)
+            hints.update(self._wear.hints)
 
         # Свойства материалов - ДО модели: вьювер применит их по мере прихода
         # картинок, а не пересоберёт материалы дважды
@@ -600,7 +618,8 @@ class ViewmodelPreviewWorker(BaseWorker):
         # Редактировать можно только САМ предмет: пушка-носитель под гирляндой
         # в превью есть, но текстуру на неё не бросишь
         self.editable_materials.emit(
-            [] if self._hand_key != self.weapon_key       # в руке не сам предмет
+            arms_names if self.hands_only
+            else [] if self._hand_key != self.weapon_key       # в руке не сам предмет
             else list(scene.get("weaponMaterials") or weapon_names)
             if isinstance(scene, dict) else list(scene.weapon_materials))
         if textures:

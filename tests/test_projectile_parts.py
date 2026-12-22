@@ -17,7 +17,7 @@ import numpy as np
 
 from src.services import mesh_import_service, mesh_parts_service
 from src.services.model_build_service import ModelBuildService
-from src.services.preview_3d_worker import with_part_models
+from src.services.part_model_import import with_part_models
 from src.services.smd_to_obj_service import SmdToObjService
 
 NODES = 'nodes\n0 "weapon_bone" -1\n1 "weapon_bone_4" 0\nend\nskeleton\ntime 0\n' \

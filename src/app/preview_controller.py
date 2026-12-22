@@ -78,7 +78,7 @@ class Preview3DController:
         #: материалы предмета). Поля сеанса под неё общие с видом от первого
         #: лица, и выход оттуда их чистит - а у праздничного оружия подложка
         #: нужна и обычной модели. Помнит её тот, кто её и произвёл
-        self._scene_extra: Tuple[dict, list] = ({}, [])
+        self._scene_extra: Tuple[dict, list, dict] = ({}, [], {})
         #: Есть ли в кадре сцена (руки, насмешка, «На модели»). Ставит сеанс:
         #: сцены живут в других контроллерах
         self.scene_up: Callable[[], bool] = lambda: False
@@ -130,7 +130,8 @@ class Preview3DController:
         self.stop()
         # Подложка прошлой модели к новой не относится: у неё свой носитель
         # или его нет вовсе
-        self._scene_extra = ({}, [])
+        self._scene_extra = ({}, [], {})
+        self._session.scene_extra_blu = {}
 
         from src.services.preview_3d_worker import Preview3DWorker
         part_models, ghost = self.view_overrides()
@@ -149,6 +150,7 @@ class Preview3DController:
             # пути загрузки (выбор, состояние, отмена)
             part_models=part_models,
             ghost_smd=ghost,
+            arm_wear=self._session.arm_wear,
         )
         self._bind(w, mode, geometry)
         self._worker = w
@@ -259,10 +261,11 @@ class Preview3DController:
         ключом, меша с таким именем в сцене нет, а класть её глобально нельзя -
         глобальная легла бы и на пушку
         """
-        tex_map, own = payload if isinstance(payload, tuple) else (payload, [])
+        tex_map, own, *blue = payload if isinstance(payload, tuple) else (payload, [])
         if not tex_map:
             return
-        self._scene_extra = (dict(tex_map), list(own))
+        self._scene_extra = (dict(tex_map), list(own), dict(*blue))
+        self._session.scene_extra_blu = self._scene_extra[2]
         # Модель доехала, когда в кадре уже сцена (вид от первого лица): поля
         # подложки сейчас её, и носитель затёр бы руки. Вернёт выход из сцены
         if not self.scene_up():
@@ -278,12 +281,20 @@ class Preview3DController:
         на которой висит. Пусто - ничего не трогаем: у обычного оружия
         подложки нет, и обнулять чужое не за что
         """
-        tex_map, own = self._scene_extra
+        tex_map, own, _blue = self._scene_extra
         if not tex_map:
             return
         self._session.scene_extra_textures = dict(tex_map)
         if own:
             self._session.scene_item_materials = list(own)
+
+    def replace_scene_extra(self, red: dict, blue: dict) -> None:
+        """Другие картинки на те же меши подложки - в обычном виде и в сцене"""
+        base, own, _blue = self._scene_extra
+        self._scene_extra = ({**base, **red}, own, dict(blue))
+        s = self._session
+        s.scene_extra_textures = {**s.scene_extra_textures, **red}
+        s.scene_extra_blu = dict(blue)
 
     def _on_skin_textures(self, skin_textures: dict) -> None:
         """Игровые текстуры стилей -> переопределения стиля (как у мода из VPK)

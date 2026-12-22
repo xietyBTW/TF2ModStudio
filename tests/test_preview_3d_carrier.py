@@ -312,7 +312,7 @@ class LeaveFirstPersonTests(_WithFiles):
         with patch("src.services.preview_3d_worker.Preview3DWorker"):
             c.load_game_model("c_soda_popper", "scout_c_soda_popper",
                               "misc.vpk", "textures.vpk")
-        self.assertEqual(c._scene_extra, ({}, []))
+        self.assertEqual(c._scene_extra, ({}, [], {}))
 
 
 class CustomModelTests(_WithFiles):

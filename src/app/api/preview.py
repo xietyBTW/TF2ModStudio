@@ -221,16 +221,17 @@ def leave_first_person() -> Dict[str, object]:
 
 @endpoint
 def load_first_person(action: str = 'IDLE', lang: str = '',
-                      full: bool = False) -> Dict[str, object]:
+                      full: bool = False, slot: str = '') -> Dict[str, object]:
     """Собирает сцену «руки класса с оружием»
 
     full - собрать целиком, даже если сцена уже в кадре: обычная смена
-    анимации обходится одними дорожками
+    анимации обходится одними дорожками. slot - какое оружие держат, когда
+    предмет - сами руки
     """
     from src.app.session import session
 
     lang = _lang(lang)
-    return session().load_first_person(action, lang=lang, full=full)
+    return session().load_first_person(action, lang=lang, full=full, slot=slot)
 
 
 @endpoint

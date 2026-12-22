@@ -305,6 +305,7 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
     на всю категорию («hat»), и по нему предмет не назвать. Нужен только для
     предлагаемого имени VPK
     """
+    from src.app.arm_wear_editor import arms_class
     from src.data.item_kinds import kind_of
     from src.data.simple_models import category_of_mode
     from src.data.skyboxes import SKYBOX_MODE
@@ -396,7 +397,9 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         # Вьюмодель есть только у оружия В РУКАХ. Снаряд, аптечка и реквизит
         # насмешки - мировые модели: `kind_of` зовёт их оружием (pipeline тот
         # же), но вида от первого лица у них нет, и вкладка вела в ошибку
-        'first_person': held_weapon and not worn_only,
+        # У рук класса вид тоже есть: в них показывается стоковое оружие
+        'first_person': (held_weapon and not worn_only) or bool(arms_class(mode)),
+        'arm_wear': bool(arms_class(mode)),
         # Брелок висит по позе рук: низ берётся из анимаций от первого лица
         'charms': held_weapon and not worn_only,
         # Насмешка: персонаж играет тонт с реквизитом. Есть только у самого

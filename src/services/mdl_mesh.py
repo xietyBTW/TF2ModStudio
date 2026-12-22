@@ -91,6 +91,14 @@ def materials(mdl: bytes) -> Tuple[List[str], List[str]]:
     return names, cds
 
 
+def skins(mdl: bytes, names: Sequence[str]) -> Tuple[Tuple[str, ...], ...]:
+    """Строки скина: чем рисуется каждый столбец. `names` - материалы модели по порядку"""
+    columns, rows, at = struct.unpack_from("<iii", mdl, 220)
+    table = struct.unpack_from(f"<{columns * rows}h", mdl, at)
+    return tuple(tuple(names[t] if 0 <= t < len(names) else "" for t in
+                       table[r * columns:(r + 1) * columns]) for r in range(rows))
+
+
 def _mdl_meshes(mdl: bytes) -> Iterator[Tuple[int, int, str, int, List[Tuple[int, int]]]]:
     """(bodypart, model, имя модели, первый индекс VVD, [(смещение, материал)…])"""
     num_textures, texture_index = struct.unpack_from('<ii', mdl, 204)

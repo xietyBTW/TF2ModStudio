@@ -99,6 +99,10 @@
 .cpanel__pin { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 12px; }
 .cpanel__note { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--ink-mute); }
 .cpanel__pin .cpanel__note { margin: 0; }
+.cpanel__note:empty { display: none; }
+.cpanel__wide { grid-column: span 2; }
+.cpanel__wide select { width: 100%; }
+.cpanel__line--top { align-items: start; }
 
 .cpanel__warn {
   margin: 8px 0; padding: 8px 10px;

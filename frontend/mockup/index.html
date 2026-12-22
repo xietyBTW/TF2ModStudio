@@ -351,6 +351,30 @@
           <button class="btn--primary wpanel__apply" type="button" disabled>Нанести</button>
         </div>
       </aside>
+      <!-- Одежда на руках: косметика класса, видная от первого лица -->
+      <aside class="cpanel" id="armspanel" hidden aria-label="Одежда на руках">
+        <header class="wpanel__head">
+          <div>
+            <p class="label">Одежда на руках</p>
+            <p class="wpanel__sub">Косметика персонажа, видная от первого лица</p>
+          </div>
+          <button class="textbtn textbtn--sm" type="button" id="arms-close">Готово</button>
+        </header>
+        <div class="cpanel__screen" id="arms-picker" hidden>
+          <div class="cpanel__pin">
+            <input class="input cpanel__search" id="arms-q" type="search" placeholder="Название предмета">
+            <button class="textbtn textbtn--sm" type="button" id="arms-pick-back">Назад</button>
+          </div>
+          <div class="cpanel__tiles" id="arms-tiles" aria-label="Косметика на руки"></div>
+        </div>
+        <p class="cpanel__note" id="arms-note" role="status"></p>
+        <div class="cpanel__rows" id="arms-rows" role="listbox" aria-label="Одежда на руках"></div>
+        <button class="cpanel__add" type="button" id="arms-add"><i>+</i><span>Добавить вещь</span></button>
+        <div class="cpanel__props" id="arms-props" hidden>
+          <label class="cpanel__line" id="arms-style-line"><span>Стиль</span><span class="select cpanel__wide"><select id="arms-style"></select></span></label>
+          <div class="cpanel__line cpanel__line--top" id="arms-paint-line"><span>Краска</span><div class="cpanel__wide" id="arms-paints"></div></div>
+        </div>
+      </aside>
       <!-- Брелки: панель на месте альбома, как War Paint - модель справа
            видна, и каждая правка сразу висит на ней. Физику подвеса
            приложение считает по его длине само -->
@@ -1119,6 +1143,10 @@
                   title="Вшить гирлянду в модель: в игре она будет на обычном оружии">Сделать праздничным</button>
           <button class="textbtn textbtn--sm" id="charms" hidden
                   title="Повесить на оружие брелки: они качаются, как в игре">Брелки</button>
+          <button class="textbtn textbtn--sm" id="arms" hidden
+                  title="Надеть на руки косметику персонажа">Одежда</button>
+          <button class="textbtn textbtn--sm" id="hat-arms" hidden
+                  title="Вещь закрывает руки: её можно увидеть и в руках от первого лица">На руки от первого лица</button>
           <button class="textbtn textbtn--sm" id="parts" data-cond="parts">Разделить на части</button>
         </div>
       </div>

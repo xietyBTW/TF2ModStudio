@@ -20,7 +20,29 @@ A body can't be replaced with your own model. Class models have a complex skelet
 
 **Hands** are the first-person arms of the class, the ones that hold every weapon. The Engineer has two: the regular **Hands** and the MvM **Robot Hand (MvM)**.
 
-**Team colors.** The RED and BLU buttons appear only for hands that really differ between teams, usually by the sleeve. The Scout, Spy and Heavy have neutral hands, so they have no team switch.
+**Team colors.** The RED and BLU buttons appear only for hands that really differ between teams, usually by the sleeve. The Scout, Spy and Heavy have neutral hands, so the switch appears for them only with [clothes](#clothes-on-hands) that differ between teams.
+
+### Clothes on hands
+
+In the game a character's jackets, gloves and bracers are visible only from the outside: in first person the hands are always stock. The app can put such a cosmetic on the hands themselves, so you see your own sleeves while playing.
+
+1. Open the hands of a class and press **Clothes** under the view.
+2. Pick an item. The list has only what covers the hands of this class. The first time it takes a few seconds to collect.
+3. If the item has styles, choose one. If it can be painted, the game's 29 paints appear under the list.
+4. Check the **First person** scene: the hands hold a stock weapon, and the slot is changed in the animation row.
+5. Build the mod as usual.
+
+You can wear several items at once, for example a jacket and gloves. The eye in a row hides the item without taking it off: it won't go into the mod. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes both the item and the paint.
+
+There is a shorter way from the hats page: an item that covers the hands has the **On hands in first person** button.
+
+Good to know:
+
+- **The clothes are always on.** The mod replaces the hands model, so the sleeves stay when you take the cosmetic off in the game, and with every weapon.
+- **Only you see them.** Other players see your character as usual.
+- **Paint cans from the game don't affect them.** The color is chosen in the app.
+- **On servers** the same rules apply as for any model replacement. See [where mods work](troubleshooting.md#casual-servers-and-sv_pure).
+- Clothes don't combine with your own materials for parts of the hands: the app warns you about it.
 
 ### Isolating the shoulders
 

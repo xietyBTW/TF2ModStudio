@@ -1136,7 +1136,7 @@ class VPKService:
             or r.panel_blu_textures or r.replace_model_enabled
             or r.model_ready_path or r.custom_vpk_source_path
             or weapon_maps or r.skin_build_data or r.force_team
-            or r.hat_style_builds or r.part_models or r.charms)
+            or r.hat_style_builds or r.part_models or r.charms or r.arm_wear)
 
     @staticmethod
     def _build_decor_only_vpk(ctx, r: BuildRequest, weapon_key: str, t: dict,

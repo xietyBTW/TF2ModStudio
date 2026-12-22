@@ -26,6 +26,7 @@ from src.app.api import (
     app_log,
     app_settings,
     app_update,
+    arm_wear,
     audio,
     building,
     catalog,
@@ -45,7 +46,7 @@ from src.app.api._common import ENDPOINTS, endpoint, logger  # noqa: F401 - ре
 
 # Имена модулей областей - в пространство пакета: новая функция появляется в
 # `api.` сама, вписывать её сюда не нужно. Подменять в тестах - в её модуле
-for _module in (about, app_log, app_settings, app_update, audio, building,
+for _module in (about, app_log, app_settings, app_update, arm_wear, audio, building,
                 catalog, charms, custom_model, hat_catalog, materials, model_parts,
                 particles, preview, saved_works, sheen, tools, war_paint):
     globals().update({k: v for k, v in vars(_module).items()

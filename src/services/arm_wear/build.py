@@ -1,0 +1,129 @@
+"""Одевает модель рук класса: меши косметики в SMD, материалы в мод
+
+Правит SMD на месте, поэтому превью даёт сюда копию разборки, а сборка - свою
+рабочую папку. Что в кадре, то и в моде
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Dict, List, Sequence
+
+import numpy as np
+
+from src.services.arm_wear import arms, fit, garment, materials, tuck
+from src.services.arm_wear.model import shown
+from src.services.arm_wear.surface import nearest
+from src.shared.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+_MAX_MATERIALS = 32         # MAXSTUDIOSKINS
+
+
+def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
+          reader) -> Dict[int, List[str]]:
+    """Вшивает модели косметики в SMD рук. {номер модели: материалы её ткани},
+    без моделей, которые рук не касаются"""
+    paths = _bodies(qc_path, weapon_key) if models else []
+    if not paths:
+        return {}
+    bodies = [arms.read(p) for p in paths]
+    skin = fit.Skin(_player(tf2_class, reader), bodies)
+    pieces, names, used = [], [], {}
+    for number, model in enumerate(models):
+        try:
+            cloth = garment.read(reader, model)
+        except garment.GarmentError as e:
+            logger.warning(f"[руки] {model}: {e}")
+            continue
+        piece = skin.seat(cloth)
+        if piece is None:
+            logger.info(f"[руки] {model}: рук не касается")
+            continue
+        used[number] = [cloth.materials[m] for m in np.unique(piece.material)]
+        pieces.append(piece)
+        table = materials.names(number, used[number])
+        names.append([table.get(m, "") for m in cloth.materials])
+        for body in bodies:
+            tuck.refine(body, piece)
+    keep = [np.ones(len(b.material), bool) for b in bodies]
+    extra: List[List[str]] = [[] for _ in bodies]
+    # Сначала чистка под каждой вещью, потом ткань: вещи друг друга не прячут,
+    # как и в игре
+    for piece, table in zip(pieces, names):
+        for i, body in enumerate(bodies):
+            keep[i] &= tuck.tuck(body, piece)
+        for owner, block in zip(_owners(piece, bodies), _blocks(piece, table)):
+            extra[owner].append(block)
+    for body, left, blocks in zip(bodies, keep, extra):
+        arms.write(body, left, blocks)
+    logger.info(f"[руки] {tf2_class}: вещей {len(pieces)}, треугольников {sum(map(len, extra))}, "
+                f"скрыто под ними {sum(int((~k).sum()) for k in keep)}")
+    return used
+
+
+def bake(ctx, wears_raw, qc_path: str, weapon_key: str, tf2_class: str, *, misc_vpk: str,
+         textures_vpk: str, bypass_prefix: str) -> int:
+    """Вещи в QC рук перед компиляцией; сколько материалов добавлено"""
+    from src.services import decor_bake
+    from src.services.game_vpk_reader import GameVpkReader
+    from src.services.model_build_service import ModelBuildService
+
+    wears = shown(wears_raw)
+    with GameVpkReader([misc_vpk, textures_vpk]) as reader:
+        used = dress(qc_path, weapon_key, tf2_class, [w.model for w in wears], reader)
+        fabrics = materials.weave(used, wears, reader)
+    if not fabrics.vmts:
+        return 0
+    cd_dir = ModelBuildService.apply_cdmaterials_prefix(f"{materials.ROOT}\\{tf2_class}", bypass_prefix)
+    decor_bake.add_to_qc(qc_path, cd_dir, fabrics.rows)
+    rows = ModelBuildService._parse_texturegroup_rows(qc_path)
+    total = len({name.lower() for row in rows for name in row})
+    if total > _MAX_MATERIALS:
+        raise ValueError(f"С вещами у рук {total} материалов, а игра принимает "
+                         f"{_MAX_MATERIALS}. Уберите одну из вещей")
+    out = Path(ctx.vpkroot_dir).joinpath("materials", *cd_dir.replace("\\", "/").strip("/").split("/"))
+    out.mkdir(parents=True, exist_ok=True)
+    for name, text in fabrics.vmts.items():
+        (out / f"{name}.vmt").write_text(text, encoding="utf-8")
+    return len(fabrics.vmts)
+
+
+def _bodies(qc_path: str, weapon_key: str) -> List[str]:
+    """Меши рук, основной первым: у пиро и инженера правая кисть лежит отдельно"""
+    from src.services.model_build_service import ModelBuildService
+
+    main = ModelBuildService.extract_main_body_smd(qc_path, weapon_key)
+    if not main:
+        return []
+    return [main, *(p for p in ModelBuildService.extract_all_mesh_smds(qc_path)
+                    if Path(p).name.lower() != Path(main).name.lower())]
+
+
+def _player(tf2_class: str, reader) -> garment.Garment:
+    from src.data.viewmodel_anims import CLASS_MODEL_STEM
+
+    return garment.read(reader, f"models/player/{CLASS_MODEL_STEM[tf2_class]}.mdl")
+
+
+def _owners(piece: fit.Piece, bodies: Sequence[arms.Body]) -> np.ndarray:
+    """В какой меш идёт каждый треугольник. Кисть, которую игра прячет вместе с
+    бодигруппой, уносит с собой и перчатку"""
+    count = len(piece.material)
+    if len(bodies) == 1:
+        return np.zeros(count, int)
+    clouds = [np.unique(b.position, axis=0) for b in bodies]
+    body = np.repeat(np.arange(len(bodies)), list(map(len, clouds)))
+    corner, back = np.unique(piece.position, axis=0, return_inverse=True)
+    near, _gap = nearest(corner, np.concatenate(clouds), 1)
+    corners = body[near[:, 0]][back].reshape(-1, 3)
+    return np.where((corners == corners[:, :1]).all(1), corners[:, 0], 0)
+
+
+def _blocks(piece: fit.Piece, names: Sequence[str]):
+    """Треугольники ткани строками SMD"""
+    for t, material in enumerate(piece.material):
+        yield "\n".join([names[material], *(
+            arms.row(piece.position[c], piece.normal[c], piece.uv[c], piece.links[c])
+            for c in range(3 * t, 3 * t + 3))])

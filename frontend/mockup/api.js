@@ -218,6 +218,12 @@ export const charmLibrary = () => call('charm_library');
 export const charmRecent = () => call('charm_recent');
 export const addCharmModel = (path) => call('add_charm_model', { path });
 export const hideCharmModel = (id) => call('hide_charm_model', { id });
+export const armWearList = () => call('arm_wear_list');
+export const armWearCatalog = () => call('arm_wear_catalog', { lang: lang() });
+export const addArmWear = (fields) => call('add_arm_wear', { fields });
+export const updateArmWear = (index, fields) => call('update_arm_wear', { index, fields });
+export const removeArmWear = (index) => call('remove_arm_wear', { index });
+export const armWearClasses = (key) => call('arm_wear_classes', { key });
 export const charmCatalog = (query, kind) => call('charm_catalog', { query, kind, lang: lang() });
 export const setDecorFit = (fit) => call('set_decor_fit', { fit });
 export const setDecorBends = (bends) => call('set_decor_bends', { bends });
@@ -416,8 +422,9 @@ export const resetVmtAll  = (materials) => call('reset_vmt_all', { materials });
 // одну и ту же насмешку умеют до девяти классов, и модель у каждого своя
 export const loadTaunt    = (tf2_class = '') => call('load_taunt', { tf2_class });
 export const loadWear     = (tf2_class = '', slot = '') => call('load_wear', { tf2_class, slot });
-export const loadFirstPerson = (action = 'IDLE', full = false) =>
-  call('load_first_person', { action, full });
+// slot - чьё оружие держат, когда предмет - сами руки
+export const loadFirstPerson = (action = 'IDLE', full = false, slot = '') =>
+  call('load_first_person', { action, full, slot });
 export const leaveFirstPerson = () => call('leave_first_person');
 export const setPartDetail = (material, detail) =>
   call('set_part_detail', { material, detail });

@@ -21,6 +21,7 @@ from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
 from src.app.bodygroups_editor import BodygroupsEditor
+from src.app.arm_wear_editor import ArmWearEditor
 from src.app.charms_editor import CharmsEditor
 from src.app.build_editor import BuildEditor
 from src.app.custom_model_editor import CustomModelEditor
@@ -173,6 +174,8 @@ class AppSession:
         self.decor = DecorEditor(self)
         #: Брелки на оружии (charms_editor)
         self.charms = CharmsEditor(self)
+        #: Косметика на руках от первого лица (arm_wear_editor)
+        self.arms = ArmWearEditor(self)
         #: Модели показанной шапки: {класс: mdl}. Пусто у обычной шапки - у неё
         #: одна модель на всех. Нужны сборке: мультиклассовая шапка собирается
         #: сразу под все выбранные классы
@@ -739,7 +742,7 @@ class AppSession:
                 'model_texture': model_texture}
 
     def load_first_person(self, action: str = 'IDLE', lang: str = 'ru',
-                          full: bool = False) -> Dict[str, Any]:
+                          full: bool = False, slot: str = '') -> Dict[str, Any]:
         """Собирает сцену «руки класса с оружием» для текущего предмета
 
         full - собрать целиком, даже если сцена уже в кадре. Нужен странице
@@ -753,6 +756,8 @@ class AppSession:
         paths = self.tf2_paths()
         if 'error' in paths:
             return paths
+        if self.arms.tf2_class:
+            return {**self.arms.load_first_person(action, lang, full, paths, slot), 'rig': _viewmodel_rig()}
 
         key = model_key_for(mode)
         # Чужой мод из VPK - тоже оружие, просто опознанное по путям внутри
@@ -1429,7 +1434,7 @@ class AppSession:
             was_smd, obj, was_fit = p.custom_smd_path, p.custom_obj_path, p.custom_fit
             was_pano = p.textures.skybox_pano()
             was_decor = self.decor.shapes()
-            was_parts = dict(p.part_models)
+            was_parts = dict(p.part_models), list(p.arm_wear)
             painted = set(p.part_textures) | set(p.part_colors)
             p.forget_user_edits()
             # Своя модель уходит - кадр возвращается к игровой: с её кадрами
@@ -1466,7 +1471,7 @@ class AppSession:
 
         # Своя модель снаряда сменилась - кадр игровой модели заново (своя
         # модель оружия и переход к игровой собирают его сами, ниже)
-        shell_moved = p.part_models != was_parts and not to_game and not p.custom_smd_path
+        shell_moved = (p.part_models, p.arm_wear) != was_parts and not to_game and not p.custom_smd_path
         # Склейки частей: старые файлы уже могли уйти с диска (см.
         # `_drop_old_composites`), а без части - вернуть материалу основу.
         # Сменился снаряд - мазки снимка лежат на треугольниках ЕГО снаряда, а
@@ -1572,7 +1577,7 @@ class AppSession:
         from src.services import work_keeper
         with self._lock:
             had_custom = bool(self.preview.custom_smd_path)
-            had_parts = bool(self.preview.part_models)
+            had_parts = bool(self.preview.part_models or self.preview.arm_wear)
             was_decor = self.decor.shapes()
             work_keeper.forget(self.preview, self._work_key())
             # Стили шапки - тот же предмет: оставить их правки значило бы
@@ -1605,7 +1610,7 @@ class AppSession:
         if not self._restore_work(asked=True):
             return {'error': 'Сохранённых правок у этого предмета нет'}
         # В работе была своя модель - в кадре должна стоять она, а не игровая
-        if not self.custom_model.restore(lang) and self.preview.part_models:
+        if not self.custom_model.restore(lang) and (self.preview.part_models or self.preview.arm_wear):
             self._reload_item(lang)        # свои модели состояний и основной части
         self.decor.reshow(was_decor, lang)
         self.charms.refresh()
@@ -1824,6 +1829,7 @@ class AppSession:
             # Командной бывает и одна гирлянда: у обреза цвет команды не
             # меняется, а огоньки фестивайзера у синих синие
             'has_teams': (self.preview.has_team_variant(is_hands) or t.force_team
+                          or self.preview.has_team_extra()
                           or bool(self.decor.shown() and self.decor.shown().has_team)),
             'has_australium': bool(t.australium_frame),
             'australium_active': t.australium_active,
@@ -1898,7 +1904,9 @@ class AppSession:
             # Есть ли что делить на части. Кнопка иначе висела бы доступной у
             # скайбокса, спрея и просто до того, как модель приехала, - и
             # обещала бы действие, которого нет
-            'can_split': bool(self._obj_path and os.path.isfile(self._obj_path)),
+            # Номера частей - по голым рукам, одежда их сдвигает
+            'can_split': bool(self._obj_path and os.path.isfile(self._obj_path)
+                              and not self.arms.shape()),
             # Части, ставшие своими материалами: какие треугольники каких мешей
             # вьювер рисует отдельно (src/services/part_materials.py)
             'part_materials': self.parts.part_material_view(),

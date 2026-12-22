@@ -634,6 +634,29 @@ export const EN = {
   'в QC {} нет меша для брелков': 'the {} QC has no mesh for the charms',
   'Брелки не вшиты: модель оружия готовая (MDL)':
     'The charms were not built in: the weapon model is a ready MDL',
+  'Косметика не вшита: модель рук готовая (MDL)':
+    'The cosmetics were not built in: the hands model is a ready MDL',
+  'Одежда': 'Clothes',
+  'Одежда на руках': 'Clothes on hands',
+  'Косметика персонажа, видная от первого лица': 'Character cosmetics seen in first person',
+  'Косметика на руки': 'Cosmetics for hands',
+  'Добавить вещь': 'Add an item',
+  'Показать вещь': 'Show the item',
+  'Снять вещь': 'Take the item off',
+  'Стандартный': 'Default',
+  'Надеть на руки косметику персонажа': 'Put character cosmetics on the hands',
+  'На руки от первого лица': 'On hands in first person',
+  'Вещь закрывает руки: её можно увидеть и в руках от первого лица':
+    'The item covers the arms, so it can show in first person too',
+  'Ищу косметику, которая закрывает руки…': 'Looking for cosmetics that cover the arms…',
+  'Одеваю руки…': 'Dressing the hands…',
+  'Оружие в руках': 'Weapon in hands',
+  'Одежда надевается только на руки класса': 'Clothes can only be put on the hands of a class',
+  'Такой вещи нет': 'There is no such item',
+  'У вещи не указана модель': 'The item has no model',
+  'У частей этих рук свои материалы, с одеждой они не совместимы': 'Some parts of these hands have their own materials, and those do not work together with clothes',
+  'С вещами у рук {} материалов, а игра принимает {}. Уберите одну из вещей':
+    'With the clothes the hands have {} materials, the game accepts {}. Remove one of the items',
   'Брелки': 'Charms',
   'С брелками у модели {} костей, а игра принимает {}. Уберите брелок или укоротите подвес':
     'With the charms the model has {} bones, the game accepts {}. Remove a charm or shorten the hanger',

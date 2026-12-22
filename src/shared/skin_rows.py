@@ -70,6 +70,13 @@ def _blue_inside(red: str, blu: str) -> bool:
                for s in ('_blue_', '_blu_'))
 
 
+def blue_row(rows: Sequence[Sequence[str]], red: int) -> int:
+    """Синяя строка предмета для красной `red`, у предмета без команд - она же"""
+    if red + 1 < len(rows) and (is_team_row_pair(rows[red], rows[red + 1]) or len(rows) == 2):
+        return red + 1
+    return red
+
+
 def blu_twin(rows: Sequence[Sequence[str]], style: int) -> int:
     """Синяя строка стиля или 0
 

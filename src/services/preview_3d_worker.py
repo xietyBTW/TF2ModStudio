@@ -29,38 +29,6 @@ from src.shared.logging_config import get_logger
 logger = get_logger(__name__)
 
 
-def with_part_models(decomp_dir: str, part_models: dict, out_dir: str) -> str:
-    """
-    Копия разобранной модели, где детали заменены своей геометрией человека
-
-    Кэш разборки общий - превью трогает копию. Файл детали остаётся под своим
-    именем: по именам SMD сборка находит треугольники частей (`# Sources:` в
-    OBJ, part_materials), и в моде деталь лежит под тем же именем. Сшивка та
-    же, что у сборки (SMDService.replace_model_sections): скелет и материал
-    игровой детали, кости человека - на её кость (у гранаты Loch-n-Load это
-    weapon_bone_4, её двигает рука на перезарядке)
-
-    Returns: папка копии
-    """
-    import shutil
-
-    from src.services.smd_service import SMDService
-
-    shutil.copytree(decomp_dir, out_dir, dirs_exist_ok=True)
-    on_disk = {os.path.splitext(f)[0].lower(): f for f in os.listdir(out_dir)
-               if f.lower().endswith('.smd')}
-    for base, user_smd in part_models.items():
-        name = on_disk.get(str(base).lower())
-        if not name or not (user_smd and os.path.isfile(user_smd)):
-            continue
-        target = os.path.join(out_dir, name)
-        try:
-            SMDService.replace_model_sections(user_smd, target, target)
-        except Exception as exc:   # noqa: BLE001 - в кадре останется игровая деталь
-            logger.warning(f"[3D] своя модель детали {name} не встала: {exc}")
-    return out_dir
-
-
 class Preview3DWorker(BaseWorker):
     """Готовит OBJ + текстуру для 3D Preview"""
 
@@ -142,8 +110,10 @@ class Preview3DWorker(BaseWorker):
         part_models: Optional[dict] = None,
         ghost_smd: Optional[str] = None,
         style_rows: Optional[list] = None,
+        arm_wear: Optional[list] = None,
     ):
         super().__init__(parent)
+        self.arm_wear = list(arm_wear or ())   # косметика на руках (services/arm_wear)
         self.weapon_key        = weapon_key
         self.style_rows = list(style_rows or ())   # строки скина шапки (hat_skins)
         self.ghost_smd = ghost_smd or None   # игровая деталь призраком: ориентир подгонки
@@ -196,9 +166,13 @@ class Preview3DWorker(BaseWorker):
                     self.failed.emit(self._p['not_found'])
                 return
             if self.part_models:
+                from src.services.part_model_import import with_part_models
                 copy = with_part_models(os.path.dirname(smd_path), self.part_models,
                                         os.path.join(self._preview_dir, 'model'))
                 smd_path = os.path.join(copy, os.path.basename(smd_path))
+            wear = self._wear_on_hands(os.path.dirname(smd_path))
+            if wear:
+                smd_path = os.path.join(wear.directory, os.path.basename(smd_path))
             # Сохраняем папку декомпиляции: нужна для QC-парсинга BLU текстур
             self._decomp_dir = os.path.dirname(smd_path)
             if self.kind.is_hat:
@@ -301,13 +275,17 @@ class Preview3DWorker(BaseWorker):
                 logger.info(f"[3D] {self.weapon_key}: носитель добавлен в кадр, "
                             f"его материалы {sorted(carrier_mats)} - подложкой")
                 mat_names = own
+            if wear:
+                # Ткань - та же подложка: правят у рук их собственные текстуры
+                mat_names = [m for m in mat_names if m not in wear.names]
+                self.scene_extra.emit((wear.red, mat_names, wear.blue))
 
             # 3. Текстура
             self.progress.emit(self._p['texture'])
 
             # Свойства рисования - ДО текстур: вьювер применит их к материалам
             # по мере поступления картинок, а не пересоберёт материалы дважды
-            self._emit_render_hints(mat_names)
+            self._emit_render_hints(mat_names, wear.hints if wear else {})
 
             if self.kind.multi_material and mat_names:
                 self._emit_multi_tex_mode(obj_path, mat_names)
@@ -338,7 +316,16 @@ class Preview3DWorker(BaseWorker):
             logger.debug(f"[3D] SMD анимации не найден: {exc}")
             return None
 
-    def _emit_render_hints(self, mat_names: list) -> None:
+    def _wear_on_hands(self, arms_dir: str):
+        """Руки в выбранной косметике (arm_wear.preview.Dressed) или None"""
+        if not (self.arm_wear and self.kind.is_hands):
+            return None
+        from src.data.viewmodel_anims import class_from_mode
+        from src.services.arm_wear import preview
+        return preview.dressed(arms_dir, self.weapon_key, class_from_mode(self.mode), self.arm_wear,
+                               self._reader, self._preview_dir)
+
+    def _emit_render_hints(self, mat_names: list, extra: Optional[dict] = None) -> None:
         """Отдаёт вьюверу прозрачность/блик/отражение материалов модели
 
         Свойства берутся из VMT (vmt_render) и зависят только от материала,
@@ -351,6 +338,7 @@ class Preview3DWorker(BaseWorker):
         except Exception as exc:
             logger.debug(f"[3D] свойства материалов не собраны: {exc}")
             hints = {}
+        hints.update(extra or {})
         if self._decomp_dir:
             from src.services import control_panel
             hints.update(control_panel.screen_hints(self._decomp_dir))

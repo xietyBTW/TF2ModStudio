@@ -54,6 +54,35 @@ export function resetView() {
 //: Проигрываемая сейчас анимация вида от первого лица
 export let fpAction = 'IDLE';
 
+//: Что в руках, когда предмет - сами руки: {slot, slots}. У оружия пусто
+let fpHands = null;
+
+async function loadFp(full = false, slot = '') {
+  const res = await api.loadFirstPerson(fpAction, full, slot);
+  fpHands = res.slots ? { slot: res.slot, slots: res.slots } : null;
+  // Полоса анимаций могла приехать раньше ответа
+  const bar = document.getElementById('fpbar');
+  bar.querySelector('.fp__hands')?.remove();
+  if (fpHands && bar.children.length) bar.prepend(handsButton());
+  return res;
+}
+
+/** Кнопка «что в руках» в начале полосы анимаций */
+function handsButton() {
+  const b = document.createElement('button');
+  b.className = 'tag fp__hands';
+  b.title = t('Оружие в руках');
+  b.textContent = `${t(SLOT_TITLES[fpHands.slot])} ▾`;
+  b.addEventListener('click', async (e) => {
+    const slot = await contextMenu(e, fpHands.slots.map((s) => ({ label: t(SLOT_TITLES[s]), value: s })));
+    if (!slot || slot === fpHands.slot) return;
+    sayBusy('Сборка вида от первого лица…');
+    const res = await loadFp(true, slot);
+    if (res.error) sayError(res.error);
+  });
+  return b;
+}
+
 /**
  * Ряд анимаций вида от первого лица
  *
@@ -74,7 +103,7 @@ export function applyFpClip(clip) {
       say('');
       return;
     }
-    api.loadFirstPerson(fpAction, true);
+    loadFp(true);
   });
 }
 
@@ -103,7 +132,7 @@ export async function reloadSceneIfFp() {
   }
   if (scene !== 'fp') return false;
   sayBusy('Сборка вида от первого лица…');   // отложенно: подпись о модели успеет прочитаться
-  const res = await api.loadFirstPerson(fpAction, true);
+  const res = await loadFp(true);
   if (res.error) sayError(res.error);
   return true;
 }
@@ -125,7 +154,7 @@ async function playChain(chain, busy = true) {
   // Из кэша сцена приезжает дорожками за треть секунды - при такой
   // скорости подпись только мигнёт, поэтому она отложенная
   if (busy) sayBusy(`Сборка сцены: ${fpAction}…`);
-  const res = await api.loadFirstPerson(fpAction);
+  const res = await loadFp();
   if (res.error) sayError(res.error);
 }
 
@@ -136,7 +165,7 @@ async function nextStep() {
   viewer()?.setViewmodelPlaying?.(false);
   fpStep = (fpStep + 1) % fpChain.length;
   fpAction = fpChain[fpStep];
-  const res = await api.loadFirstPerson(fpAction);
+  const res = await loadFp();
   if (res.error) {
     sayError(res.error);
     fpWaiting = 0;
@@ -155,6 +184,7 @@ export function showFpActions(actions) {
   bar.hidden = list.length < 2 || work.dataset.scene !== 'fp';
   if (bar.hidden) return;
 
+  if (fpHands) bar.append(handsButton());
   const { groups } = fpGroups(list);
   for (const g of groups) {
     const b = document.createElement('button');
@@ -581,7 +611,7 @@ async function showScene(name) {
   if (name === 'fp') {
     say('Сборка вида от первого лица…');
     await flushFitSave();       // сцена собирается из SMD - с последней подгонкой
-    const res = await api.loadFirstPerson(fpAction);
+    const res = await loadFp();
     if (res.error) sayError(res.error);
     return;   // риг придёт вместе со сценой: порядок ответа и события не задан
   }

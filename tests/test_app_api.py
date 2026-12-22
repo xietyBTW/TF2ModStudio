@@ -105,7 +105,13 @@ class ControlsTests(unittest.TestCase):
         """У шапки вида от первого лица нет, хотя режим у неё обычный"""
         self.assertTrue(api.controls_for('c_scattergun')['first_person'])
         self.assertFalse(api.controls_for('hat')['first_person'])
-        self.assertFalse(api.controls_for('engineer_hands')['first_person'])
+        self.assertFalse(api.controls_for('engineer_mech_hands')['first_person'])
+
+    def test_class_hands_have_first_person_and_clothes(self):
+        got = api.controls_for('engineer_hands')
+        self.assertTrue(got['first_person'] and got['arm_wear'])
+        for mode in ('engineer_mech_hands', 'c_scattergun', 'hat'):
+            self.assertFalse(api.controls_for(mode)['arm_wear'], mode)
 
     def test_first_person_hidden_for_world_models(self):
         """Снаряд, пикап и реквизит насмешки в руках не держат - вьюмодели нет

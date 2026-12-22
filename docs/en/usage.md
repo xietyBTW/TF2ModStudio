@@ -108,6 +108,8 @@ The left half of the working area lists the textures of the model, one card per 
 | **Save work** | The item has edits that aren't saved as a work yet. | Puts the work into the **Custom Mod** section, where you can reopen it later. |
 | **Restore edits** | The item has a draft from earlier, and nothing is changed yet in this session. | Brings the draft back. |
 | **Discard edits** / **Delete work** | The item has edits or a saved work. | Returns the item to its game look and deletes the draft or the work from disk. |
+| **Clothes** | First-person hands of a class. | Puts a character's cosmetics on the hands. See [Clothes on hands](special-items.md#clothes-on-hands). |
+| **On hands in first person** | A cosmetic that covers the hands. | Opens the hands of a class with this item on. |
 | **War Paint** | A weapon held in hand. | Opens the War Paint panel. See [War Paint](war-paint.md). |
 | **Material maps** | Anything with a model. | Gloss, glow, reflection mask and other maps for the current material. See [Materials and effects](materials.md#material-maps). |
 | **VMT** | Models, except opened VPK mods. | Opens the VMT editor for the current material. See [Materials and effects](materials.md#the-vmt-editor). |
@@ -136,7 +138,7 @@ The buttons above the 3D view choose what it shows.
 | Scene | Available for | What you see |
 |---|---|---|
 | **Model** | everything | The item alone with a free camera. |
-| **First person** | weapons held in hand | The weapon in the hands of its class from the player's eyes, with the weapon's own animations. |
+| **First person** | weapons held in hand, and the hands themselves | The weapon in the hands of its class from the player's eyes, with the weapon's own animations. |
 | **Taunt** | taunt props | A class performing the taunt with the prop. |
 | **On the character** | cosmetics and worn weapons with no first-person view (boots, shields, parachute) | The item on a class standing in the pose of the chosen weapon slot. |
 

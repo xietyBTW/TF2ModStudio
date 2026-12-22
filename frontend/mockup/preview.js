@@ -23,6 +23,7 @@ import { closeParts, bindParts, syncParts } from './parts.js';
 import { updateDockSummary } from './build.js';
 import { refreshNormal } from './normals.js';
 import { bindCharmsViewer, showCharmsButton } from './charms.js';
+import { offerHat, showArmsButton } from './arms.js';
 import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
   from './custom-model.js';
 import { syncInspect } from './inspect.js';
@@ -95,6 +96,8 @@ export function clearPreview() {
   document.querySelectorAll('.teams .tag:not(#paint)').forEach((b) => { b.hidden = true; });
   syncInspect({}, false);
   showCharmsButton({});
+  showArmsButton({});
+  offerHat(null);
   forgetHatClass();
   showHatClasses(null);
   // Части считаны по ПРОШЛОЙ модели: у новой под тем же номером другой кусок
@@ -133,6 +136,7 @@ export async function startPreview(item, { restore = false } = {}) {
   const models = hatModels(item, 0);
   showHatClasses({ per_class: models });
   showHatStyles(item);
+  offerHat(item);
   // item.skin - строка скина модели, на которой открыть (Критокола - строка 2
   // модели Бонка): стиль включится, как только скины модели определятся
   const res = await api.loadPreview(item.mode, null,
@@ -167,6 +171,7 @@ export async function startHatWork(work) {
   const models = hatModels(item, index);
   showHatClasses({ per_class: models });
   showHatStyles(item, index);
+  offerHat(item);
   const first = (models && Object.values(models)[0]) || item.key;
   const res = await api.loadPreview('hat', null, first, models || null,
                                     index, true, item.key, item.hat_id);
@@ -448,6 +453,7 @@ export function applyView(st) {
   showBodygroups(st.bodygroups || []);
   showFestive(st);
   showCharmsButton(st);
+  showArmsButton(st);
 
   // «Убрать свою модель» - только когда своя геометрия (оружия или
   // гирлянды) и правда стоит. Без неё замена была билетом в один конец

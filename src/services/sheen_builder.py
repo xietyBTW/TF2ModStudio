@@ -31,6 +31,7 @@ from typing import Callable, Dict, Iterator, List, Optional
 
 import numpy as np
 
+from src.services import fast_png
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -781,10 +782,9 @@ def preview_sheet(spec: dict, count: int, aspect: float, out_png: Path,
         sheet[r * h:(r + 1) * h, c * w:(c + 1) * w] = f[..., :3]
     out_png = Path(out_png)
     out_png.parent.mkdir(parents=True, exist_ok=True)
-    # Через временный файл: недописанный лист не должен попасть в кэш превью.
-    # Сжатие быстрое - файл читается тут же (2 с -> 0.3 с)
+    # Через временный файл: недописанный лист не должен попасть в кэш превью
     part = out_png.with_name(f"{out_png.stem}.{secrets.token_hex(4)}.part")
-    Image.fromarray(sheet).save(part, format="PNG", compress_level=1)
+    fast_png.save(Image.fromarray(sheet), part)
     part.replace(out_png)
     return {"image": str(out_png), **layout}
 

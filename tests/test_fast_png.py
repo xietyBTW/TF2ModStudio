@@ -53,3 +53,15 @@ def test_flat_picture_compresses():
 def test_wrong_size_is_rejected():
     with pytest.raises(ValueError):
         fast_png.encode_rgba(b"\x00" * 15, 2, 2)
+
+
+def test_save_keeps_rgb_and_makes_the_rest_rgba(tmp_path):
+    noise = np.random.default_rng(3).integers(0, 256, (31, 17, 3), np.uint8)
+    rgb = Image.fromarray(noise, "RGB")
+    fast_png.save(rgb, tmp_path / "rgb.png")
+    with Image.open(tmp_path / "rgb.png") as img:
+        assert img.mode == "RGB" and img.tobytes() == rgb.tobytes()
+    out = io.BytesIO()
+    fast_png.save(rgb.convert("L"), out)
+    with Image.open(out) as img:
+        assert img.mode == "RGBA" and img.tobytes() == rgb.convert("L").convert("RGBA").tobytes()

@@ -12,6 +12,7 @@ extract-class из ``VPKService``; методы статические, внут
 import hashlib
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
@@ -429,71 +430,92 @@ class VpkModelPipeline:
             f"{[(_cls_of(p) or Path(p).stem) for p in to_build]}"
         )
 
-        from src.services.material_plan import apply_style_cells
-
-        for mdl_rel in to_build:
-            cls = _cls_of(mdl_rel)
-            wk = Path(mdl_rel).stem
+        def one(mdl_rel: str) -> bool:
+            label = _cls_of(mdl_rel) or Path(mdl_rel).stem
             try:
-                _lbl = cls or wk
-                emit_sub(-1, tr(language, 'build_sub_class_model', name=_lbl))
-                cls_root = ctx.temp_dir / f"hatcls_{wk}"
-                decomp_d = cls_root / "decompile"
-                comp_d = cls_root / "compile"
-                ensure_directory_exists(comp_d)
-
-                qc_p = mds.decompile_into(wk, tf2_misc_vpk, [mdl_rel], str(decomp_d))
-                if not qc_p or not os.path.exists(qc_p):
-                    raise FileNotFoundError("QC file not found")
-
-                # Вставляем геометрию пользователя в reference SMD ЭТОГО класса
-                # (скелет/кости - класса, иначе bonemerge съедет). Без своей
-                # геометрии просто перекомпилируем модель класса как есть -
-                # ради пути к материалам
-                if has_geometry:
-                    ref_smd = VpkModelPipeline._find_decompiled_reference_smd(
-                        qc_p, wk, decomp_d)
-                    if not ref_smd:
-                        raise FileNotFoundError("reference SMD not found")
-                    SMDService.replace_model_sections(
-                        replace_model_smd_path, ref_smd, ref_smd,
-                        keep_user_materials=keep_user_materials, qc_path=qc_p,
-                    )
-                    if keep_user_materials:
-                        ModelBuildService.define_missing_bones(qc_p, ref_smd)
-
-                # Строки стилей - как у основной модели: стиль шапки один на
-                # все классы
-                apply_style_cells(qc_p, style_cells, part_source_qc)
-                if part_specs and part_source_qc:
-                    try:
-                        VpkModelPipeline._class_part_materials(
-                            ctx, part_specs, part_source_qc, qc_p, part_names, cls or wk,
-                            own_mesh=ref_smd if has_geometry else None)
-                    except Exception as exc:   # noqa: BLE001 - модель класса важнее частей
-                        logger.warning(f"[HAT MULTI] {cls or wk}: части не перенесены: {exc}",
-                                       exc_info=True)
-                        ctx.warn(f"Свои материалы частей не перенесены на модель класса {cls or wk}")
-
-                # Патчим cdmaterials в ту же папку обхода, что и основная модель -
-                # чтобы модель класса нашла нашу текстуру по тому же пути
-                ModelBuildService.patch_qc_file(qc_p, bypass_prefix)
-
-                ModelBuildService.compile(qc_p, str(comp_d), studiomdl_exe, tf_dir)
-
-                # Копируем скомпилированные файлы в VPK по $modelname этого класса
-                _sub = type('SubCtx', (), {'compile_dir': comp_d, 'vpkroot_dir': ctx.vpkroot_dir})()
-                ModelService.copy_compiled_models_to_vpkroot(_sub, qc_p)
-                logger.info(f"[HAT MULTI] модель класса {cls or wk} собрана и добавлена в мод")
+                VpkModelPipeline._class_hat_model(
+                    ctx, mdl_rel, label,
+                    replace_model_smd_path if has_geometry else None,
+                    keep_user_materials, tf2_misc_vpk, studiomdl_exe, tf_dir,
+                    bypass_prefix, part_specs, part_source_qc, part_names, style_cells)
+                return True
             except Exception as exc:
-                failed.append(cls or wk)
                 logger.warning(
-                    f"[HAT MULTI] класс {cls}: ошибка сборки модели - класс останется "
+                    f"[HAT MULTI] класс {label}: ошибка сборки модели - класс останется "
                     f"с оригинальной моделью: {exc}", exc_info=True
                 )
+                return False
+
+        # Время классов уходит в studiomdl, а он однопоточный. Больше четырёх
+        # сразу не быстрее
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="hatcls") as pool:
+            for mdl_rel, built in zip(to_build, pool.map(one, to_build)):
+                label = _cls_of(mdl_rel) or Path(mdl_rel).stem
+                emit_sub(-1, tr(language, 'build_sub_class_model', name=label))
+                if not built:
+                    failed.append(label)
         if failed:
             ctx.warn(f"На этих классах шапка останется игровой: {', '.join(failed)}. "
                      "Их модели не собрались, причина в журнале")
+
+    @staticmethod
+    def _class_hat_model(
+        ctx, mdl_rel: str, label: str, replace_smd: Optional[str],
+        keep_user_materials: bool, tf2_misc_vpk: str, studiomdl_exe: str, tf_dir: str,
+        bypass_prefix: str, part_specs: Optional[list], part_source_qc: str,
+        part_names: Iterable[str], style_cells: Optional[dict],
+    ) -> None:
+        """Модель одного класса шапки: распаковать, поправить, собрать, положить
+        в мод. Классы собираются одновременно, у каждого своя папка"""
+        from src.services.material_plan import apply_style_cells
+
+        wk = Path(mdl_rel).stem
+        cls_root = ctx.temp_dir / f"hatcls_{wk}"
+        decomp_d = cls_root / "decompile"
+        comp_d = cls_root / "compile"
+        ensure_directory_exists(comp_d)
+
+        qc_p = mds.decompile_into(wk, tf2_misc_vpk, [mdl_rel], str(decomp_d))
+        if not qc_p or not os.path.exists(qc_p):
+            raise FileNotFoundError("QC file not found")
+
+        # Вставляем геометрию пользователя в reference SMD ЭТОГО класса
+        # (скелет/кости - класса, иначе bonemerge съедет). Без своей
+        # геометрии просто перекомпилируем модель класса как есть -
+        # ради пути к материалам
+        ref_smd = None
+        if replace_smd:
+            ref_smd = VpkModelPipeline._find_decompiled_reference_smd(qc_p, wk, decomp_d)
+            if not ref_smd:
+                raise FileNotFoundError("reference SMD not found")
+            SMDService.replace_model_sections(
+                replace_smd, ref_smd, ref_smd,
+                keep_user_materials=keep_user_materials, qc_path=qc_p,
+            )
+            if keep_user_materials:
+                ModelBuildService.define_missing_bones(qc_p, ref_smd)
+
+        # Строки стилей - как у основной модели: стиль шапки один на все классы
+        apply_style_cells(qc_p, style_cells, part_source_qc)
+        if part_specs and part_source_qc:
+            try:
+                VpkModelPipeline._class_part_materials(
+                    ctx, part_specs, part_source_qc, qc_p, part_names, label,
+                    own_mesh=ref_smd)
+            except Exception as exc:   # noqa: BLE001 - модель класса важнее частей
+                logger.warning(f"[HAT MULTI] {label}: части не перенесены: {exc}",
+                               exc_info=True)
+                ctx.warn(f"Свои материалы частей не перенесены на модель класса {label}")
+
+        # Патчим cdmaterials в ту же папку обхода, что и основная модель -
+        # чтобы модель класса нашла нашу текстуру по тому же пути
+        ModelBuildService.patch_qc_file(qc_p, bypass_prefix)
+        ModelBuildService.compile(qc_p, str(comp_d), studiomdl_exe, tf_dir)
+
+        # Копируем скомпилированные файлы в VPK по $modelname этого класса
+        _sub = type('SubCtx', (), {'compile_dir': comp_d, 'vpkroot_dir': ctx.vpkroot_dir})()
+        ModelService.copy_compiled_models_to_vpkroot(_sub, qc_p)
+        logger.info(f"[HAT MULTI] модель класса {label} собрана и добавлена в мод")
 
     @staticmethod
     def _class_part_materials(ctx, part_specs, source_qc, qc_p, known, label,

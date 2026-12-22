@@ -18,12 +18,6 @@ from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-#: Уровень сжатия PNG там, где превью пишет Pillow (краска, vmt_tint). Замер на
-#: стоковой текстуре 1024x1024: уровень 6 (умолчание Pillow) - 0.18 с и 0.7 МБ,
-#: уровень 3 - 0.07 с и 0.8 МБ, уровень 1 - 0.05 с и 1.2 МБ. Сами текстуры из
-#: VTF кодирует fast_png
-PREVIEW_PNG_COMPRESS = 3
-
 
 def open_vpks(paths: List[Optional[str]]) -> list:
     """Открывает существующие VPK из списка путей (несуществующие/битые пропускает)

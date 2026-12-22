@@ -25,8 +25,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-from src.services import vmt_parse
-from src.services.vtf_preview_service import PREVIEW_PNG_COMPRESS
+from src.services import fast_png, vmt_parse
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -143,20 +142,19 @@ def apply_to_png(png_path: str, spec: Optional[TintSpec]) -> bool:
     try:
         with Image.open(png_path) as img:
             src = img.convert("RGBA")
-        keep_raw(src, spec, png_path).save(png_path, compress_level=PREVIEW_PNG_COMPRESS)
+        fast_png.save(keep_raw(src, spec, png_path), png_path)
         return True
     except Exception as exc:
         logger.warning(f"[tint] окраска {png_path} не удалась: {exc}")
         return False
 
 
-def keep_raw(src, spec: TintSpec, png_path: str,
-             compress: int = PREVIEW_PNG_COMPRESS):
+def keep_raw(src, spec: TintSpec, png_path: str):
     """
     Кладёт рядом с `png_path` исходник с маской и краску, отдаёт покрашенную
     картинку - её сохраняет вызывающий
     """
-    src.save(raw_of(png_path), compress_level=compress)
+    fast_png.save(src, raw_of(png_path))
     if not spec.fixed:
         with open(_paint_json(png_path), "w", encoding="utf-8") as f:
             json.dump({"color": list(spec.color), "over": spec.over_base,
@@ -231,7 +229,7 @@ def with_mask(image_path: str, out_path: str,
         else:
             alpha = Image.new("L", rgb.size, 0)
         rgb.putalpha(alpha)
-        rgb.save(out_path)
+        fast_png.save(rgb, out_path)
         return True
     except Exception as exc:
         logger.warning(f"[tint] маска для {image_path} не наложена: {exc}")
@@ -356,7 +354,7 @@ def painted(raw_png: str, spec: TintSpec, out_dir: str) -> Optional[str]:
             return out
         with Image.open(raw_png) as img:
             src = img.convert("RGBA")
-        _tinted(src, spec).save(out, compress_level=PREVIEW_PNG_COMPRESS)
+        fast_png.save(_tinted(src, spec), out)
         return out
     except Exception as exc:
         logger.warning(f"[tint] покраска {raw_png} не удалась: {exc}")

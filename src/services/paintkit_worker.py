@@ -17,6 +17,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from src.services import fast_png
 from src.services.base_worker import StandardWorker
 from src.shared.logging_config import get_logger
 
@@ -224,7 +225,7 @@ class PaintkitWorker(StandardWorker):
             return False, 'Отменено'
         self.missing = list(comp.missing)
         os.makedirs(os.path.dirname(self.out_path) or '.', exist_ok=True)
-        Image.fromarray(rgba, 'RGBA').save(self.out_path)
+        fast_png.save(Image.fromarray(rgba, 'RGBA'), self.out_path)
         logger.info(f'[paintkit] {kit.header.name} износ {self.wear} {self.team} '
                     f'сид {self.seed} → {self.out_path}')
         return True, self.out_path

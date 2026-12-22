@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import math
 import os
 import struct
@@ -26,6 +25,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
+from src.services import fast_png
 from src.services.uv_wrap import draw_wrapped
 from src.shared.logging_config import get_logger
 
@@ -488,8 +488,7 @@ def export_frames(path: str, out_dir: str, prefix: str,
                 break
             frame = _shrunk(frame, size)
             out = os.path.join(out_dir, f"{prefix}_{index:03d}.png")
-            # Уровень 1: файл временный, читает его один браузер
-            frame.save(out, 'PNG', compress_level=1)
+            fast_png.save(frame, out)
             made.append(out)
             delays.append(delay)
     finally:
@@ -506,9 +505,7 @@ class _ApngWriter:
     16 МБ, и шестьдесят кадров сборки положили бы приложение на ровном месте,
     а потолок по числу кадров обрезал бы гифку
 
-    Кадр кодируется тем же Pillow как одиночный PNG (фильтры и deflate - его
-    родной код на C), а отсюда берутся только сжатые данные: первый кадр идёт
-    в IDAT, остальные - в fdAT. Все кадры целые, одного размера, без разницы с
+    Первый кадр идёт в IDAT, остальные - в fdAT. Все кадры целые, одного размера, без разницы с
     соседом: читателю (Pillow в сборке) так даже проще
     """
 
@@ -533,30 +530,13 @@ class _ApngWriter:
         self._seq += 1
         return struct.pack('>I', seq)
 
-    @staticmethod
-    def _idat(frame: Image.Image) -> bytes:
-        """Сжатые данные кадра - всё, что Pillow положил бы в IDAT"""
-        buf = io.BytesIO()
-        # Уровень 1: файл временный и его тут же читает сборка, а на 2048×2048
-        # умолчание Pillow вдвое медленнее ради нескольких мегабайт
-        frame.save(buf, 'PNG', compress_level=1)
-        raw = buf.getvalue()
-        out = []
-        pos = len(_ApngWriter._SIG)
-        while pos + 8 <= len(raw):
-            length, kind = struct.unpack('>I4s', raw[pos:pos + 8])
-            if kind == b'IDAT':
-                out.append(raw[pos + 8:pos + 8 + length])
-            pos += 12 + length
-        return b''.join(out)
-
     def add(self, frame: Image.Image, delay_ms: int) -> None:
         if frame.size != self._size:
             raise ValueError('кадр APNG не того размера')
         self._chunk(b'fcTL', self._next_seq() + struct.pack(
             '>IIIIHHBB', self._size[0], self._size[1], 0, 0,
             max(1, int(delay_ms)), 1000, 0, 0))
-        data = self._idat(frame.convert('RGBA'))
+        data = fast_png.pixel_data(frame.convert('RGBA').tobytes(), *self._size)
         if self._written == 0:
             self._chunk(b'IDAT', data)
         else:
@@ -960,11 +940,8 @@ def compose(base_path: str,
                 if game:
                     # Склейка становится такой же, как картинка игры в превью:
                     # покрашена, а рядом исходник с маской и краска банки
-                    frame = vmt_tint.keep_raw(frame, game[0], out_path, compress=1)
-                # Уровень 1, как у кадров APNG: склейку тут же читают вьювер и
-                # сборка, а умолчание Pillow (6) на 2048² - это 0.3 с из
-                # каждого мазка ради вдвое меньшего файла
-                frame.save(fp, 'PNG', compress_level=1)
+                    frame = vmt_tint.keep_raw(frame, game[0], out_path)
+                fast_png.save(frame, fp)
                 break
             if writer is None:
                 writer = _ApngWriter(fp, frame.size, count)
@@ -997,8 +974,7 @@ def export_composite_frames(base_path: str, layers: Sequence[Layer],
     delays: List[int] = []
     for frame, delay in iter_frames(base_path, layers, None, size, alive):
         out = os.path.join(out_dir, f"frame_{len(made):03d}.png")
-        # Уровень 1: файл живёт до следующего мазка, а читает его один браузер
-        frame.save(out, 'PNG', compress_level=1)
+        fast_png.save(frame, out)
         made.append(out)
         delays.append(delay)
     if alive is not None and not alive():

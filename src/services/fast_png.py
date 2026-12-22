@@ -24,6 +24,8 @@ _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 #: Заголовок потока zlib: deflate, окно 32 КБ, самый быстрый уровень
 _ZLIB_HEADER = b"\x78\x01"
 _FILTER_UP = 2
+#: Тип цвета PNG по числу каналов: RGB и RGBA
+_COLOR_TYPE = {3: 2, 4: 6}
 _LEVEL = 1
 #: Меньше этого полосы не окупают раздачу по потокам
 _MIN_STRIPE = 256 * 1024
@@ -32,12 +34,36 @@ _WORKERS = max(1, min(8, os.cpu_count() or 1))
 _pool = ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="png")
 
 
+def save(image, target) -> None:
+    """Картинка PIL в файл: путь или открытый на запись"""
+    if image.mode != "RGB":
+        image = image.convert("RGBA")
+    png = _encode(image.tobytes(), *image.size, len(image.mode))
+    if hasattr(target, "write"):
+        target.write(png)
+        return
+    with open(target, "wb") as f:
+        f.write(png)
+
+
 def encode_rgba(rgba: bytes, width: int, height: int) -> bytes:
     """PNG из сырых RGBA-байтов (по 4 на пиксель, строками сверху вниз)"""
-    if width <= 0 or height <= 0 or len(rgba) != width * height * 4:
-        raise ValueError(f"RGBA size {len(rgba)} != {width}x{height}x4")
-    rows = np.frombuffer(rgba, np.uint8).reshape(height, width * 4)
-    raw = np.empty((height, width * 4 + 1), np.uint8)
+    return _encode(rgba, width, height, 4)
+
+
+def _encode(pixels: bytes, width: int, height: int, channels: int) -> bytes:
+    body = pixel_data(pixels, width, height, channels)
+    header = struct.pack(">IIBBBBB", width, height, 8, _COLOR_TYPE[channels], 0, 0, 0)
+    return b"".join((_SIGNATURE, _chunk(b"IHDR", header),
+                     _chunk(b"IDAT", body), _chunk(b"IEND", b"")))
+
+
+def pixel_data(pixels: bytes, width: int, height: int, channels: int = 4) -> bytes:
+    """Сжатые пиксели: то, что лежит в IDAT, а у кадра APNG в fdAT"""
+    if width <= 0 or height <= 0 or len(pixels) != width * height * channels:
+        raise ValueError(f"pixels {len(pixels)} != {width}x{height}x{channels}")
+    rows = np.frombuffer(pixels, np.uint8).reshape(height, width * channels)
+    raw = np.empty((height, width * channels + 1), np.uint8)
     raw[:, 0] = _FILTER_UP
     raw[0, 1:] = rows[0]                 # над первой строкой - нули
     np.subtract(rows[1:], rows[:-1], out=raw[1:, 1:])
@@ -55,10 +81,7 @@ def encode_rgba(rgba: bytes, width: int, height: int) -> bytes:
 
     packed = (list(_pool.map(squeeze, range(len(stripes)))) if len(stripes) > 1
               else [squeeze(0)])
-    body = b"".join((_ZLIB_HEADER, *packed, struct.pack(">I", zlib.adler32(data))))
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return b"".join((_SIGNATURE, _chunk(b"IHDR", header),
-                     _chunk(b"IDAT", body), _chunk(b"IEND", b"")))
+    return b"".join((_ZLIB_HEADER, *packed, struct.pack(">I", zlib.adler32(data))))
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:

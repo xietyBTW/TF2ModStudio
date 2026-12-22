@@ -1,6 +1,7 @@
 """Косметика на руках от первого лица: посадка, чистка, материалы, список в работе"""
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -11,7 +12,9 @@ from src.services import item_paint
 from src.services.arm_wear import arms, build, catalog, fit, garment, materials, model, surface, tuck
 from src.shared.skin_rows import blue_row
 
-_BONES = [("bip_upperarm_l", -1, 0.0), ("bip_lowerarm_l", 0, 10.0), ("bip_hand_l", 1, 10.0)]
+_BONES = [("bip_upperarm_l", -1, 0.0), ("bip_lowerarm_l", 0, 10.0), ("bip_hand_l", 1, 10.0),
+          ("Wrist_Control", 1, 5.0)]
+_FOREARM, _HAND, _TWIST = 1, 2, 3
 
 
 def _tube(radius, start, end, rings=9, sides=16):
@@ -23,7 +26,7 @@ def _tube(radius, start, end, rings=9, sides=16):
     for i in range(rings - 1):
         for s in range(sides):
             n = (s + 1) % sides
-            for ring, side in ((i, s), (i + 1, s), (i + 1, n), (i, s), (i + 1, n), (i, n)):
+            for ring, side in ((i, s), (i + 1, n), (i + 1, s), (i, s), (i, n), (i + 1, n)):
                 corners.append(out[side] * radius + [x[ring], 0, 0])
                 normals.append(out[side])
     return np.array(corners), np.array(normals)
@@ -33,27 +36,29 @@ def _owner(x):
     return 0 if x < 10 else 1 if x < 20 else 2
 
 
-def _arm(path, radius=2.0, material="hands"):
-    """SMD руки: плечо, предплечье и кисть вдоль X, 0..30"""
-    position, normal = _tube(radius, 0.0, 30.0, rings=31)
+def _arm(path, *tubes):
+    """SMD руки: плечо, предплечье и кисть вдоль X, 0..30. `tubes` - её детали:
+    радиус, начало, конец, материал, кость по месту"""
     lines = ["version 1", "nodes", *(f'  {i} "{n}" {p}' for i, (n, p, _x) in enumerate(_BONES)), "end",
              "skeleton", "time 0", *(f"  {i} {x} 0 0 0 0 0" for i, (_n, _p, x) in enumerate(_BONES)), "end",
              "triangles"]
-    for c in range(0, len(position), 3):
-        lines.append(material)
-        lines += [arms.row(position[k], normal[k], (0, 0), [(_owner(position[k][0]), 1.0)])
-                  for k in range(c, c + 3)]
+    for radius, start, end, material, owner in tubes or [(2.0, 0.0, 30.0, "hands", _owner)]:
+        position, normal = _tube(radius, start, end, rings=31)
+        for c in range(0, len(position), 3):
+            lines.append(material)
+            lines += [arms.row(position[k], normal[k], (0, 0), [(owner(position[k][0]), 1.0)])
+                      for k in range(c, c + 3)]
     path.write_text("\n".join([*lines, "end", ""]), encoding="utf-8")
     return arms.read(str(path))
 
 
-def _garment(radius, start, end, names=None):
+def _garment(radius, start, end, names=None, owner=_owner):
     position, normal = _tube(radius, start, end)
     bones = tuple(garment.Bone(n, p, np.block([[np.eye(3), np.array([[10.0 * i], [0], [0]])],
                                                [np.zeros((1, 3)), 1]]), True)
-                  for i, (n, p) in enumerate(names or [(n, p) for n, p, _x in _BONES]))
+                  for i, (n, p) in enumerate(names or [(n, p) for n, p, _x in _BONES[:3]]))
     bone = np.zeros((len(position), 3), int)
-    bone[:, 0] = [_owner(x) for x in position[:, 0]] if names is None else 0
+    bone[:, 0] = [owner(x) for x in position[:, 0]] if names is None else 0
     weight = np.tile([1.0, 0, 0], (len(position), 1))
     return garment.Garment(bones, position, normal, position[:, :2], bone, weight,
                            np.zeros(len(position) // 3, int), ("coat",), ("models/x/",),
@@ -155,6 +160,87 @@ def test_strap_does_not_cut_the_arm_between_straps(tmp_path):
         keep &= tuck.tuck(body, skin.seat(_garment(2.3, start, start + 1.5)))
     x = body.position.reshape(-1, 3, 3)[:, :, 0]
     assert keep[((x > 13.6) & (x < 15.9)).all(1)].all()
+
+
+def test_flared_cuff_rides_on_the_forearm(tmp_path):
+    """Раструб висит над кистью, но в игре едет за предплечьем и на сгибе её
+    не трогает"""
+    body = _arm(tmp_path / "arm.smd")
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.3, 14, 23, owner=lambda x: _FOREARM))
+    assert all(own == [(_FOREARM, 1.0)] for own in piece.links)
+    tuck.refine(body, piece)
+    keep = tuck.tuck(body, piece)
+    hand = (body.position.reshape(-1, 3, 3)[:, :, 0] > 21.5).all(1)
+    assert keep[hand].all()
+    assert all(body.links[c] == [(_HAND, 1.0)] for c in np.flatnonzero(np.repeat(hand, 3)))
+
+
+def test_hand_sticking_out_of_the_cuff_is_hidden_anyway(tmp_path):
+    """Рукав подрывника гнётся с кистью и шире нарукавника самурая"""
+    body = _arm(tmp_path / "arm.smd", (2.0, 0.0, 30.0, "sleeve", lambda x: _HAND))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.0, 5, 18, owner=lambda x: _FOREARM))
+    piece.position = piece.position * [1, 0.85, 0.85]
+    tuck.refine(body, piece)
+    keep = tuck.tuck(body, piece)
+    x = body.position.reshape(-1, 3, 3)[:, :, 0]
+    assert not keep[((x > 7) & (x < 16)).all(1)].any()
+
+
+def test_arm_stays_longer_under_cloth_that_hangs_high(tmp_path):
+    """Под свитер инженера видно сбоку, под облегающий рукав нет"""
+    left = []
+    for radius in (2.2, 3.0):
+        body = _arm(tmp_path / "arm.smd")
+        piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(radius, 2, 18))
+        tuck.refine(body, piece)
+        x = body.position.reshape(-1, 3, 3)[tuck.tuck(body, piece)][:, :, 0]
+        left.append(x[(x < 18).all(1)].min(1)[(x[(x < 18).all(1)] > 10).all(1)].min())
+    assert left[0] - left[1] > 1
+
+
+def test_cloth_follows_the_sleeve_and_not_the_skin_below(tmp_path):
+    """Кожа под рукавом шпиона крутится своей костью, и ткань её рвалась"""
+    body = _arm(tmp_path / "arm.smd", (1.5, 8.0, 20.0, "hands", lambda x: _TWIST), (2.0, 0.0, 19.0, "sleeve", _owner),
+                (1.5, 20.0, 30.0, "hands", lambda x: _HAND))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.3, 11, 19.5))
+    assert not any(b == _TWIST for own in piece.links for b, _w in own)
+
+
+def _gloved(path):
+    """Рука инженера: перчатка с раструбом поверх кожи. И такой же персонаж"""
+    body = _arm(path, (1.5, 0.0, 19.0, "skin", _owner), (2.5, 14.0, 30.0, "glove", lambda x: max(_owner(x), _FOREARM)))
+    skin, glove = _garment(1.5, 0, 19), _garment(2.5, 14, 30)
+    player = replace(skin, **{name: np.concatenate([getattr(skin, name), getattr(glove, name)])
+                              for name in ("position", "normal", "uv", "bone", "weight", "material")})
+    return body, fit.Skin(player, [body])
+
+
+def test_sleeve_goes_inside_the_glove(tmp_path):
+    body, skin = _gloved(tmp_path / "arm.smd")
+    piece = skin.seat(_garment(2.0, 5, 22))
+    assert len(piece.over) == 1
+    assert piece.position[:, 0].max() < 17                      # внутри перчатки ткани нет
+    tuck.refine(body, piece)
+    keep = tuck.tuck(body, piece)
+    glove = np.array([m == "glove" for m in body.material])
+    at = body.position[np.repeat(glove, 3)]
+    assert keep[glove].all() and np.linalg.norm(at[:, 1:], axis=1).min() > 2.4
+    assert not keep[~glove & (np.abs(body.position.reshape(-1, 3, 3)[:, :, 0] - 10) < 3).all(1)].any()
+
+
+def test_ring_sunk_in_a_rough_finger_stays_on(tmp_path):
+    """Обручальное кольцо на персонаже наполовину в пальце"""
+    _body, skin = _gloved(tmp_path / "arm.smd")
+    piece = skin.seat(_garment(2.4, 25, 26))
+    assert piece is not None and piece.over == []
+
+
+def test_rocket_in_the_arm_mesh_is_not_an_arm(tmp_path):
+    body = _arm(tmp_path / "arm.smd", (2.0, 0.0, 30.0, "hands", _owner), (2.1, 8.0, 16.0, "w_rocket01", _owner))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.3, 5, 18))
+    tuck.refine(body, piece)
+    keep = tuck.tuck(body, piece)
+    assert keep[body.prop()].all() and not keep[~body.prop()].all()
 
 
 def test_garment_off_the_arms_is_not_worn(tmp_path):
@@ -357,7 +443,14 @@ def test_dressed_arm_carries_the_cloth_material(tmp_path):
     assert used == {1: ["coat"]}
     got = arms.read(str(tmp_path / "arm.smd"))
     assert set(got.material) == {"hands", "tf2sg_arm1_0_coat"}
-    assert got.material.count("tf2sg_arm1_0_coat") == len(_garment(2.3, 5, 18).material)
+    cloth = got.position.reshape(-1, 3, 3)[[m == "tf2sg_arm1_0_coat" for m in got.material]]
+    count = len(_garment(2.3, 5, 18).material)
+    assert np.isclose(cloth[:count], _garment(2.3, 5, 18).position.reshape(-1, 3, 3), atol=0.01).all()
+    # Изнанка только у кисти, сустав на 20
+    way = np.cross(cloth[:, 1] - cloth[:, 0], cloth[:, 2] - cloth[:, 0])
+    out = (way * (cloth.mean(1) * [0, 1, 1])).sum(1) > 0
+    assert out[:count].all() and len(out) > count and not out[count:].any()
+    assert cloth[count:].mean(1)[:, 0].min() > 14
 
 
 def test_clothes_go_through_the_full_build():

@@ -8,7 +8,9 @@ from typing import Callable, Dict, List, Sequence, Tuple
 
 import numpy as np
 
+from src.data.viewmodel_anims import ARMS_PROP_MATERIALS
 from src.services import smd_pose
+from src.services.arm_wear.surface import halve, islands, unit
 
 
 Links = List[Tuple[int, float]]
@@ -34,6 +36,11 @@ class Body:
     normal: np.ndarray                    # (3T, 3)
     uv: np.ndarray                        # (3T, 2)
     links: List[Links]
+    part: np.ndarray                      # (T,) связная деталь: перчатка, рукав, кисть
+
+    def prop(self) -> np.ndarray:
+        """Треугольники ракеты в руке солдата: она в этом же меше, но не рука"""
+        return np.array([name.lower() in ARMS_PROP_MATERIALS for name in self.material], bool)
 
     def move(self, corner: int, position: Sequence[float], links: Links) -> None:
         self.position[corner] = position
@@ -55,49 +62,27 @@ class Body:
             self._split(cut)
 
     def _split(self, cut: np.ndarray) -> None:
-        corners: List[int] = []             # углы новых треугольников: свои и середины
-        material: List[str] = []
-        halves: List[Tuple[int, int]] = []
-        count = len(self.rows)
-        for t, sides in enumerate(cut):
-            at = [3 * t, 3 * t + 1, 3 * t + 2]
-            mid = [-1, -1, -1]
-            for k in np.flatnonzero(sides):
-                mid[k] = count + len(halves)
-                halves.append((at[k], at[(k + 1) % 3]))
-            parts = _parts(at, mid)
-            corners += [c for part in parts for c in part]
-            material += [self.material[t]] * len(parts)
-        a, b = np.array(halves).T
-        normal = self.normal[a] + self.normal[b]
-        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+        a, b, parent = halve(cut)
+        whole = a == b
         position = (self.position[a] + self.position[b]) / 2
+        normal = np.where(whole[:, None], self.normal[a], unit(self.normal[a] + self.normal[b]))
         uv = (self.uv[a] + self.uv[b]) / 2
-        links = [blend_links([(self.links[i], 1.0), (self.links[j], 1.0)]) for i, j in halves]
-        rows = self.rows + [row(*p) for p in zip(position, normal, uv, links)]
-        every = self.links + links
-        self.position = np.concatenate([self.position, position])[corners]
-        self.normal = np.concatenate([self.normal, normal])[corners]
-        self.uv = np.concatenate([self.uv, uv])[corners]
-        self.rows = [rows[c] for c in corners]
-        self.links = [every[c] for c in corners]
-        self.material = material
-
-
-def _parts(at: Sequence[int], mid: Sequence[int]) -> List[Tuple[int, int, int]]:
-    """Треугольник по разрезанным рёбрам: `mid[k]` - середина ребра k, k+1"""
-    count = sum(m >= 0 for m in mid)
-    if count == 0:
-        return [tuple(at)]
-    if count == 3:
-        return [(at[0], mid[0], mid[2]), (mid[0], at[1], mid[1]), (mid[2], mid[1], at[2]), tuple(mid)]
-    # Поворот, при котором разрезано первое ребро, а целое - последнее
-    k = next(k for k in range(3) if mid[k] >= 0 and (count == 1 or mid[(k + 1) % 3] >= 0))
-    a, b, c = (at[(k + i) % 3] for i in range(3))
-    m, n = mid[k], mid[(k + 1) % 3]
-    if count == 1:
-        return [(a, m, c), (m, b, c)]
-    return [(a, m, c), (m, n, c), (m, b, n)]
+        # Середина ребра приходится на несколько углов
+        halves: Dict[Tuple[int, int], Tuple[str, Links]] = {}
+        rows, links = [], []
+        for corner, (i, j) in enumerate(zip(a.tolist(), b.tolist())):
+            if i == j:
+                rows.append(self.rows[i])
+                links.append(self.links[i])
+                continue
+            if (i, j) not in halves:
+                own = blend_links([(self.links[i], 1.0), (self.links[j], 1.0)])
+                halves[i, j] = row(position[corner], normal[corner], uv[corner], own), own
+            rows.append(halves[i, j][0])
+            links.append(halves[i, j][1])
+        self.position, self.normal, self.uv, self.rows, self.links = position, normal, uv, rows, links
+        self.material = [self.material[t] for t in parent]
+        self.part = self.part[parent]
 
 
 def blend_links(pairs: Sequence[Tuple[Links, float]]) -> Links:
@@ -110,6 +95,25 @@ def blend_links(pairs: Sequence[Tuple[Links, float]]) -> Links:
     best = sorted(total.items(), key=lambda p: (-p[1], p[0]))[:_MAX_LINKS]
     whole = sum(w for _b, w in best)
     return [(b, w / whole) for b, w in best]
+
+
+def dense(links: Sequence[Links], order: Sequence[int]) -> np.ndarray:
+    """Веса таблицей (вершина, кость): столбцы в порядке `order`"""
+    column = {b: i for i, b in enumerate(order)}
+    out = np.zeros((len(links), len(column)))
+    for i, own in enumerate(links):
+        for b, w in own:
+            out[i, column[b]] += w
+    return out
+
+
+def sparse(weight: np.ndarray, order: Sequence[int]) -> List[Links]:
+    """Обратно в списки: три главные кости, сумма 1"""
+    best = np.argsort(-weight, axis=1, kind="stable")[:, :_MAX_LINKS]
+    part = np.take_along_axis(weight, best, 1)
+    part = np.where(part > 1e-4, part, 0.0)
+    part /= part.sum(1, keepdims=True)
+    return [[(int(order[b]), float(w)) for b, w in zip(bones, own) if w > 0] for bones, own in zip(best, part)]
 
 
 def row(position, normal, uv, links: Links) -> str:
@@ -132,7 +136,8 @@ def read(path: str) -> Body:
     values = np.array([n[1:9] for n in numbers], float).reshape(-1, 8)
     return Body(path=str(path), head="\n".join(lines[:at]) + "\n", joints=_joints(path),
                 material=material, rows=rows, position=values[:, :3], normal=values[:, 3:6],
-                uv=values[:, 6:], links=[_links(n) for n in numbers])
+                uv=values[:, 6:], links=[_links(n) for n in numbers],
+                part=islands(values[:, :3])[::3])
 
 
 def write(body: Body, keep: np.ndarray, extra: Sequence[str] = ()) -> None:

@@ -6,19 +6,20 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Sequence, Tuple
+from typing import List, Mapping, Sequence, Tuple
 
 import numpy as np
 
-from src.services.arm_wear.arms import Body, Joint, Links, blend_links
+from src.services.arm_wear.arms import Body, Joint, Links, dense, sparse
 from src.services.arm_wear.fit import Piece
-from src.services.arm_wear.surface import Hits, along, below, islands, nearest, skinned, unit
+from src.services.arm_wear.surface import Hits, along, below, from_axis, islands, nearest, sections, skinned, unit
 
 _OUTSIDE = 3.0              # ткань дальше от руки её не закрывает: это рукав мантии
 _INSIDE = 1.0               # рука выступает из ткани не глубже
 _MARGIN = 0.1               # на столько рука уходит под ткань
 #: Рядом с краем ткани рука остаётся: в манжету видно запястье
 _EDGE = 1.2
+_PEEK = 2.0                 # чем выше висит ткань, тем дальше под неё видно
 _TAPER = 0.4
 _BEND = 1.2                 # радианы: так кисть солдата скручена при осмотре лопаты
 _DEEPEST = 1.5
@@ -56,29 +57,45 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     cloth = piece.position.reshape(-1, 3, 3), piece.normal.reshape(-1, 3, 3)
     # У манжеты есть кромка и изнанка: их нормаль смотрит мимо ткани, поэтому
     # ткань ищется и по лучу от оси кости
-    ways = [body.normal[first], _from_axis(point, owner[first], body.joints)]
+    ways = [body.normal[first], from_axis(point, owner[first], body.joints)]
     above, way = _over(point, ways, cloth)
     depth = above.height
     covered = np.isfinite(depth)
+    order = list(body.joints)
+    own = dense([body.links[c] for c in first], order)
+    cloth_links = _under_cloth(own, covered, above, dense(piece.links, order))
+    together = _together(own, cloth_links, body.joints)
+    tri = back.reshape(-1, 3)
+    # Перчатка, в которую уходит рукав, остаётся как есть
+    over = body.prop() | np.isin(body.part, [part for path, part in piece.over if path == body.path])
+    bare = np.ones(len(point), bool)
+    bare[tri[over]] = False
+    # Кисть под манжетой, что держится за предплечье, гнётся сама по себе. Но
+    # что торчит из ткани уже в покое, прячется всё равно
+    covered &= ((together > 0.5) | (depth < 0)) & bare
     if not covered.any():
         return np.ones(len(body.material), bool)
-    tri = back.reshape(-1, 3)
     inside = _inside(point, tri, body.material, above, ways, cloth)
-    deep = inside > _EDGE
+    deep = inside > _EDGE + _PEEK * np.where(np.isfinite(depth), np.maximum(depth, 0.0), 0.0)
+    loose = np.flatnonzero(deep & np.isfinite(depth) & ~covered)
+    if len(loose):
+        # На самом суставе доли участков смешаны, там рука под тканью не нужна
+        deep[loose] = nearest(point[loose], point[covered], 1)[1][:, 0] < _EDGE
     # Чем дальше от кромки, тем глубже: запас на то, что рука и ткань гнутся
     # не совсем одинаково
     wanted = _MARGIN + _TAPER * np.minimum(inside, _EDGE)
     sink = np.zeros_like(point)
     low = np.flatnonzero(covered & (depth < wanted))
     sink[low] = np.array(ways)[way[low], low] * (depth[low] - wanted[low])[:, None]
-    share = _share(point, covered)
-    links = _with_cloth(point, share, covered, [body.links[c] for c in first], above, piece)
+    share = _share(point, covered) * bare
+    links = sparse(_with_cloth(point, share, covered, own, cloth_links, together), order)
     under = np.flatnonzero(covered & ~deep)
     way = np.array(ways)[way[under], under]
-    sink[under] -= way * _comes_out(point[under] + sink[under], [links[i] for i in under],
-                                    Hits(*(a[under] for a in above)), piece, body.joints)[:, None]
+    out = _comes_out(point[under] + sink[under], [links[i] for i in under],
+                     Hits(*(a[under] for a in above)), piece, body.joints)
+    sink[under] -= way * (out * together[under])[:, None]
     _spread(sink, point, covered, share)
-    keep = ~deep[tri].all(1)
+    keep = over | ~deep[tri].all(1)
     for corner in np.flatnonzero((share[back] > 0) & np.repeat(keep, 3)):
         body.move(corner, body.position[corner] + sink[back[corner]], links[back[corner]])
     return keep
@@ -236,42 +253,31 @@ def _spread(sink: np.ndarray, point: np.ndarray, covered: np.ndarray, share: np.
         sink[bare] = around * share[bare, None]
 
 
-def _with_cloth(point: np.ndarray, share: np.ndarray, covered: np.ndarray, own: Sequence[Links],
-                above: Hits, piece: Piece) -> List[Links]:
-    """Веса руки у ткани: под ней рука гнётся вместе с ней, иначе на согнутом
-    запястье край манжеты прорывается наружу"""
-    out = list(own)
-    under = np.flatnonzero(covered)
-    for i in under:
-        out[i] = blend_links([(piece.links[3 * above.triangle[i] + k], above.where[i, k]) for k in range(3)])
-    bare = np.flatnonzero((share > 0.0) & ~covered)
-    if len(bare):
-        near, _gap = nearest(point[bare], point[under], 1)
-        for i, at in zip(bare, under[near[:, 0]]):
-            # Кубом: на открытой коже чужие веса видны складками
-            pull = share[i] ** 3
-            out[i] = blend_links([(own[i], 1.0 - pull), (out[at], pull)])
+def _under_cloth(own: np.ndarray, covered: np.ndarray, above: Hits, cloth: np.ndarray) -> np.ndarray:
+    """Веса ткани в месте над каждой закрытой точкой, у открытых свои"""
+    out = own.copy()
+    corner = 3 * above.triangle[covered, None] + np.arange(3)
+    out[covered] = np.einsum("nk,nkj->nj", above.where[covered], cloth[corner])
     return out
 
 
-def _from_axis(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Joint]) -> np.ndarray:
-    """Направление от оси кости к вершине. Ось идёт к середине следующих
-    суставов, у последней фаланги продолжает предыдущую"""
-    out = np.zeros_like(point)
-    children: Dict[int, List[int]] = {}
-    for b, joint in joints.items():
-        children.setdefault(joint.parent, []).append(b)
-    for b in np.unique(owner):
-        start = joints[b].world[:3, 3]
-        ends = [joints[c].world[:3, 3] for c in children.get(int(b), [])]
-        if not ends and joints[b].parent in joints:
-            ends = [2 * start - joints[joints[b].parent].world[:3, 3]]
-        axis = np.mean(ends, axis=0) - start if ends else np.zeros(3)
-        rows = owner == b
-        away = point[rows] - start
-        length = np.linalg.norm(axis)
-        if length > 1e-6:
-            axis /= length
-            away -= (away @ axis)[:, None] * axis
-        out[rows] = away
-    return unit(out)
+def _together(own: np.ndarray, cloth: np.ndarray, joints: Mapping[int, Joint]) -> np.ndarray:
+    """1 - рука и ткань над ней на одном участке, 0 - кисть под манжетой, что
+    держится за предплечье"""
+    part = sections(joints)
+    parts = np.array([[part.get(b) == name for b in joints] for name in set(part.values())], float)
+    return np.minimum(own @ parts.T, cloth @ parts.T).sum(1)
+
+
+def _with_cloth(point: np.ndarray, share: np.ndarray, covered: np.ndarray, own: np.ndarray,
+                cloth: np.ndarray, together: np.ndarray) -> np.ndarray:
+    """Веса руки у ткани: под ней рука гнётся вместе с ней, иначе на согнутом
+    запястье край манжеты прорывается наружу"""
+    change = (cloth - own) * together[:, None]
+    bare = np.flatnonzero((share > 0.0) & ~covered)
+    if len(bare):
+        under = np.flatnonzero(covered)
+        near, _gap = nearest(point[bare], point[under], 1)
+        # Кубом: на открытой коже чужие веса видны складками
+        change[bare] = change[under[near[:, 0]]] * share[bare, None] ** 3
+    return np.maximum(own + change, 0.0)

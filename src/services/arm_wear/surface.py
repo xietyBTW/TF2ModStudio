@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Mapping, NamedTuple, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Sequence, Set, Tuple
 
 import numpy as np
 
-from src.services.arm_wear.arms import Joint
+if TYPE_CHECKING:
+    from src.services.arm_wear.arms import Joint
+
 
 SHOULDERS = ("bip_upperarm_l", "bip_upperarm_r")
 _FACING = 0.2
+_STEP = 0.7                 # шаг `samples`
 
 
 class Hits(NamedTuple):
@@ -104,6 +107,93 @@ def below(joints: Mapping[int, Joint], roots: Sequence[str]) -> Set[int]:
                 out.add(b)
                 break
             at = joints[at].parent
+    return out
+
+
+def from_axis(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Joint]) -> np.ndarray:
+    """Направление от оси кости к вершине. Ось идёт к середине следующих
+    суставов, у последней фаланги продолжает предыдущую"""
+    out = np.zeros_like(point)
+    children: Dict[int, List[int]] = {}
+    for b, joint in joints.items():
+        children.setdefault(joint.parent, []).append(b)
+    for b in np.unique(owner):
+        start = joints[b].world[:3, 3]
+        ends = [joints[c].world[:3, 3] for c in children.get(int(b), [])]
+        if not ends and joints[b].parent in joints:
+            ends = [2 * start - joints[joints[b].parent].world[:3, 3]]
+        axis = np.mean(ends, axis=0) - start if ends else np.zeros(3)
+        rows = owner == b
+        away = point[rows] - start
+        length = np.linalg.norm(axis)
+        if length > 1e-6:
+            axis /= length
+            away -= (away @ axis)[:, None] * axis
+        out[rows] = away
+    return unit(out)
+
+
+def halve(cut: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Режет треугольники по отмеченным рёбрам: `cut[t, k]` - ребро k, k+1.
+    Угол нового треугольника - середина старых углов a и b (a == b - сам угол),
+    третьим идёт номер исходного треугольника"""
+    ends = np.array([(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (2, 0)])
+    code = cut @ np.array([1, 2, 4])
+    a, b, parent = [], [], []
+    for mask in np.unique(code):
+        rows = np.flatnonzero(code == mask)
+        mid = [3 + k if mask >> k & 1 else -1 for k in range(3)]
+        corner = ends[np.array(_parts((0, 1, 2), mid)).reshape(-1)]
+        a.append((3 * rows[:, None] + corner[:, 0]).reshape(-1))
+        b.append((3 * rows[:, None] + corner[:, 1]).reshape(-1))
+        parent.append(np.repeat(rows, len(corner) // 3))
+    return np.concatenate(a), np.concatenate(b), np.concatenate(parent)
+
+
+def _parts(at: Sequence[int], mid: Sequence[int]) -> List[Tuple[int, int, int]]:
+    """Треугольник по разрезанным рёбрам: `mid[k]` - середина ребра k, k+1"""
+    count = sum(m >= 0 for m in mid)
+    if count == 0:
+        return [tuple(at)]
+    if count == 3:
+        return [(at[0], mid[0], mid[2]), (mid[0], at[1], mid[1]), (mid[2], mid[1], at[2]), tuple(mid)]
+    # Поворот, при котором разрезано первое ребро, а целое - последнее
+    k = next(k for k in range(3) if mid[k] >= 0 and (count == 1 or mid[(k + 1) % 3] >= 0))
+    a, b, c = (at[(k + i) % 3] for i in range(3))
+    m, n = mid[k], mid[(k + 1) % 3]
+    if count == 1:
+        return [(a, m, c), (m, b, c)]
+    return [(a, m, c), (m, n, c), (m, b, n)]
+
+
+def samples(position: np.ndarray, normal: np.ndarray, *rest: np.ndarray) -> List[np.ndarray]:
+    """Точки по всей поверхности, а не только вершины: треугольники рукава
+    длиной с предплечье"""
+    longest = np.linalg.norm(position - np.roll(position, 1, 1), axis=2).max(1)
+    steps = np.ceil(longest / _STEP).clip(1, 40).astype(int)
+    out = []
+    for count in np.unique(steps):
+        u, v = np.mgrid[:count + 1, :count + 1].reshape(2, -1)
+        u, v = u[u + v <= count] / count, v[u + v <= count] / count
+        where = np.stack([1.0 - u - v, u, v], 1)
+        out.append([np.einsum("sk,tkc->tsc", where, a[steps == count]).reshape(-1, a.shape[2])
+                    for a in (position, normal, *rest)])
+    position, normal, *rest = (np.concatenate(a) for a in zip(*out))
+    cell = np.column_stack([position / _STEP * 2, normal]).round()
+    _cell, first = np.unique(cell, axis=0, return_index=True)
+    return [a[first] for a in (position, normal, *rest)]
+
+
+def sections(joints: Mapping[int, Joint]) -> Dict[int, str]:
+    """{кость руки: её участок} - плечо, предплечье или кисть с пальцами"""
+    roots = [f"bip_{part}_{side}" for part in ("upperarm", "lowerarm", "hand") for side in "lr"]
+    out: Dict[int, str] = {}
+    for b in joints:
+        at = b
+        while at in joints and joints[at].name.lower() not in roots:
+            at = joints[at].parent
+        if at in joints:
+            out[b] = joints[at].name.lower()
     return out
 
 

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Sequence
 
@@ -19,6 +20,7 @@ from src.shared.logging_config import get_logger
 logger = get_logger(__name__)
 
 _MAX_MATERIALS = 32         # MAXSTUDIOSKINS
+_LINED = 6.0                # от запястья: дальше изнанка вылезает пятном у края кадра
 
 
 def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
@@ -54,6 +56,7 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
     for piece, table in zip(pieces, names):
         for i, body in enumerate(bodies):
             keep[i] &= tuck.tuck(body, piece)
+        piece = lined(piece, skin.joints)
         for owner, block in zip(_owners(piece, bodies), _blocks(piece, table)):
             extra[owner].append(block)
     for body, left, blocks in zip(bodies, keep, extra):
@@ -105,6 +108,22 @@ def _player(tf2_class: str, reader) -> garment.Garment:
     from src.data.viewmodel_anims import CLASS_MODEL_STEM
 
     return garment.read(reader, f"models/player/{CLASS_MODEL_STEM[tf2_class]}.mdl")
+
+
+def lined(piece: fit.Piece, joints) -> fit.Piece:
+    """С изнанкой у запястий. Игра её не рисует, на теле этого не видно, а от
+    первого лица сквозь раструб манжеты просвечивал фон"""
+    wrists = np.array([j.world[:3, 3] for j in joints.values() if j.name.lower() in ("bip_hand_l", "bip_hand_r")])
+    if not len(wrists):
+        return piece
+    _near, gap = nearest(piece.position.reshape(-1, 3, 3).mean(1), wrists, 1)
+    tri = np.flatnonzero(gap[:, 0] < _LINED)
+    corner = (3 * tri[:, None] + [0, 2, 1]).ravel()
+    return replace(piece, position=np.concatenate([piece.position, piece.position[corner]]),
+                   normal=np.concatenate([piece.normal, -piece.normal[corner]]),
+                   uv=np.concatenate([piece.uv, piece.uv[corner]]),
+                   links=[*piece.links, *(piece.links[c] for c in corner)],
+                   material=np.concatenate([piece.material, piece.material[tri]]))
 
 
 def _owners(piece: fit.Piece, bodies: Sequence[arms.Body]) -> np.ndarray:

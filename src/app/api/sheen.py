@@ -14,6 +14,7 @@ def sheen_builder_schema(lang: str = '') -> Dict[str, object]:
     """Слои конструктора и их поля, готовые узоры для начала - на языке
     интерфейса. Поля формы страница строит отсюда"""
     from src.services import sheen_builder as sb
+    from src.services import sheen_palette
     from src.services import sheen_patterns as sp
 
     i = 1 if _lang(lang) != 'ru' else 0
@@ -32,11 +33,13 @@ def sheen_builder_schema(lang: str = '') -> Dict[str, object]:
     return {
         'types': [{'id': kind, 'label': d['label'][i],
                    'fields': [field(*f) for f in d['fields']],
+                   'main': list(sb.MAIN_FIELDS[kind]),
                    'defaults': sb.new_layer(kind)}
                   for kind, d in sb.LAYER_TYPES.items()],
         'common': [field(*f) for f in sb._COMMON],
         'presets': [{'id': k, 'label': p['label'][i], 'spec': sb.clean_spec(p['spec'])}
-                    for k, p in sb.PRESETS.items()],
+                    for k, p in {'game': sb.GAME_PRESET, **sb.PRESETS}.items()],
+        'colours': [{'hex': c, 'cold': sheen_palette.is_cold(c)} for c in sb.COLOURS],
         'max_layers': sb.MAX_LAYERS,
         # Размер маски страница считает сама, сразу при выборе качества,
         # а не после расчёта кадров (sheen_builder.mask_shape)
@@ -52,6 +55,20 @@ def sheen_preset_thumbs() -> Dict[str, object]:
     """Карточки шаблонов «Начать с»: по картинке на шаблон"""
     from src.app.session import session
     return session().sheen.sheen_preset_thumbs()
+
+
+@endpoint
+def sheen_pattern_thumbs() -> Dict[str, object]:
+    """Картинки узоров для формы эффекта: игровой, готовые и свои"""
+    from src.app.session import session
+    return session().sheen.sheen_pattern_thumbs()
+
+
+@endpoint
+def sheen_effect_preview(pattern: str = 'game', length: float = 2.5) -> Dict[str, object]:
+    """Кадры узора, выбранного в форме эффекта"""
+    from src.app.session import session
+    return session().sheen.sheen_effect_preview(pattern, length)
 
 
 @endpoint

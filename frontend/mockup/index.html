@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="style-intro.css">
 <link rel="stylesheet" href="style-welcome.css">
 <link rel="stylesheet" href="style-sheen.css">
+<link rel="stylesheet" href="style-vmt-effects.css">
 </head>
 <body>
 
@@ -1602,55 +1603,53 @@
 </dialog>
 
 <!-- Редактор VMT
-     Открывается сохранённая правка, а если её нет - оригинал из игры.
-     Сломанный синтаксис Python не сохранит: в игре такой материал становится
-     невидимым, и причина находится далеко от места ошибки -->
+     Две вкладки: «Текст» - сам материал, «Эффекты» - список готовых
+     (vmt-effects.js). Открывается сохранённая правка, а если её нет - оригинал
+     из игры. Сломанный синтаксис Python не сохранит: в игре такой материал
+     становится невидимым, и причина находится далеко от места ошибки -->
 <dialog class="ask vmt" id="vmtdlg">
   <div class="ask__body">
-    <div class="dlg__head">
+    <div class="dlg__head vmt__head">
       <p class="label ask__title">Материал</p>
       <span class="mono dlg__mat" id="vmt-mat"></span>
-    </div>
-    <!-- Поле лежит ПОВЕРХ зеркала: сам textarea прозрачный, цвет и подсказки
-         рисует зеркало. Так подсветка и наведение на $параметр появляются без
-         своего редактора кода -->
-    <div class="vmt__main">
-      <div class="vmt__wrap">
-        <pre class="vmt__hl" id="vmt-hl" aria-hidden="true"></pre>
-        <textarea class="vmt__text" id="vmt-text" spellcheck="false"
-                  autocomplete="off" autocapitalize="off"></textarea>
+      <div class="vmt__tabs" id="vmt-tabs" role="tablist">
+        <button class="underlined" type="button" role="tab" data-tab="text"
+                aria-controls="vmt-code">Текст</button>
+        <button class="underlined" type="button" role="tab" data-tab="effects"
+                aria-controls="vmt-fx">Эффекты</button>
+        <i class="vmt__tabline" id="vmt-tabline"></i>
       </div>
-      <!-- Справочник: все известные параметры по группам. Щелчок вставляет
-           параметр в текст - узнать, что есть, и добавить, не выходя из окна -->
-      <aside class="vmt__ref" id="vmt-ref" hidden>
-        <input class="input vmt__find" id="vmt-find" type="search"
-               placeholder="Найти параметр">
-        <div class="vmt__refs" id="vmt-refs"></div>
-      </aside>
     </div>
-    <!-- Чем материал отличается от игрового: метки с крестиком (vmt.js) -->
-    <div class="vmt__changes" id="vmt-changes" hidden></div>
+    <div class="vmt__fx" id="vmt-fx" role="tabpanel" hidden></div>
+    <div class="vmt__code" id="vmt-code" role="tabpanel">
+      <!-- Поле лежит ПОВЕРХ зеркала: сам textarea прозрачный, цвет и подсказки
+           рисует зеркало. Так подсветка и наведение на $параметр появляются без
+           своего редактора кода -->
+      <div class="vmt__main">
+        <div class="vmt__wrap">
+          <pre class="vmt__hl" id="vmt-hl" aria-hidden="true"></pre>
+          <textarea class="vmt__text" id="vmt-text" spellcheck="false"
+                    autocomplete="off" autocapitalize="off"></textarea>
+        </div>
+        <!-- Справочник: все известные параметры по группам. Щелчок вставляет
+             параметр в текст - узнать, что есть, и добавить, не выходя из окна -->
+        <aside class="vmt__ref" id="vmt-ref" hidden>
+          <input class="input vmt__find" id="vmt-find" type="search"
+                 placeholder="Найти параметр">
+          <div class="vmt__refs" id="vmt-refs"></div>
+        </aside>
+      </div>
+      <!-- Чем материал отличается от игрового: метки с крестиком (vmt.js) -->
+      <div class="vmt__changes" id="vmt-changes" hidden></div>
+    </div>
     <!-- Подсказка у курсора: что делает $параметр под мышью -->
     <div class="vmt__tip" id="vmt-tip" hidden></div>
-    <!-- «Готовые эффекты»: категории слева, пункты справа. Длинное меню на
-         двадцать пунктов с пояснениями тянулось через весь экран, здесь
-         высота своя, прокручивается только список. У эффекта с настройками
-         на месте списка открывается его форма (vmt-effects.js) -->
-    <div class="fxpick" id="vmt-fx" popover="manual" hidden>
-      <nav class="fxpick__cats" id="vmt-fx-cats"></nav>
-      <div class="fxpick__pane" id="vmt-fx-pane"></div>
-    </div>
-    <div class="vmt__foot">
-      <p class="label vmt__status" id="vmt-status"></p>
-      <span class="label vmt__keys">Наведите на параметр - подсказка · Ctrl+S - сохранить</span>
-    </div>
+    <p class="label vmt__keys" data-for="text">Наведите на параметр - подсказка · Ctrl+S - сохранить</p>
     <div class="ask__acts">
-      <!-- Не «Вставить»: слово не говорило, что именно вставится. Здесь
-           готовые блоки - свечение, блики, прозрачность, анимация -->
-      <button class="textbtn" type="button" id="vmt-insert">Готовые эффекты ▾</button>
-      <button class="textbtn" type="button" id="vmt-undo" title="Ctrl+Z">Отменить</button>
-      <button class="textbtn" type="button" id="vmt-redo" title="Ctrl+Y">Повторить</button>
-      <button class="textbtn" type="button" id="vmt-help">Справочник</button>
+      <p class="label vmt__status" id="vmt-status" role="status"></p>
+      <button class="textbtn" type="button" id="vmt-undo" data-for="text" title="Ctrl+Z">Отменить</button>
+      <button class="textbtn" type="button" id="vmt-redo" data-for="text" title="Ctrl+Y">Повторить</button>
+      <button class="textbtn" type="button" id="vmt-help" data-for="text">Справочник</button>
       <button class="textbtn" type="button" id="vmt-reset">Как в игре</button>
       <button class="textbtn" type="button" id="vmt-close">Закрыть</button>
       <button class="btn--primary" type="button" id="vmt-save">Сохранить</button>

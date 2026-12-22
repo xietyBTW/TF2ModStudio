@@ -599,6 +599,21 @@ class MaterialsEditor:
                                       paths['root'], edit_key, 'ru'))
         return {'edit': EditedVMTService.get_text(edit_key), 'game': game} if game else None
 
+    def vmt_edited(self, materials: List[str]) -> List[str]:
+        """Карточки, у которых в сборку уйдёт свой VMT: своя правка или, у синей
+        без неё, правка красной"""
+        from src.services.edited_vmt_service import EditedVMTService
+
+        out = []
+        for material in materials:
+            target = self.vmt_target(material)
+            if isinstance(target, dict):
+                continue
+            key = target[1]
+            if EditedVMTService.get_text(key) or EditedVMTService.get_text(self._red_of(key) or ''):
+                out.append(material)
+        return out
+
     def _vmt_original(self, mode: str, weapon_key: str, tf2_root: str,
                       edit_key: str, lang: str) -> Optional[str]:
         """

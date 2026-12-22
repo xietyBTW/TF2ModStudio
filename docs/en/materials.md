@@ -143,45 +143,57 @@ Most weapons and some hats take their gloss mask from the alpha channel of the t
 
 ## The VMT editor
 
-**VMT** under the album opens the material of the current card as text. If you saved an edit before, you see it; otherwise you see the original from the game.
+**VMT** under the album opens the material of the current card. An orange dot on the button means the card already has an edit of its own. If you saved one before, you see it; otherwise you see the original from the game.
 
-The editor highlights the syntax, and hovering a `$parameter` shows what it does. <kbd>Ctrl</kbd>+<kbd>S</kbd> saves, <kbd>Esc</kbd> closes. The status line tells you whether there are unsaved changes and whether a custom VMT is in use.
+The window has two tabs. **Text** is the material itself, and the window opens on it. **Effects** is a short list of presets, with a dot next to the ones already on the material.
 
-![The VMT editor with the Presets list open on the Effects group](../img/en/vmt-editor.webp)
+On the **Text** tab the editor highlights the syntax, and hovering a `$parameter` shows what it does. <kbd>Ctrl</kbd>+<kbd>S</kbd> saves. The status line tells you whether there are unsaved changes and whether a custom VMT is in use.
+
+![The VMT window, the Effects tab](../img/en/vmt-editor.webp)
 
 | Button | What it does |
 |---|---|
-| **Presets ▾** | Ready blocks for common effects, grouped by purpose. See below. |
 | **Undo**, **Redo** | One step back or forward through the text edits, presets included (<kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd>). |
 | **Reference** | A searchable list of material parameters by group. A click inserts the parameter at the cursor; if it's already in the material, the cursor jumps to it. |
 | **As in the game** | Deletes your edit. The material goes back to the game's original. |
 | **Close** | Closes the editor. |
-| **Save** | Saves the edit. A VMT with broken syntax (an unclosed brace or quote, no shader name) isn't saved: in game such a material turns invisible, and the reason would be hard to find. |
+| **Save** | Saves the text edit. A VMT with broken syntax (an unclosed brace or quote, no shader name) isn't saved: in game such a material turns invisible, and the reason would be hard to find. |
 
 Below the text is everything that differs from the game's material: presets and single parameters. The cross on a tag removes that one change and brings back the game's value, the rest stays. Clicking a preset's name opens its settings, clicking a parameter puts the cursor on it.
 
 ### Presets
 
-The presets are merged into the material you already have instead of replacing it. Values replace parameters with the same name, and proxies are added to the end of the existing `Proxies` block. The game reads only the first such block, and the order of proxies matters, so they always go there. A preset already in the material is marked in the list: another click removes it, and a preset with settings has **Remove effect** in its form.
+A click on a row adds the preset and saves right away, another click removes it. If the text has an unsaved edit, the preset is added next to it, and you save both yourself.
+
+The presets are merged into the material you already have instead of replacing it. Values replace parameters with the same name, and proxies are added to the end of the existing `Proxies` block. The game reads only the first such block, and the order of proxies matters, so they always go there. A preset with settings is removed with **Remove effect** in its settings.
 
 | Group | Presets |
 |---|---|
-| **Effects** | **Glow** (the mask is the texture's alpha, white parts glow), **Metal highlights**, **Rim light**, **Reflection**, **Detail layer**, **Australium gold** (the shine of Valve's Australium weapons; repaint your texture gold to match) |
-| **Transparency** | **Smooth transparency** (from the alpha channel), **Cut out by alpha** (hard edges, for grates and foliage), **Glow over background** (black is invisible, bright parts glow), **Visible from both sides** |
-| **Animation** | **Frame animation** (plays the frames of a multi-frame texture), **Scrolling texture** (conveyors, energy streams) |
-| **TF2 paint** | **In-game paint**: the item takes paint from the inventory where the texture's alpha is white |
-| **Special materials** | **Ghost shell**: the weapon becomes a translucent glowing shell, with a choice of color and reflection. **Glass**: the middle or the whole weapon turns into glass that bends the world behind it, like the Spy's cloak, and keeps its texture. **Killstreak sheen color** and **Crit glow color**: see below. **Wireframe**: the model is drawn as a mesh of edges; the flag is rare, so check it in game. |
-| **Replace the whole material** | **VertexLitGeneric (basic)**, **UnlitGeneric (unlit)**, **Chrome / mirror**. These replace the whole VMT, so the editor asks first. |
+| **With settings** | **Killstreak sheen** and **Crit glow color**: see below. **Ghost shell**: the weapon becomes a translucent glowing shell, with a choice of color and reflection. **Glass**: the middle or the whole weapon turns into glass that bends the world behind it, like the Spy's cloak, and keeps its texture. |
+| **Surface** | **Glow** (the mask is the texture's alpha, white parts glow), **Metal highlights**, **Rim light** (needs highlights), **Reflection**, **Australium gold** (the shine of Valve's Australium weapons; repaint your texture gold to match) |
+| **Transparency** | **Smooth transparency** (from the alpha channel), **Cut out by alpha** (hard edges, for grates and foliage), **Visible from both sides** |
 
-Presets with settings (**Ghost shell**, **Glass**, **Killstreak sheen color**, **Crit glow color**) open a small form instead of inserting text right away. If the effect is already in the material, the form starts from its current values.
+Everything else is written on the **Text** tab. Presets that are no longer in the list keep working in old works, and the cross below the text removes them.
 
-**Killstreak sheen color.** Every frame the game sets the sheen color from the Killstreak kit, and the effect sets its own right after it, so yours wins. **Pattern** changes the sheen itself: the ready ones (one or two stripes, running stripes, flash, sparkles, comet with sparkles, mist) are the templates of the pattern builder, and **+ Own pattern** opens the builder itself. The game pattern and the ready ones take one color or a rainbow and a **Sweep length**, how many seconds it lasts. Your own pattern is colored by its layers, so the form has no color or length for it: they are set in the builder. **Brightness** is always there. **Look** for a ready pattern: **Glows** (the usual sheen) or **Black, darkens**, where the stripe runs over the weapon as a shadow; black has no color choice, and **Brightness** sets how dark it is. Black does not work with the **As in game** pattern; in your own pattern black is set by the layer colors. **Shine** for a custom pattern: **Even** shows the whole pattern, **Live** uses the game reflection, where the pattern shows only in its bright spots. The pattern belongs to this material only (GameBanana mods change the sheen on every weapon at once), and the build adds the pattern file to the mod. With a killstreak the pause between sweeps still shrinks with each kill, as in the game. **Always, on any weapon** runs the sheen even without a killstreak, with a pause between sweeps; the stripe is placed from the model size the same way the game does it. On your own model the stock model size is used, so the stripe may sit a little differently.
+Presets with settings (**Ghost shell**, **Glass**, **Killstreak sheen**, **Crit glow color**) open their settings under the row (the sheen takes the whole window), and **Apply** adds the preset and saves. If the effect is already in the material, the form starts from its current values.
 
-**Your own sheen pattern.** The **+ Own pattern** button in the **Pattern** field opens the builder. A pattern is made of layers: stripe, flash, sparkles, mist, picture. Each layer has its own settings (direction, width, tilt, waviness, how many stripes or sparkles) and its own time span inside the sweep: drag it on the timeline at the bottom, by the middle or by the edges. **Start from** gives ready patterns to begin with.
+**Killstreak sheen.** Every frame the game sets the sheen color from the Killstreak kit, and the effect sets its own right after it, so yours wins. On the left the pattern plays on a tile in the proportions of the weapon, with color and brightness close to the game. **Pattern** changes the sheen itself: the ready ones (one or two stripes, running stripes, flash, sparkles, comet with sparkles, mist) are the templates of the pattern builder, and **Own pattern** opens the builder itself. **Color**: **One color**, **Rainbow**, **Black** (the stripe runs over the weapon as a shadow, ready patterns only) or **From the kit**, the color of your Killstreak kit. Your own pattern is colored by its layers, so the form has no color or length for it: they are set in the builder. **Fine tuning** holds **Brightness** (for black, how dark it is), **Sweep length** in seconds and the shine. **Shine** for a custom pattern: **Even** shows the whole pattern, **Live** uses the game reflection, where the pattern shows only in its bright spots. The pattern belongs to this material only (GameBanana mods change the sheen on every weapon at once), and the build adds the pattern file to the mod. With a killstreak the pause between sweeps still shrinks with each kill, as in the game. **Always, on any weapon** runs the sheen even without a killstreak, with a pause between sweeps; the stripe is placed from the model size the same way the game does it. On your own model the stock model size is used, so the stripe may sit a little differently.
 
-On the left is the preview: a tile with the proportions of the selected weapon. The sheen lands on the side of the weapon flat, like a stencil, so the tile shows the pattern as the game does. **Killstreak** changes the pause between sweeps as in the game: 5 s with no kills, 1 s less per kill. The **Picture** layer reveals your picture with the sheen: light, opaque parts glow, black and transparent parts do not. The arrow sets the direction of movement: drag it with the mouse, 15° steps, any angle with Alt. A selected picture gets a frame on the tile: drag the middle to move it, a corner to resize, the dot above the frame to rotate (15° steps with Shift); the mouse wheel resizes too. The frames are recalculated when you release the mouse.
+![Killstreak sheen settings: the pattern plays on the left](../img/en/vmt-sheen.webp)
 
-Each layer has its own **Color**, and with **Gradient** ticked a gradient of color points, pointed by the arrow across the weapon or **Over time** (the layer changes color during the sweep). The layer color is written into the mask itself. In the game all visible layers of one pattern share the same amount of red, so colors split into two ranges: light (white, yellow, orange, red, pink) and dark (black, blue, cyan, green). The app picks the range from the layer colors, and when the ranges are mixed the line under the preview names the layers the game will not show. The preview blends the layers the way the game does: black darkens the weapon.
+**Your own sheen pattern.** The **Own pattern** tile in the **Pattern** field opens the builder. **Ready patterns** are on the right from the start: pick the closest one and change it, or start with **Your image**. A pattern is made of layers: stripe, flash, sparkles, mist, picture and **As in game**, the real sheen frames from your game files.
+
+![The sheen builder: preview and layers on a timeline on the left, layer settings on the right](../img/en/sheen-builder.webp)
+
+On the left is the preview: a tile with the proportions of the selected weapon. The sheen lands on the side of the weapon flat, like a stencil, so the tile shows the pattern as the game does. It changes right under the slider: rougher at first, in the chosen quality a moment later. Space pauses it, a click on the ruler seeks.
+
+Below the preview are the layers, each on its own time span: drag a bar by the middle or by the edges. The top layer lies over the others, and rows are reordered by dragging the name. **+ Add layer** above the list shows the layer kinds as pictures, and the new one goes on top. It takes its color from the selected layer, and a second one of the same kind starts a little later than the first, so both are visible. The row menu shows only this layer in the preview, copies or deletes it. **Sweep length** stretches the whole timeline.
+
+On the right are the settings of the selected layer: color, brightness and the main ones for this layer, the rest is under **More settings**. **Blend with layers below** is there too: **Mask** keeps the lower layers only inside this one, **Cut out** removes them under it. The arrow sets the direction of movement: drag it with the mouse, 15° steps, any angle with Alt. The **Picture** layer reveals your picture with the sheen: light, opaque parts glow, black and transparent parts do not. A GIF (or an animated WebP or APNG) moves in this layer: at its own speed in a loop or once per layer, set by **GIF speed**. You can drop a picture right on the preview, where it gets a frame: drag the middle to move it, a side or a corner to stretch it while the opposite edge stays put (a corner with Shift keeps the proportions), the dot to rotate (15° steps with Shift); the mouse wheel resizes the whole picture. **Restore from the picture** removes the stretching.
+
+A layer has one color, a **Gradient** across the weapon (the arrow sets its direction) or a **Color shift** during the sweep, and a picture can also keep **Picture colors**. The color is written into the mask itself. In the game all visible layers of one pattern share the same amount of red, so colors split into two ranges: light (white, yellow, orange, red, pink) and dark (black, blue, cyan, green). The app picks the range itself. Ready colors that will not work with the other layers are crossed out, and if you pick one anyway, the line under the preview names the layers the game will not show.
+
+**Ctrl+Z** undoes any edit, length and quality included. If you close the window with unsaved edits, it asks first.
 
 A saved pattern appears in the **Pattern** field next to the ready ones, and **Edit pattern** opens it again. Patterns are stored next to your works, and editing a pattern reaches every weapon that uses it on the next build.
 

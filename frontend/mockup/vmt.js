@@ -4,13 +4,18 @@
  * Открывается сохранённая правка, иначе - оригинал из игры. Синтаксис
  * проверяет Python при сохранении: сломанный VMT в игре даёт невидимый
  * материал, и ловить это лучше до сборки.
+ *
+ * Вкладка «Эффекты» (vmt-effects.js) правит тот же текст: применённый эффект
+ * ложится в него и сразу сохраняется, если в тексте нет своих правок.
  */
 
 import * as api from './api.js';
 import { escapeHtml } from './util.js';
 import { say, sayError } from './stage.js';
 import { ask } from './ask.js';
-import { pickEffect, closeEffects } from './vmt-effects.js';
+import { dropForm, formDirty, formOpen, leaveForm, setApplied, showEffects } from './vmt-effects.js';
+import { refreshVmtMark } from './vmt-mark.js';
+import { staggerIn, still } from './motion.js';
 import { currentMaterial, allMaterials } from './album.js';
 import { t } from './i18n.js';
 
@@ -132,45 +137,83 @@ vmtText.addEventListener('mouseleave', hideTip);
 // Печатают - подсказка мешает видеть строку
 vmtText.addEventListener('keydown', hideTip);
 
-/**
- * «Готовые эффекты»: свечение, блики, прозрачность, анимация, особые
- * материалы, шаблоны
- *
- * Набор и вставка - в Python (`src/data/vmt_snippets.py`, vmt_applied.py),
- * выбор - в панели категорий (vmt-effects.js). Пункт-ШАБЛОН заменяет весь
- * документ, поэтому о нём спрашивают, эффект с формой приходит готовым текстом -
- * о замене он предупредил в самой форме
- */
-async function insertMenu(e) {
-  if (closeEffects()) return;             // повторный щелчок - закрыть
-  const anchor = e.currentTarget;         // после await его у события уже нет
-  const [data, on] = await Promise.all([api.vmtSnippets(), readChanges()]);
-  const applied = on.filter((c) => c.kind === 'effect').map((c) => c.name);
-  const res = await pickEffect(anchor, data, () => vmtText.value, vmtState.game, { applied });
-  if (res) await usePicked(res, data);
+// Вкладки
+const vmtFx = document.getElementById('vmt-fx');
+const vmtCode = document.getElementById('vmt-code');
+const vmtSave = document.getElementById('vmt-save');
+const tabBar = document.getElementById('vmt-tabs');
+const tabLine = document.getElementById('vmt-tabline');
+let tab = 'text';
+
+function setTab(name, move = true) {
+  const from = tab;
+  tab = name;
+  vmtFx.hidden = name !== 'effects';
+  vmtCode.hidden = name !== 'text';
+  hideTip();
+  vmtDlg.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== name; });
+  for (const b of tabBar.querySelectorAll('[data-tab]')) {
+    const on = b.dataset.tab === name;
+    b.classList.toggle('is-active', on);
+    b.setAttribute('aria-selected', on);
+    if (on) {
+      tabLine.style.width = `${b.offsetWidth}px`;
+      tabLine.style.transform = `translateX(${b.offsetLeft}px)`;
+    }
+  }
+  syncSave();
+  if (move && from !== name && !still()) {
+    const pane = name === 'text' ? vmtCode : vmtFx;
+    pane.animate([{ opacity: 0, transform: `translateX(${name === 'text' ? -24 : 24}px)` },
+                  { opacity: 1, transform: 'none' }],
+                 { duration: 220, easing: 'cubic-bezier(.2, .7, .2, 1)' });
+  }
 }
 
-/** Выбор из панели эффектов: готовый текст, «убрать» или пункт меню */
-async function usePicked(res, data) {
-  if (res.drop) { await dropChange(`effect:${res.drop}`); return; }
-  if (res.text !== undefined) { replaceText(res.text); return; }
-  const picked = res.item;
-  if (!picked.template) {
-    const put = await api.vmtPutEffect(picked.key, vmtText.value);
-    replaceText(put.text);
-    return;
+/** Эффекты сохраняются сами: кнопка нужна тексту и тому, что в нём осталось */
+function syncSave() {
+  vmtSave.hidden = tab === 'effects' && vmtText.value === vmtState.saved;
+}
+
+const appliedOf = (changes) => changes.filter((c) => c.kind === 'effect').map((c) => c.name);
+
+/** Заполняет вкладку «Эффекты» по нынешнему тексту. `open` - сразу форму */
+async function fillEffects(open = '') {
+  const material = vmtState;
+  const [data, on] = await Promise.all([api.vmtSnippets(), readChanges()]);
+  if (vmtState !== material) return;         // пока ждали, открыли другой материал
+  showEffects({ data, applied: new Set(appliedOf(on)), game: vmtState.game,
+                getText: () => vmtText.value, act: applyEffect }, open);
+}
+
+tabBar.addEventListener('click', (e) => {
+  const name = e.target.closest('[data-tab]')?.dataset.tab;
+  if (!name || name === tab) return;
+  setTab(name);
+  // Текст могли править руками; открытую форму не сбрасываем
+  if (name === 'effects' && !formDirty()) fillEffects();
+});
+
+/**
+ * Ставит или снимает эффект и сохраняет. Не сохранилось - текст прежний
+ *
+ * Есть несохранённая правка текста - эффект ложится рядом, а сохраняет всё
+ * вместе человек: недописанный текст сам в мод уйти не должен
+ */
+async function applyEffect({ drop, put, text }) {
+  const before = vmtText.value;
+  const mixed = before !== vmtState.saved;
+  if (drop) await dropChange(`effect:${drop}`);
+  else replaceText(put ? (await api.vmtPutEffect(put, before)).text : text);
+  if (vmtText.value === before) return text !== undefined;
+  if (!mixed && !await saveVmt()) {
+    const why = { ...vmtBaseStatus };
+    replaceText(before);
+    vmtSay(why.text, why.kind);
+    return false;
   }
-  const body = (data.templates || {})[picked.key] || '';
-  if (!body) return;
-  if (vmtText.value.trim()) {
-    const go = await ask({ title: 'Заменить весь материал',
-                           text: 'Текущий VMT заменится этим шаблоном.',
-                           ok: 'Заменить' });
-    if (!go) return;
-  }
-  // Шаблон остаётся на своей текстуре: заглушка в игре была бы фиолетовой
-  const base = /^[ \t]*"?\$basetexture"?[ \t]+"?([^"\s]+)/im.exec(vmtText.value);
-  replaceText(base ? body.replace('path/to/texture', () => base[1]) : body);
+  setApplied(appliedOf(await readChanges()));
+  return true;
 }
 
 /**
@@ -188,12 +231,19 @@ function replaceText(text) {
   let tail = 0;
   while (tail < Math.min(now.length, next.length) - from
          && now[now.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
-  vmtText.focus();
+  // Команда ввода работает только у видимого поля в фокусе. На вкладке
+  // «Эффекты» оно открывается на этот вызов: до отрисовки дело не дойдёт
+  const { activeElement } = document;
+  const { hidden } = vmtCode;
+  vmtCode.hidden = false;
+  vmtText.focus({ preventScroll: true });
   vmtText.setSelectionRange(from, now.length - tail);
   const piece = next.slice(from, next.length - tail);
   // Не insertText: он вставляет построчно, и четыреста строк свечения крита
   // вешали окно на четыре секунды
   document.execCommand(piece ? 'insertHTML' : 'delete', false, escapeHtml(piece));
+  vmtCode.hidden = hidden;
+  if (hidden) activeElement?.focus({ preventScroll: true });
   if (vmtText.value !== next) vmtText.value = next;
   paintVmt();
   markVmtState();
@@ -223,11 +273,17 @@ function refreshChanges(wait = 200) {
   }, wait);
 }
 
+//: Метки, что уже на экране: проявляются только новые
+let shownChanges = new Set();
+
 function renderChanges(list) {
   changesBox.hidden = !list.length;
   const title = Object.assign(document.createElement('span'),
     { className: 'label vmt__changes-title', textContent: t(`Изменено: ${list.length}`) });
-  changesBox.replaceChildren(title, ...list.map(changeChip));
+  const chips = list.map(changeChip);
+  changesBox.replaceChildren(title, ...chips);
+  staggerIn(chips.filter((_, i) => !shownChanges.has(list[i].id)));
+  shownChanges = new Set(list.map((c) => c.id));
 }
 
 function changeChip(c) {
@@ -243,7 +299,7 @@ function changeChip(c) {
     name.addEventListener('click', () => showKey(c.name));
   } else if (c.form) {
     name.title = t('Изменить настройки');
-    name.addEventListener('click', () => retune(name, c.name));
+    name.addEventListener('click', () => { setTab('effects'); fillEffects(c.name); });
   }
   const off = document.createElement('button');
   off.type = 'button';
@@ -254,15 +310,6 @@ function changeChip(c) {
   off.addEventListener('click', () => dropChange(c.id));
   chip.append(name, off);
   return chip;
-}
-
-/** Метка эффекта с настройками открывает его форму */
-async function retune(anchor, key) {
-  if (closeEffects()) return;
-  const data = await api.vmtSnippets();
-  const res = await pickEffect(anchor, data, () => vmtText.value, vmtState.game,
-                               { applied: [key], open: key });
-  if (res) await usePicked(res, data);
 }
 
 //: Быстрые щелчки по крестикам идут по очереди: второй, посчитанный из
@@ -295,6 +342,7 @@ function afterBrace(text) {
  */
 function markVmtState() {
   refreshChanges();
+  syncSave();
   const changed = vmtText.value !== vmtState.saved;
   if (changed) { vmtSay('● Есть несохранённые изменения', 'warn'); return; }
   vmtSay(vmtState.custom ? 'Используется свой VMT'
@@ -336,26 +384,32 @@ export async function openVmtEditor({ only } = {}) {
     ? t(`${name} · все материалы (${vmtState.all.length})`) : name;
   vmtText.value = res.content;
   changesBox.hidden = true;
+  shownChanges = new Set();
   paintVmt();
   markVmtState();
   // В общем режиме правки могут быть у других материалов, даже если у
   // этого их нет
   document.getElementById('vmt-reset').hidden = !res.edited && !vmtState.all;
+  vmtFx.replaceChildren();
   vmtDlg.showModal();
+  setTab('text', false);
+  fillEffects();
   // Прокрутка сбрасывается ТОЛЬКО после показа: у скрытого поля нет раскладки,
   // и присвоение до showModal терялось - файл открывался на хвосте
   vmtText.scrollTop = 0;
   vmtText.setSelectionRange(0, 0);
 }
 
-document.getElementById('vmt-save').addEventListener('click', async () => {
+/** Сохраняет текст окна. False - не вышло, причина в строке состояния */
+async function saveVmt() {
   // Игровой оригинал отправляем вместе с правкой: Python фиксирует его
   // бэкапом один раз, по нему работает «как в игре»
-  const res = vmtState.all
-    ? await api.saveVmtAll(vmtState.material, vmtText.value, vmtState.before,
-                           vmtState.game, vmtState.all)
-    : await api.saveVmt(vmtState.material, vmtText.value, vmtState.game);
-  if (res.error) { vmtSay(res.error, 'bad'); return; }
+  const res = await (vmtState.all
+    ? api.saveVmtAll(vmtState.material, vmtText.value, vmtState.before,
+                     vmtState.game, vmtState.all)
+    : api.saveVmt(vmtState.material, vmtText.value, vmtState.game)
+  ).catch((err) => ({ error: err.message }));
+  if (res.error) { vmtSay(res.error, 'bad'); return false; }
   replaceText(res.content);
   paintVmt();
   vmtState.saved = vmtText.value;
@@ -363,8 +417,12 @@ document.getElementById('vmt-save').addEventListener('click', async () => {
   vmtState.custom = Boolean(res.edited);
   vmtState.like = false;
   document.getElementById('vmt-reset').hidden = !vmtState.custom && !vmtState.all;
+  syncSave();
+  refreshVmtMark();
   vmtSay(...spreadReport(res.spread));
-});
+  return true;
+}
+vmtSave.addEventListener('click', saveVmt);
 
 /** Итог переноса правки в остальные материалы - одной строкой состояния */
 function spreadReport(spread) {
@@ -398,19 +456,20 @@ document.getElementById('vmt-reset').addEventListener('click', async () => {
   vmtState.like = Boolean(now.like_red);
   vmtState.custom = false;
   document.getElementById('vmt-reset').hidden = !vmtState.all;
+  syncSave();
+  refreshVmtMark();
+  fillEffects();
   vmtSay(vmtState.like ? 'Правка синей удалена: как у красной'
                        : 'Правка удалена, показан игровой оригинал');
 });
 
-document.getElementById('vmt-insert').addEventListener('click', insertMenu);
 for (const [id, command] of [['vmt-undo', 'undo'], ['vmt-redo', 'redo']]) {
   document.getElementById(id).addEventListener('click', () => {
     vmtText.focus();
     document.execCommand(command);
   });
 }
-// Окно закрыли с открытой панелью - она не должна пережить его
-vmtDlg.addEventListener('close', closeEffects);
+vmtDlg.addEventListener('close', dropForm);
 
 // Справочник
 // Все известные параметры по группам: узнать, что вообще бывает, и добавить
@@ -503,7 +562,6 @@ function showKey(param, add = false) {
 refFind.addEventListener('input', renderRef);
 document.getElementById('vmt-help').addEventListener('click', (e) => {
   refPanel.hidden = !refPanel.hidden;
-  vmtDlg.classList.toggle('has-ref', !refPanel.hidden);
   e.currentTarget.classList.toggle('is-active', !refPanel.hidden);
   if (!refPanel.hidden) refFind.focus();
 });
@@ -515,10 +573,16 @@ async function closeVmt() {
     text: 'Закрыть окно и потерять её?',
     ok: 'Закрыть без сохранения',
   })) return;
+  if (!await leaveForm()) return;
   vmtDlg.close();
 }
 document.getElementById('vmt-close').addEventListener('click', closeVmt);
-vmtDlg.addEventListener('cancel', (e) => { e.preventDefault(); closeVmt(); });
+// Esc в настройках эффекта закрывает их, а не окно
+vmtDlg.addEventListener('cancel', (e) => {
+  e.preventDefault();
+  if (tab === 'effects' && formOpen()) leaveForm();
+  else closeVmt();
+});
 
 // Ctrl+S - привычка любого, кто правит текст. Браузерное «сохранить страницу»
 // здесь ни к чему.
@@ -526,6 +590,6 @@ vmtDlg.addEventListener('cancel', (e) => { e.preventDefault(); closeVmt(); });
 vmtText.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
     e.preventDefault();
-    document.getElementById('vmt-save').click();
+    saveVmt();
   }
 });

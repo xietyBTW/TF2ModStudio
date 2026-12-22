@@ -418,5 +418,48 @@ class BuildKeepsChosenBaseTests(unittest.TestCase):
         self.assertFalse(self._chosen(r'Models\Weapons\c_models\c_pistol\c_pistol'))
 
 
+class TemplateStubTests(unittest.TestCase):
+    """Шаблон «Хром / зеркало» версий 0.9 и 0.10 писал в правку path/to/texture"""
+
+    MIRROR = ('"VertexLitGeneric"\n{\n\t"$basetexture" "path/to/texture"\n'
+              '\t"$envmap" "env_cubemap"\n}\n')
+
+    def _loaded(self, text, orig=None):
+        from src.domain.preview.vmt_edits import VmtEdits
+        edits = VmtEdits()
+        edits.apply({'vmt_edits': {'a': text}, 'vmt_origs': {'a': orig} if orig else {}})
+        return edits.texts['a']
+
+    def test_texture_comes_from_the_original(self):
+        text = self._loaded(self.MIRROR, '"VertexLitGeneric"\n{\n$baseTexture "models/x/knife"\n}\n')
+        self.assertEqual(text, self.MIRROR.replace('path/to/texture', 'models/x/knife'))
+
+    def test_without_original_the_line_goes(self):
+        for orig in (None, self.MIRROR):
+            text = self._loaded(self.MIRROR, orig)
+            self.assertNotIn('basetexture', text)
+            self.assertIn('"$envmap" "env_cubemap"', text)
+
+    def test_other_edits_are_untouched(self):
+        text = self.MIRROR.replace('path/to/texture', 'models/my/path/to/texture2')
+        self.assertEqual(self._loaded(text), text)
+
+    def test_old_shared_file(self):
+        import os
+        import tempfile
+        from unittest import mock
+        from src.domain.preview.vmt_edits import VmtEdits
+        from src.services.edited_vmt_service import EditedVMTService as Vmt
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(Vmt, 'EDITED_VMT_DIR', d), \
+                Vmt.use(VmtEdits()):
+            for name, text in (('k.vmt', self.MIRROR),
+                               ('k.orig', '"X"\n{\n"$basetexture" "models/x/knife"\n}\n')):
+                with open(os.path.join(d, name), 'w', encoding='utf-8') as f:
+                    f.write(text)
+            moved = Vmt.adopt_legacy(['k'])
+            self.assertIn('"models/x/knife"', moved['k'])
+            self.assertEqual(moved['k'], Vmt.get_text('k'))
+
+
 if __name__ == '__main__':
     unittest.main()

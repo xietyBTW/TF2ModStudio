@@ -1,155 +1,92 @@
 /*
- * Карточка «Свойства слоя» конструктора блеска. Поля - секциями, которые
- * сворачиваются (Форма, Движение, Цвет, Время): иначе два десятка полей шли
- * одной лентой, и не было видно, где кончается одна группа.
+ * Настройки выбранного слоя в конструкторе блеска: цвет, главные поля и
+ * свёрнутые «Ещё настройки». Какие поля главные - решает Python
+ * (sheen_builder.MAIN_FIELDS)
  */
 
 import * as api from './api.js';
 import { t } from './i18n.js';
 import { chooseFile, paintTrack } from './util.js';
-import { stopsEditor } from './lightwarp.js';
-import { el, button, card, fillCss, angleDial } from './sheen-ui.js';
+import { tagRow } from './effect-fields.js';
+import { el, button, angleDial } from './sheen-ui.js';
+import { colourRows } from './sheen-color.js';
+import { pictureFields } from './sheen-pattern.js';
 
-const IMAGE_TYPES = '.png,.jpg,.jpeg,.gif,.bmp,.webp,.tga';
-//: Поля движения - своя секция свойств, остальные поля слоя - «Форма»
-const MOTION = new Set(['angle', 'tilt', 'wave', 'waves', 'speed']);
-//: Такому слою цвет не нужен - секция цвета его не показывает
+//: Только то, что читает сборка (Pillow): SVG и HEIC она не откроет
+export const IMAGE_TYPES = '.png,.jpg,.jpeg,.gif,.bmp,.webp,.tga';
+//: Такому слою цвет не нужен: он только режет слои под собой
 const SHAPE_ONLY = new Set(['mask', 'cut']);
+//: Поля, от которых при этих значениях ничего не меняется, спрятаны
+const USED = {
+  spacing: (l) => l.count > 1,
+  trail: (l) => l.count > 1,
+  waves: (l) => l.wave > 0,
+  bounce: (l) => l.repeat > 1,
+  angle: (l) => l.type !== 'image' || l.mode === 'reveal',
+  width: (l) => l.type !== 'image' || l.mode === 'reveal',
+  play: (l, moving) => moving,
+  // Одна строка на обе: ширину и высоту меняет рамка на превью
+  wide: (l) => l.wide !== 1 || l.tall !== 1,
+  tall: () => false,
+};
 
-//: Какие секции свойств открыты - между показами окна тоже
-const openSections = new Set(['shape', 'motion', 'colour']);
+//: Раскрыты ли «Ещё настройки» - между слоями и показами окна
+let moreOpen = false;
 
-function section(id, title, rows, summary = null) {
-  const box = el('div', 'sheenb__sec' + (openSections.has(id) ? ' is-open' : ''));
-  const headBtn = button('', 'sheenb__sechead');
-  headBtn.append(el('span', 'sheenb__chev', '›'), el('span', 'sheenb__sectitle', title));
-  if (summary) headBtn.append(summary);
-  headBtn.addEventListener('click', () => {
-    if (openSections.has(id)) openSections.delete(id);
-    else openSections.add(id);
-    box.classList.toggle('is-open', openSections.has(id));
-  });
-  const inner = el('div', 'sheenb__secbody');
-  inner.append(...rows);
-  box.append(headBtn, inner);
+function row(label, ...nodes) {
+  const box = el('div', 'sheenb__row');
+  const ctl = el('div', 'sheenb__rowctl');
+  ctl.append(...nodes);
+  box.append(el('span', 'sheenb__lbl', label), ctl);
   return box;
 }
 
-/**
- * `pattern` - SheenPattern, `schema` - ответ sheenBuilderSchema. Колбэки:
- * `changed(opts)` - правка слоя, `syncSwatch()` - обновить образец цвета
- * выбранного слоя в списке.
- */
-export function createProps(pattern, schema, { changed, syncSwatch }) {
-  const propsCard = card(t('Свойства слоя'));
-  propsCard.box.classList.add('sheenb__card--props');
-  const params = propsCard.content;
+/** Колбэки: `changed({list})` - правка слоя (list - перерисовать строки),
+ *  `syncColour()` - обновить цвет выбранного слоя в списке, `say` - ошибка */
+export function createProps(pattern, schema, { changed, syncColour, say }) {
+  const box = el('section', 'sheenb__props');
+  let mark = () => {};
 
   function render() {
-    const layer = pattern.layers[pattern.selected];
-    propsCard.head.querySelector('.sheenb__cardtitle').textContent = layer
-      ? [t('Свойства слоя'), pattern.layerName(pattern.selected)].join(' · ') : t('Свойства слоя');
-    if (!layer) { params.replaceChildren(el('p', 'sheenb__note', t('Выберите слой в списке.'))); return; }
-    const fields = pattern.types[layer.type].fields;
-    const shape = fields.filter((f) => !MOTION.has(f.key));
-    const motion = fields.filter((f) => MOTION.has(f.key));
-    const common = (key) => schema.common.filter((f) => f.key === key).map((f) => fieldRow(layer, f));
-    const swatch = el('span', 'sheenb__secswatch');
-    swatch.style.background = fillCss(layer);
-    const span = el('span', 'mono sheenb__secsum',
-      t(`${(layer.start * pattern.length).toFixed(1)}-${(layer.end * pattern.length).toFixed(1)} с`));
-    // Маска и вырезание не светят сами - цвет им ни к чему
-    const colour = SHAPE_ONLY.has(layer.blend) ? [] : [colourBlock(layer)];
-    params.replaceChildren(...[
-      shape.length && section('shape', layer.type === 'image' ? t('Картинка') : t('Форма'),
-        shape.map((f) => fieldRow(layer, f))),
-      motion.length && section('motion', t('Движение'), motion.map((f) => fieldRow(layer, f))),
-      section('colour', t('Цвет и яркость'), [...common('blend'), ...colour, ...common('power')], swatch),
-      section('time', t('Время'), [timeRow(layer), ...common('fade'), ...common('repeat'),
-        ...common('bounce')], span),
-    ].filter(Boolean));
-  }
-
-  /**
-   * Цвет слоя одним блоком: образец и переключатель «Градиент». Градиент -
-   * полоса с точками и стрелка направления по оружию, либо «Во времени»
-   * (слой меняет цвет по ходу прохода) - тогда стрелка не нужна.
-   */
-  function colourBlock(layer) {
-    const box = el('div', 'sheenb__colour');
-    const field = (key) => schema.common.find((f) => f.key === key);
-    const gradient = layer.fill === 'space' || layer.fill === 'time';
-    const picture = layer.fill === 'image';
-    const top = el('div', 'sheenb__row');
-    const ctl = el('div', 'sheenb__rowctl');
-    top.append(el('span', 'sheenb__lbl', t('Цвет')), ctl);
-    box.append(top);
-    // Свои цвета картинки вместо цвета слоя: цветной логотип на оружии
-    const own = el('label', 'check');
-    const ownOn = Object.assign(el('input'), { type: 'checkbox', checked: picture });
-    ownOn.addEventListener('change', () => {
-      layer.fill = ownOn.checked ? 'image' : 'solid';
-      changed({ list: true });
+    const layer = pattern.current;
+    mark = () => {};
+    if (!layer) { box.replaceChildren(); return; }
+    const type = pattern.types[layer.type];
+    const built = [];
+    const sync = () => built.forEach(([f, node]) => { 
+      node.hidden = Boolean(USED[f.key]) && !USED[f.key](layer, pattern.moving[pattern.selected]);
     });
-    own.append(ownOn, el('span', '', t('Цвета картинки')));
-    own.title = t('Блеск возьмёт цвета самой картинки, а не цвет слоя');
-    if (picture) {
-      ctl.append(own);
-      return box;
-    }
-    if (!gradient) {
-      const pick = Object.assign(el('input', 'parts__color'), { type: 'color', value: layer.color });
-      pick.addEventListener('input', () => {
-        layer.color = pick.value;
-        syncSwatch();
-        changed({ time: true });
+    const edited = () => { sync(); changed(); };
+    const add = (f) => {
+      const node = fieldRow(layer, f, edited);
+      built.push([f, node]);
+      return node;
+    };
+    const common = (key) => add(schema.common.find((f) => f.key === key));
+
+    let colour = [];
+    let markColour = () => {};
+    if (!SHAPE_ONLY.has(layer.blend)) {
+      const made = colourRows(pattern, schema, row, {
+        changed: () => { syncColour(); changed(); },
+        redraw: () => { render(); syncColour(); changed(); },
       });
-      ctl.append(pick);
+      colour = made.rows;
+      markColour = made.mark;
     }
-    const toggle = el('label', 'check sheenb__gradtoggle');
-    const on = Object.assign(el('input'), { type: 'checkbox', checked: gradient });
-    on.addEventListener('change', () => {
-      layer.fill = on.checked ? 'space' : 'solid';
-      changed({ list: true });
-    });
-    toggle.append(on, el('span', '', t('Градиент')));
-    ctl.append(toggle);
-    if (layer.type === 'image') ctl.append(own);
-    if (!gradient) return box;
+    const main = type.main.map((key) => add(type.fields.find((f) => f.key === key)));
+    const rest = type.fields.filter((f) => !type.main.includes(f.key)).map(add);
 
-    const editor = stopsEditor({
-      point: t('Цвет точки'), position: t('Позиция, %'), remove_point: t('Убрать точку'),
-      gradient_hint: '',
-    }, field('stops').max_stops || 8, () => {
-      layer.stops = editor.get();
-      syncSwatch();
-      changed({ time: true });
-    });
-    editor.set(layer.stops || field('stops').default);
-    editor.node.title = t('Щёлкните по полосе - новая точка; точку можно тянуть, Delete убирает.');
-    box.append(editor.node);
-
-    const time = el('label', 'check');
-    const timeOn = Object.assign(el('input'), { type: 'checkbox', checked: layer.fill === 'time' });
-    timeOn.addEventListener('change', () => {
-      layer.fill = timeOn.checked ? 'time' : 'space';
-      changed({ list: true });
-    });
-    time.append(timeOn, el('span', '', t('Во времени')));
-    time.title = t('Слой меняет цвет по ходу прохода, а не по оружию');
-    const how = el('div', 'sheenb__row');
-    const howCtl = el('div', 'sheenb__rowctl');
-    if (layer.fill === 'space') {
-      howCtl.append(angleDial(layer.gangle, (a) => {
-        layer.gangle = a;
-        syncSwatch();
-        changed({ time: true });
-      }));
-    }
-    howCtl.append(time);
-    how.append(el('span', 'sheenb__lbl', t('Направление')), howCtl);
-    box.append(how);
-    return box;
+    const more = el('details', 'sheenb__tuning');
+    more.open = moreOpen;
+    more.addEventListener('toggle', () => { moreOpen = more.open; });
+    more.append(el('summary', 'label', t('Ещё настройки')), ...rest, common('blend'),
+      timeRow(layer), common('fade'), common('repeat'), common('bounce'));
+    box.replaceChildren(el('h3', 'sheenb__propstitle', pattern.layerName(pattern.selected)),
+      ...colour, common('power'), ...main, more);
+    // Пришли кадры: по ним видно, какие цвета уживутся и живая ли картинка
+    mark = () => { markColour(); sync(); };
+    mark();
   }
 
   /** Начало и конец слоя в секундах - числами, точнее, чем мышью */
@@ -167,85 +104,85 @@ export function createProps(pattern, schema, { changed, syncSwatch }) {
           layer.end = Math.max(v, 0.03);
           if (layer.end - layer.start < 0.03) layer.start = layer.end - 0.03;
         }
-        changed({ params: true });
+        changed({ list: true });
       });
       return input;
     };
-    const row = el('div', 'sheenb__row');
-    const ctl = el('div', 'sheenb__rowctl');
-    ctl.append(num('start'), el('span', 'sheenb__dash', '-'), num('end'), el('span', 'sheenb__unit', t('с')));
-    row.append(el('span', 'sheenb__lbl', t('С и до')), ctl);
-    return row;
+    return row(t('С и до'), num('start'), el('span', 'sheenb__unit', '-'), num('end'),
+      el('span', 'sheenb__unit', t('с')));
   }
 
-  function fieldRow(layer, f) {
-    const row = el('div', 'sheenb__row');
-    const ctl = el('div', 'sheenb__rowctl');
+  function fieldRow(layer, f, edited) {
     // Единица из подписи («Наклон, °») - после числа, как в частицах
-    const [, label, unit] = /^(.*?)(?:, (\S{1,3}))?$/.exec(f.label);
-    row.append(el('span', 'sheenb__lbl', f.view === 'range' ? label : f.label), ctl);
+    const [, short, unit] = /^(.*?)(?:, (\S{1,3}))?$/.exec(f.label);
     if (f.view === 'angle') {
-      ctl.append(angleDial(layer[f.key], (a) => { layer[f.key] = a; changed({ time: false }); }));
-    } else if (f.view === 'choice') {
-      const box = el('div', 'seg sheenb__seg');
-      const tags = f.choices.map((c) => {
-        const b = button(c.label, layer[f.key] === c.value ? 'is-active' : '');
-        b.addEventListener('click', () => {
-          layer[f.key] = c.value;
-          tags.forEach((x) => x.classList.toggle('is-active', x === b));
-          // Смешивание меняет и секцию цвета, и метку слоя в списке
-          changed(f.key === 'blend' ? { list: true } : { time: false });
-        });
-        return b;
-      });
-      box.append(...tags);
-      ctl.append(box);
-    } else if (f.view === 'range') {
-      const input = Object.assign(el('input', 'slider'),
-        { type: 'range', min: f.min, max: f.max, step: f.step, value: layer[f.key] });
-      const out = Object.assign(el('input', 'input input--num sheenb__num'),
-        { type: 'number', min: f.min, max: f.max, step: f.step });
-      const digits = f.step >= 1 ? 0 : (f.step >= 0.1 ? 1 : 2);
-      const show = () => { out.value = Number(layer[f.key]).toFixed(digits); };
-      input.addEventListener('input', () => { layer[f.key] = Number(input.value); show(); changed({ time: false }); });
-      out.addEventListener('change', () => {
-        const v = Math.min(f.max, Math.max(f.min, Number(out.value) || 0));
-        layer[f.key] = v;
-        input.value = v;
-        paintTrack(input);
-        show();
-        changed({ time: false });
-      });
-      show();
-      paintTrack(input);
-      ctl.append(input, out);
-      if (unit) ctl.append(el('span', 'sheenb__unit', unit));
-    } else if (f.view === 'seed') {
-      const again = button(t('Перемешать'), 'tag');
-      again.addEventListener('click', () => {
-        layer[f.key] = Math.floor(Math.random() * 10000);
-        changed({ time: false });
-      });
-      ctl.append(again);
-    } else if (f.view === 'image') {
-      const thumb = el('img', 'sheenb__thumb');
-      thumb.alt = '';
-      thumb.hidden = !layer.image;
-      if (layer.image) thumb.src = api.fileUrl(layer.image, true);
-      thumb.addEventListener('error', () => { thumb.hidden = true; });
-      const pick = button(layer.image ? t('Заменить') : t('Выбрать'), 'tag');
-      pick.addEventListener('click', async () => {
-        // Только то, что читает сборка (Pillow): SVG и HEIC она не откроет
-        const file = await chooseFile(IMAGE_TYPES);
-        if (!file) return;
-        layer.image = await api.upload(file);
-        changed({ params: true, time: false });
-      });
-      ctl.append(thumb, pick);
-      row.title = t('Светлое и непрозрачное проявляется блеском, чёрное и прозрачное - нет.');
+      return row(f.label, angleDial(layer[f.key], (a) => { layer[f.key] = a; edited(); }));
     }
-    return row;
+    if (f.view === 'choice') {
+      return row(f.label, ...tagRow(f.choices, () => layer[f.key], (v) => {
+        layer[f.key] = v;
+        // Смешивание меняет и цвет, и метку слоя в списке
+        if (f.key === 'blend') changed({ list: true });
+        else edited();
+      }).tags);
+    }
+    if (f.view === 'seed') {
+      const again = button(t('Перемешать'), 'tag');
+      again.addEventListener('click', () => { layer[f.key] = Math.floor(Math.random() * 10000); edited(); });
+      return row(f.label, again);
+    }
+    if (f.view === 'free') {
+      const back = button(t('Вернуть как у картинки'), 'tag');
+      back.addEventListener('click', () => { layer.wide = layer.tall = 1; edited(); });
+      return row(f.label, back);
+    }
+    if (f.view === 'image') return imageRow(layer, f);
+    return row(short, ...rangeNodes(layer, f, edited), ...(unit ? [el('span', 'sheenb__unit', unit)] : []));
   }
 
-  return { box: propsCard.box, render };
+  function rangeNodes(layer, f, edited) {
+    const input = Object.assign(el('input', 'slider'),
+      { type: 'range', min: f.min, max: f.max, step: f.step, value: layer[f.key] });
+    input.setAttribute('aria-label', f.label);
+    const out = Object.assign(el('input', 'input input--num sheenb__num'),
+      { type: 'number', min: f.min, max: f.max, step: f.step });
+    out.setAttribute('aria-label', f.label);
+    const digits = f.step >= 1 ? 0 : (f.step >= 0.1 ? 1 : 2);
+    const show = () => { out.value = Number(layer[f.key]).toFixed(digits); };
+    input.addEventListener('input', () => { layer[f.key] = Number(input.value); show(); edited(); });
+    out.addEventListener('change', () => {
+      layer[f.key] = Math.min(f.max, Math.max(f.min, Number(out.value) || 0));
+      input.value = layer[f.key];
+      paintTrack(input);
+      show();
+      edited();
+    });
+    show();
+    paintTrack(input);
+    return [input, out];
+  }
+
+  function imageRow(layer, f) {
+    const thumb = el('img', 'sheenb__thumb');
+    thumb.alt = '';
+    thumb.hidden = !layer.image;
+    if (layer.image) thumb.src = api.fileUrl(layer.image, true);
+    thumb.addEventListener('error', () => { thumb.hidden = true; });
+    const pick = button(layer.image ? t('Заменить') : t('Выбрать'), 'tag');
+    pick.addEventListener('click', async () => {
+      const file = await chooseFile(IMAGE_TYPES);
+      if (!file) return;
+      try {
+        const image = await api.upload(file);
+        // Гифку сменили гифкой: как она появляется, уже выбрано
+        Object.assign(layer, pattern.moving[pattern.selected] ? { image } : pictureFields(image));
+      } catch (err) { say(err.message); return; }
+      changed({ list: true });
+    });
+    const line = row(f.label, thumb, pick);
+    line.title = t('Светлое и непрозрачное проявляется блеском, чёрное и прозрачное - нет.');
+    return line;
+  }
+
+  return { box, render, mark: () => mark() };
 }

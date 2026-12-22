@@ -1,0 +1,171 @@
+/*
+ * Окно VMT: вкладки, список эффектов, их настройки и форма блеска
+ *
+ * Часть стилей страницы: файлы подключены в index.html в порядке каскада
+ * (style.css первым), порядок менять нельзя.
+ */
+
+/* Высота окна своя: вкладки разной длины, и по содержимому оно прыгало бы.
+   По id: класс .vmt носит и окно QC */
+#vmtdlg { width: min(1080px, 94vw); }
+#vmtdlg .vmt__wrap { height: auto; }
+#vmtdlg .ask__body { height: min(780px, calc(100vh - 48px)); box-sizing: border-box; }
+.vmt__fx, .vmt__code { flex: 1; min-height: 0; }
+.vmt__code { display: flex; flex-direction: column; }
+.vmt__code .vmt__changes { flex: none; }
+.vmt__fx {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  margin-right: calc(-1 * var(--rhythm));     /* полоса прокрутки - у края окна */
+  padding-right: var(--rhythm);
+}
+.vmt__fx.is-busy { cursor: progress; }
+#vmtdlg [hidden] { display: none; }
+
+.vmt__head { flex-wrap: wrap; row-gap: 8px; border-bottom: 1px solid var(--hairline-strong); }
+.vmt__tabs { position: relative; display: flex; gap: 22px; margin-left: auto; }
+.vmt__tabs .underlined { padding-bottom: 10px; border-bottom: 0; }
+/* Черта под вкладкой одна и переезжает, место ставит vmt.js */
+.vmt__tabline {
+  position: absolute; left: 0; bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+  transition: transform var(--dur-panel) cubic-bezier(.2, .7, .2, 1), width var(--dur-panel);
+}
+/* Итог сохранения во все материалы бывает длинным: тогда кнопки - строкой ниже */
+#vmt-status { flex: 1 1 260px; }
+
+.vmt__ref { transition: opacity var(--dur-panel), transform var(--dur-panel); }
+@starting-style { .vmt__ref:not([hidden]) { opacity: 0; transform: translateX(16px); } }
+
+/* Своя правка у текущей карточки */
+#vmt { position: relative; }
+#vmt::after {
+  content: "";
+  position: absolute; top: -3px; right: -8px;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform var(--dur-panel) cubic-bezier(.3, 1.6, .6, 1);
+}
+#vmt.has-edit::after { transform: scale(1); }
+
+/* Список эффектов */
+.fxlist { display: flex; flex-direction: column; gap: 20px; padding: 4px 0 8px; }
+.fxlist__title { margin: 0 0 4px; }
+.fxrow { border-bottom: 1px solid var(--hairline); }
+.fxrow__head {
+  display: grid; grid-template-columns: 6px minmax(150px, 240px) 1fr auto;
+  align-items: baseline; gap: 12px;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur);
+}
+.fxrow__head:hover { background-color: var(--bg); }
+.fxrow__dot {
+  align-self: center;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform var(--dur-panel) cubic-bezier(.3, 1.6, .6, 1);
+}
+.fxrow.is-on .fxrow__dot { transform: scale(1); }
+.fxrow__hint { font-size: 12px; color: var(--ink-mute); }
+.fxrow__act { font-size: 12px; color: var(--ink-mute); transition: color var(--dur); }
+.fxrow__head:is(:hover, :focus-visible) .fxrow__act { color: var(--ink); }
+
+/* Настройки под строкой: отступ - по названию эффекта */
+.fxform { display: flex; flex-direction: column; gap: 14px; padding: 6px 8px 14px 26px; }
+.fxform--page { min-height: 100%; box-sizing: border-box; padding: 0; }
+.fxform__head { display: flex; align-items: baseline; gap: 16px; }
+.fxform__title { margin: 0; font-size: 15px; color: var(--ink); }
+.fxform__say { margin: 0; font-size: 12px; color: var(--accent); }
+.fxform__note { margin: 0 auto 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-mute); }
+.fxrow .fxform__fields { gap: 12px; max-width: none; }
+.fxrow .fxform__field { flex-direction: row; align-items: center; }
+.fxrow .fxform__label { flex: 0 0 130px; }
+.fxrow .fxform__ctl { flex: 1; }
+/* Поле без подписи продолжает прошлое */
+.fxrow .fxform__ctl:only-child { margin-left: 137px; }
+.fxform__fields { display: flex; flex-direction: column; gap: 18px; max-width: 620px; }
+.fxform__field { display: flex; flex-direction: column; gap: 7px; }
+.fxform__ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fxform__ctl .slider { flex: 0 1 240px; }
+.fxform__num { min-width: 28px; color: var(--ink-soft); }
+.fxform__hex { color: var(--ink-mute); font-size: 11px; }
+.fxform__own {
+  display: inline-flex; align-items: center; gap: 7px;
+  margin-left: 8px;
+  padding: 3px 8px 3px 3px;
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--dur), border-color var(--dur);
+}
+.fxform__own:hover { color: var(--ink); border-color: var(--ink); }
+.fxform__own.is-active { color: var(--ink); outline: 2px solid var(--accent); outline-offset: 1px; }
+.fxform__own .parts__color { width: 20px; height: 20px; }
+/* Поле, которое открыл выбор выше, проявляется, а не выскакивает */
+.fxform__field, .sheenf__tuning { transition: opacity var(--dur-panel), transform var(--dur-panel); }
+@starting-style {
+  .fxform__field:not([hidden]), .sheenf__tuning:not([hidden]) { opacity: 0; transform: translateY(-6px); }
+}
+.fxform__acts { display: flex; align-items: center; justify-content: flex-end; gap: 18px; }
+/* Кнопка внизу не уезжает под прокрутку */
+.fxform--page .fxform__acts {
+  position: sticky; bottom: 0; z-index: 1;
+  margin-top: auto;
+  padding: 12px 0 2px;
+  border-top: 1px solid var(--hairline);
+  background: var(--overlay);
+}
+.fxform__apply { min-width: 170px; }
+.fxform__apply.is-done { background: none; color: var(--ink); border-color: var(--accent); }
+
+/* Настройка блеска */
+.sheenf { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(340px, 1fr); gap: 24px; align-items: start; }
+.sheenf__preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; }
+.sheenf__stage { position: relative; display: grid; place-items: center; min-height: 150px; }
+.sheenf__canvas { display: block; }
+.sheenf__busy { position: absolute; right: 8px; top: 8px; font-size: 11px; color: #d8d5cf; }
+.sheenf__foot { display: flex; align-items: center; gap: 14px; }
+.sheenf__foot .sheenb__play { flex: none; }
+.sheenf__note { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-mute); }
+.sheenf__side { display: flex; flex-direction: column; gap: 18px; }
+.sheenf__patterns { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; width: 100%; }
+.sheenf__tile {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  background: none;
+  color: var(--ink-soft);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur), color var(--dur);
+}
+.sheenf__tile:hover { border-color: var(--ink); color: var(--ink); }
+.sheenf__tile.is-active { border-color: var(--accent); outline: 1px solid var(--accent); color: var(--ink); }
+.sheenf__pic { display: grid; place-items: center; height: 38px; overflow: hidden; background: #2c2f33; }
+.sheenf__pic img { width: 100%; height: 38px; object-fit: fill; transition: transform var(--dur-panel); }
+.sheenf__tile:hover img { transform: scale(1.08); }
+.sheenf__tile--new { border-style: dashed; }
+.sheenf__tile--new .sheenf__pic { background: none; font-size: 20px; color: var(--ink-mute); }
+.sheenf__name { font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
+.sheenf__modes { display: flex; flex-wrap: wrap; gap: 8px; }
+.sheenf__tuning > summary { cursor: pointer; padding: 4px 0; }
+.sheenf__tuning > summary:hover { color: var(--ink); }
+.sheenf__tuning > .fxform__field { margin-top: 14px; }
+@media (max-width: 900px) {
+  .sheenf { grid-template-columns: minmax(0, 1fr); }
+  .sheenf__preview { position: static; }
+}

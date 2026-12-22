@@ -39,9 +39,9 @@ if __name__ == "__main__":
 def test_australium_snippet_matches_valve_gold_vmts():
     """Набор - общий у c_*_gold.vmt Valve: золотая кубмапа, ровный phong,
     лайтварп оружия, маска блеска в альфе. Мешающие ключи гасятся слиянием"""
-    from src.data.vmt_snippets import VMT_MERGE_REMOVES, VMT_SNIPPETS
+    from src.data.vmt_snippets import VMT_MERGE_REMOVES, known_snippets
     label = "Австралий - золотой металл"
-    snippet = next(sn for lb, sn, _ in VMT_SNIPPETS["Эффекты"] if lb == label)
+    snippet = next(sn for lb, sn, _ in known_snippets() if lb == label)
     for key in ('"$envmap" "cubemaps/cubemap_gold001"', '"$envmaptint" "[2.5 2.5 1.15]"',
                 '"$phongexponent"', '"$basemapalphaphongmask" "1"',
                 '"$lightwarptexture" "models/lightwarps/weapon_lightwarp"'):
@@ -63,12 +63,26 @@ def test_param_doc_ignores_case():
 
 
 def test_every_menu_entry_has_english():
-    """Меню «Готовые эффекты» на английском не должно остаться русским"""
+    """Список эффектов на английском не должно остаться русским"""
     from src.data.vmt_snippets import VMT_SNIPPETS, VMT_SNIPPETS_EN
     for category, items in VMT_SNIPPETS.items():
         assert category in VMT_SNIPPETS_EN, category
         for label, _, _ in items:
             assert isinstance(VMT_SNIPPETS_EN.get(label), tuple), label
+
+
+def test_retired_effect_is_recognised_but_not_offered():
+    """Убранный из окна эффект остаётся в старых работах: метка с крестиком
+    обязана снять его целиком"""
+    from src.data.vmt_snippets import VMT_RETIRED, VMT_SNIPPETS, VMT_SNIPPETS_EN
+    from src.services import vmt_applied
+    game = '"VertexLitGeneric"\n{\n\t"$basetexture" "a/b"\n}\n'
+    offered = {key for items in VMT_SNIPPETS.values() for key, _, _ in items}
+    for key, _, _ in VMT_RETIRED:
+        assert key not in offered and key in VMT_SNIPPETS_EN
+        text = vmt_applied.put(key, game)
+        assert [c["name"] for c in vmt_applied.changes(text, game)] == [key]
+        assert vmt_applied.changes(vmt_applied.drop(f"effect:{key}", text, game), game) == []
 
 
 def test_param_reference_keeps_group_order():

@@ -227,45 +227,30 @@ def texture_badges() -> Dict[str, object]:
 
 @endpoint
 def vmt_snippets(lang: str = '') -> Dict[str, object]:
-    """Что предлагает меню «Готовые эффекты» в редакторе VMT
+    """Что предлагает вкладка «Эффекты» в редакторе VMT
 
-    Категории -> пункты. `key` - русская подпись пункта: по ней ищутся шаблон
-    и список гасимых ключей, а `label`/`hint` - на языке интерфейса. Пустой
-    `snippet` означает ПОЛНЫЙ шаблон: он заменяет весь документ, и страница
-    обязана спросить. Тексты живут в `src/data/vmt_snippets.py`
+    `key` - русская подпись пункта, по ней его ищет vmt_applied, а
+    `label`/`hint`/`note` - на языке интерфейса. Есть `fields` - у эффекта
+    форма, `page` - ей нужно всё окно. Тексты живут в `src/data/vmt_snippets.py`
     """
-    from src.data.vmt_snippets import (
-        VMT_FULL_TEMPLATES, VMT_MERGE_REMOVES, VMT_SNIPPETS, VMT_SNIPPETS_EN,
-    )
+    from src.data.vmt_snippets import VMT_LABELS_RU, VMT_NOTES, VMT_SNIPPETS, VMT_SNIPPETS_EN
     from src.services import vmt_effects
 
     en = _lang(lang) != 'ru'
-
-    def label(key, hint=''):
-        tr = VMT_SNIPPETS_EN.get(key) if en else None
-        if isinstance(tr, tuple):
-            return tr
-        return (tr or key), hint
-
     groups = []
     for category, items in VMT_SNIPPETS.items():
         entries = []
-        for key, snippet, hint in items:
-            shown, shown_hint = label(key, hint or '')
-            entries.append({'key': key, 'label': shown, 'hint': shown_hint,
-                            'snippet': snippet or '',
-                            'template': bool(snippet is None),
-                            # Слияние: значения перекрывают одноимённые ключи
-                            # документа, `remove` гасятся (VMT_MERGE_REMOVES)
-                            'merge': key in VMT_MERGE_REMOVES,
-                            'remove': list(VMT_MERGE_REMOVES.get(key, ())),
-                            # Эффект с настройками: страница показывает форму,
-                            # текст собирает vmt_apply_effect
+        for key, _snippet, hint in items:
+            label, shown_hint = (VMT_SNIPPETS_EN[key] if en
+                                 else (VMT_LABELS_RU.get(key, key), hint))
+            entries.append({'key': key, 'label': label, 'hint': shown_hint,
+                            'note': VMT_NOTES.get(key, ('', ''))[en],
                             'fields': vmt_effects.fields(key, en),
+                            'page': key == vmt_effects.SHEEN,
                             'replace': bool(vmt_effects.EFFECTS.get(key, {})
                                             .get('replace'))})
-        groups.append({'name': label(category)[0], 'items': entries})
-    return {'groups': groups, 'templates': dict(VMT_FULL_TEMPLATES)}
+        groups.append({'name': VMT_SNIPPETS_EN[category] if en else category, 'items': entries})
+    return {'groups': groups}
 
 
 @endpoint
@@ -295,13 +280,13 @@ def vmt_apply_effect(key: str = '', values: Optional[Dict[str, object]] = None,
 def vmt_changes(text: str = '', game: str = '', lang: str = '') -> Dict[str, object]:
     """Что в материале сверх игрового: [{id, kind, label, ...}] для списка с
     «убрать» (vmt_applied.changes). `form` - эффект можно перенастроить"""
-    from src.data.vmt_snippets import VMT_SNIPPETS_EN
+    from src.data.vmt_snippets import VMT_LABELS_RU, VMT_SNIPPETS_EN
     from src.services import vmt_applied, vmt_effects
 
     en = _lang(lang) != 'ru'
     out = []
     for c in vmt_applied.changes(text or '', game or ''):
-        label = VMT_SNIPPETS_EN.get(c['name'], c['name']) if en else c['name']
+        label = (VMT_SNIPPETS_EN if en else VMT_LABELS_RU).get(c['name'], c['name'])
         out.append({**c, 'label': label[0] if isinstance(label, tuple) else label,
                     'form': c['name'] in vmt_effects.EFFECTS})
     return {'changes': out}
@@ -379,6 +364,13 @@ def save_vmt_all(material: str = '', content: str = '', before: str = '',
     bounds = _sheen_bounds() if vmt_effects.present(vmt_effects.SHEEN, content) else None
     return session().materials.save_vmt_all(
         material, content, before, original, list(materials or []), bounds, _lang())
+
+
+@endpoint
+def vmt_edited(materials: Optional[List[str]] = None) -> Dict[str, object]:
+    """У каких карточек своя правка VMT - для точки на кнопке"""
+    from src.app.session import session
+    return {'materials': session().materials.vmt_edited(list(materials or []))}
 
 
 @endpoint

@@ -1,18 +1,24 @@
 /*
- * Карточка «Превью» конструктора блеска: запрос кадров у Python и
- * проигрыватель (кадр назад/вперёд, пауза, перемотка)
+ * Превью конструктора блеска: запрос кадров у Python и проигрыватель
  *
- * Правка уходит сразу, не дожидаясь прошлого расчёта: Python бросает
- * устаревший ({cancelled}), а здесь показывается только ответ на последний
- * запрос.
+ * Пока узор правят, показывается черновик в низком качестве: он готов за
+ * десятую секунды и успевает за ползунком. Кадры в качестве узора считаются,
+ * когда правки затихли
  */
 
 import * as api from './api.js';
 import { t } from './i18n.js';
-import { el, button, card } from './sheen-ui.js';
+import { loadImage } from './util.js';
+import { still } from './motion.js';
+import { el, button } from './sheen-ui.js';
 import { createTransform } from './sheen-transform.js';
+import { FPS, createFramePainter, fitCanvas, paintBack } from './sheen-frames.js';
 
-export const FPS = 25;
+//: Пауза между проходами, секунды. Игровые 5 с держали бы плитку пустой
+const REST = 0.6;
+//: Сколько ждать тишины перед кадрами в полном качестве, мс
+const SETTLE = 250;
+const DRAFT = 'low';
 
 /**
  * `pattern` - SheenPattern. `onDropImage(file)` - картинку бросили на превью,
@@ -22,22 +28,13 @@ export const FPS = 25;
  */
 export function createPlayer(pattern, { onDropImage, onSheet, onPlayhead, onTransform }) {
   let alive = true;          // этот показ окна: после закрытия всё молчит
-  const maskBtn = button(t('Маска'), 'tag', t('Сама маска: белое - блеск ярче всего'));
-  maskBtn.addEventListener('click', () => {
-    pattern.mask = !pattern.mask;
-    maskBtn.classList.toggle('is-active', pattern.mask);
-  });
-  const preview = card(t('Превью'), maskBtn);
   const stage = el('div', 'sheenb__stage');
   const canvas = el('canvas', 'sheenb__canvas');
   const busy = el('span', 'sheenb__busy', t('Считаю…'));
-  busy.hidden = true;
-  const dropHint = el('div', 'sheenb__drop', t('Отпустите - картинка станет слоем'));
-  stage.append(canvas, busy, dropHint);
-  const xform = createTransform(stage, canvas, pattern, { onCommit: onTransform });
+  stage.append(canvas, busy, el('div', 'sheenb__drop', t('Отпустите - картинка станет слоем')));
+  const xform = createTransform(stage, canvas, pattern, { onCommit: onTransform, onDrag: () => refresh() });
   const note = el('p', 'sheenb__note');
-  // Гамма узора: что из цветов слоёв игра покажет (sheen_palette.py)
-  const gamutNote = el('p', 'sheenb__note sheenb__gamut');
+  note.hidden = true;
 
   // Картинку можно бросить прямо на превью
   stage.addEventListener('dragover', (e) => {
@@ -56,193 +53,165 @@ export function createPlayer(pattern, { onDropImage, onSheet, onPlayhead, onTran
   // Проигрыватель: кадр назад, играть, кадр вперёд и время прохода
   let sheet = null;          // {img, frames, cols, size, aspect}
   let clock = 0;
-  let playing = true;
+  let playing = !still();
   const play = button('', 'sheenb__play');
   const syncPlay = () => {
     play.textContent = playing ? '❚❚' : '▶';
     play.title = playing ? t('Пауза (пробел)') : t('Играть (пробел)');
+    play.setAttribute('aria-label', play.title);
   };
-  const togglePlay = () => { playing = !playing; syncPlay(); };
+  const setPlaying = (on) => { playing = on; syncPlay(); };
+  const togglePlay = () => setPlaying(!playing);
   play.addEventListener('click', togglePlay);
   syncPlay();
+
+  /** Время в пределах видимых кадров: кадр 0 игра не рисует */
+  const setClock = (sec) => {
+    clock = Math.max(1 / FPS, Math.min(sheet.frames / FPS - 1e-3, sec));
+  };
+  const step = (d) => {
+    setPlaying(false);
+    if (sheet) setClock((Math.floor(clock * FPS) + d + 0.5) / FPS);
+  };
   const stepBack = button('◀', 'textbtn sheenb__step', t('Кадр назад'));
   const stepFwd = button('▶', 'textbtn sheenb__step', t('Кадр вперёд'));
-  const step = (d) => {
-    playing = false;
-    syncPlay();
-    if (!sheet) return;
-    const pass = sheet.frames / FPS;
-    clock = Math.max(1 / FPS, Math.min(pass - 1e-3, (Math.floor(clock * FPS) + d + 0.5) / FPS));
-  };
   stepBack.addEventListener('click', () => step(-1));
   stepFwd.addEventListener('click', () => step(1));
   const clockOut = el('span', 'mono sheenb__clock');
   const transport = el('div', 'sheenb__transport');
-  const buttons = el('div', 'sheenb__transportbtns');
-  buttons.append(stepBack, play, stepFwd);
-  transport.append(el('span'), buttons, clockOut);
-  preview.content.append(stage, transport, note, gamutNote);
+  transport.append(stepBack, play, stepFwd, clockOut);
+  const box = el('div', 'sheenb__preview');
+  box.append(stage, transport, note);
 
   /** Перемотка в долю прохода `f` (0..1) с паузой. Без кадров - false */
   function seek(f) {
     if (!sheet) return false;
-    playing = false;
-    syncPlay();
-    const passSec = sheet.frames / FPS;
-    clock = Math.max(1 / FPS, Math.min(passSec - 1e-3, 1 / FPS + f * (passSec - 2 / FPS)));
+    setPlaying(false);
+    setClock(1 / FPS + f * (sheet.frames / FPS - 2 / FPS));
     return true;
   }
 
-  // Кадры: запрос
+  // Кадры
+  let version = 0;           // номер последней правки
+  let drawn = 0;             // какая правка уже на плитке черновиком
+  let drafting = false;
   let timer = null;
-  let latest = 0;
 
   function refresh() {
+    version += 1;
     clearTimeout(timer);
-    timer = setTimeout(request, 160);
+    draft();
   }
 
-  async function request() {
-    const mine = ++latest;
+  /** Черновики по одному: следующий - уже на самую свежую правку */
+  async function draft() {
+    if (drafting) return;
+    drafting = true;
+    while (alive && drawn !== version) {
+      const mine = version;
+      await load(DRAFT, mine, true);
+      drawn = mine;
+    }
+    drafting = false;
+    if (!alive || pattern.quality === DRAFT) { busy.hidden = true; return; }
+    timer = setTimeout(full, SETTLE);
+  }
+
+  async function full() {
+    const mine = version;
     busy.hidden = false;
+    await load(pattern.quality, mine, false);
+    if (mine === version) busy.hidden = true;
+  }
+
+  /** `late` - годится и ответ на правку, которую уже сменила новая: за
+   *  ползунком видно движение, а не последнее положение */
+  async function load(quality, mine, late) {
     let res;
+    let img = null;
     try {
       // Гамму решает весь узор, даже когда в превью один слой «соло»
-      res = await api.sheenPatternPreview(
-        { layers: pattern.previewLayers(), quality: pattern.quality }, pattern.length,
-        pattern.spec());
+      res = await api.sheenPatternPreview({ layers: pattern.previewLayers(), quality },
+                                          pattern.length, pattern.spec());
+      if (!res.error && !res.cancelled) img = await loadImage(api.fileUrl(res.image));
+      if (!res.error && !res.cancelled && !img) res = { error: t('Кадры не загрузились.') };
     } catch (err) {
       res = { error: err.message };
     }
-    if (!alive || mine !== latest || res.cancelled) return;
-    busy.hidden = true;
-    if (res.error) { note.textContent = res.error; return; }
-    const img = new Image();
-    img.onload = () => {
-      if (!alive || mine !== latest) return;
-      sheet = { img, ...res };
-      shownFrame = -1;
-      showGamut();
-      onSheet();              // пропорция оружия известна точно только теперь
-      note.textContent = res.weapon
-        ? t('Плитка в пропорциях оружия: узор ляжет на его бок так же.')
-        : t('Оружие не выбрано: показана обычная пропорция ствола.');
-      sizeCanvas();
-    };
-    img.src = api.fileUrl(res.image);
+    if (!alive || (mine !== version && !late)) return;
+    if (res.error) { say(res.error); return; }
+    if (!img) return;
+    const first = !sheet;
+    sheet = { ...res, img };
+    // Не играет - середина прохода: на краях узора ещё не видно
+    if (first && !playing) clock = (sheet.frames / FPS) * 0.45;
+    painter.reset();
+    if (mine === version) {
+      pattern.needs = res.needs || [];
+      pattern.moving = res.moving || [];
+      showNote();
+    }
+    onSheet();                 // пропорция оружия известна точно только теперь
+    sizeCanvas();
   }
 
-  /** Строка о гамме: какая она и какие слои в игре пропадут */
-  function showGamut() {
+  /** Строка под превью - только когда есть что сказать */
+  function showNote() {
     const lost = (sheet.lost || []).map((i) => pattern.layerName(i));
-    gamutNote.classList.toggle('is-warn', lost.length > 0);
     if (lost.length) {
-      gamutNote.textContent = t(`Не будет видно в игре: ${lost.join(', ')}. Чёрный, синий, голубой и зелёный не уживаются в одном узоре с белым, жёлтым и красным.`);
+      say(t(`В игре не будет видно: ${lost.join(', ')}. Тёмные цвета не уживаются со светлыми в одном узоре.`));
+    } else if (!sheet.weapon) {
+      say(t('Оружие не выбрано: показана обычная пропорция ствола.'), false);
     } else {
-      gamutNote.textContent = sheet.palette === 'cold'
-        ? t('Гамма с чёрным: слои могут быть чёрными, синими, голубыми, зелёными.')
-        : t('Гамма со светлыми: слои могут быть белыми, жёлтыми, красными, розовыми.');
+      say('');
     }
   }
 
-  // Плитка - всегда по ширине своей колонки (постоянная ширина наезжала бы
-  // на слои в узком окне), высота - по пропорции оружия
-  function sizeCanvas() {
-    if (!sheet) return;
-    const room = stage.clientWidth - 2;
-    if (room <= 0) return;
-    let w = room;
-    let h = Math.round(w / sheet.aspect);
-    if (h > 260) { h = 260; w = Math.round(h * sheet.aspect); }
-    if (h < 60) h = 60;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
+  function say(text, warn = true) {
+    note.textContent = text;
+    note.hidden = !text;
+    note.classList.toggle('is-warn', Boolean(text) && warn);
   }
-  const resizer = new ResizeObserver(() => sizeCanvas());
+
+  function sizeCanvas() {
+    if (sheet) fitCanvas(canvas, stage.clientWidth, sheet.aspect, 230);
+  }
+  const resizer = new ResizeObserver(() => requestAnimationFrame(() => { if (alive) sizeCanvas(); }));
   resizer.observe(stage);
 
-  // Проигрыватель
-  // Кадр маски - на маленьком холсте, и там же смешивание как в игре
-  // (weapon_sheen_pass): непрозрачность - красный канал маски, цвет -
-  // маска x оттенок гаммы. В холодной гамме оттенок без красного: красный
-  // канал несёт форму слоя, а цвет - зелёный и синий (чёрный слой темнит)
-  const tint = document.createElement('canvas');
-  let shownFrame = -1;
-  function blendLikeGame(tc, cw, ch) {
-    const px = tc.getImageData(0, 0, cw, ch);
-    const d = px.data;
-    const cold = sheet.palette === 'cold';
-    for (let i = 0; i < d.length; i += 4) {
-      d[i + 3] = d[i];
-      if (cold) d[i] = 0;
-    }
-    tc.putImageData(px, 0, 0);
-  }
+  const painter = createFramePainter();
   let last = performance.now();
   function draw(now) {
     if (!alive) return;
-    const dt = (now - last) / 1000;
+    const dt = Math.min(0.2, (now - last) / 1000);
     last = now;
-    if (playing) clock += dt;
     const ctx = canvas.getContext('2d');
     const w = canvas.width;
     const h = canvas.height;
-    ctx.globalCompositeOperation = 'source-over';
-    if (pattern.mask) {
-      ctx.fillStyle = '#000';
-    } else {
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#4a4f55');
-      grad.addColorStop(1, '#2c2f33');
-      ctx.fillStyle = grad;
-    }
-    ctx.fillRect(0, 0, w, h);
+    paintBack(ctx, w, h);
     let pos = -1;
-    let shown = '';
     if (sheet) {
-      const passSec = sheet.frames / FPS;
-      const cycle = passSec + Math.max(0, 5 - pattern.streak);
-      if (playing) clock %= cycle;
-      const frame = clock < passSec ? Math.min(sheet.frames - 1, Math.floor(clock * FPS)) : 0;
-      shown = clock < passSec ? t(`${clock.toFixed(1)} / ${passSec.toFixed(1)} с`)
-        : t(`пауза ${(cycle - clock).toFixed(1)} с`);
+      const pass = sheet.frames / FPS;
+      if (playing) clock = (clock + dt) % (pass + REST);
+      const frame = clock < pass ? Math.min(sheet.frames - 1, Math.floor(clock * FPS)) : 0;
+      clockOut.textContent = t(`${Math.min(clock, pass).toFixed(1)} / ${pass.toFixed(1)} с`);
       if (frame > 0) {
-        const cw = sheet.cell_w;
-        const ch = sheet.cell_h;
-        const col = frame % sheet.cols;
-        const row = Math.floor(frame / sheet.cols);
-        // Тот же кадр и вид - холст уже готов (на паузе это каждый кадр)
-        const want = frame * 2 + (pattern.mask ? 1 : 0);
-        if (want !== shownFrame) {
-          shownFrame = want;
-          tint.width = cw;
-          tint.height = ch;
-          const tc = tint.getContext('2d', { willReadFrequently: true });
-          tc.drawImage(sheet.img, col * cw, row * ch, cw, ch, 0, 0, cw, ch);
-          if (!pattern.mask) blendLikeGame(tc, cw, ch);
-        }
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(tint, 0, 0, cw, ch, 0, 0, w, h);
+        painter.paint(ctx, sheet, frame, { cold: sheet.palette === 'cold' }, w, h);
         pos = (frame - 1) / Math.max(1, sheet.frames - 2);
       }
     }
-    clockOut.textContent = shown;
     xform.sync();
     onPlayhead(pos);
     requestAnimationFrame(draw);
   }
 
   return {
-    box: preview.box,
+    box,
     get sheet() { return sheet; },
     refresh,
     seek,
     togglePlay,
-    /** Строка под превью: подсказка или ошибка */
-    say(text) { note.textContent = text; },
+    say,
     start() { requestAnimationFrame((now) => { last = now; draw(now); }); },
     dispose() {
       alive = false;

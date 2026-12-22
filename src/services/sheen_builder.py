@@ -35,6 +35,7 @@ from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+FPS = 25                      # tf_sheen_framerate игры
 SIZE = 128                    # высота маски по умолчанию
 #: Качество - высота маски, ширина по пропорции оружия (mask_shape)
 QUALITY = {"low": 64, "medium": 128, "high": 256}
@@ -46,7 +47,7 @@ _OLD_DIRS = {"right": 0, "down": 90, "left": 180, "up": 270}
 
 #: Типы слоёв и их поля. Это же отдаётся странице: поля формы строятся отсюда.
 #: (ключ, вид, умолчание, мин, макс, шаг, подписи ru/en)
-DEFAULT_STOPS = [[0.0, "#ff4d4d"], [0.5, "#ffc93c"], [1.0, "#3fd8ff"]]
+DEFAULT_STOPS = [[0.0, "#ff4d4d"], [0.5, "#ffc93c"], [1.0, "#ff66b3"]]
 MAX_STOPS = 8
 #: «image» - цвета самой картинки, есть только у слоя-картинки
 _COMMON = [
@@ -62,6 +63,9 @@ _COMMON = [
     ("bounce", "choice", "once", ("once", "back"), None, None, ("Как повторять", "Repeat as")),
 ]
 LAYER_TYPES: Dict[str, dict] = {
+    # Маска самой игры (sheen_game_mask): весь проход, без нашей плавности
+    "game": {"label": ("Как в игре", "As in game"), "fields": [],
+             "defaults": {"end": 1.0, "fade": 0}},
     "stripe": {
         "label": ("Полоса", "Stripe"),
         "fields": [
@@ -110,10 +114,15 @@ LAYER_TYPES: Dict[str, dict] = {
             ("image", "image", "", None, None, None, ("Картинка", "Picture")),
             ("mode", "choice", "reveal", ("reveal", "flash", "still"), None, None,
              ("Как появляется", "How it shows")),
+            ("play", "choice", "own", ("own", "span"), None, None,
+             ("Скорость гифки", "GIF speed")),
             ("angle", "angle", 0, 0, 359, 1, ("Направление", "Direction")),
             ("width", "range", 0.6, 0.05, 3, 0.05, ("Ширина проявления", "Reveal width")),
             ("fit", "choice", "fit", ("fit", "stretch"), None, None, ("Размещение", "Placement")),
             ("scale", "range", 1.0, 0.1, 2, 0.05, ("Размер", "Size")),
+            # Ширина и высота по отдельности: их меняет рамка на превью
+            ("wide", "free", 1.0, 0.02, 40, None, ("Пропорции", "Proportions")),
+            ("tall", "free", 1.0, 0.02, 40, None, ("Пропорции", "Proportions")),
             ("pos_x", "range", 0.5, 0, 1, 0.01, ("Положение по длине", "Position along")),
             ("pos_y", "range", 0.5, 0, 1, 0.01, ("Положение по высоте", "Position up and down")),
             ("rot", "range", 0, -180, 180, 1, ("Поворот, °", "Rotation, °")),
@@ -125,15 +134,29 @@ CHOICE_LABELS = {
     "right": ("→", "→"), "left": ("←", "←"), "down": ("↓", "↓"), "up": ("↑", "↑"),
     "reveal": ("Полосой", "With a stripe"), "flash": ("Вспышкой", "As a flash"),
     "still": ("Всё время", "All the time"),
+    "own": ("Своя", "Its own"), "span": ("Один раз за слой", "Once per layer"),
     "fit": ("Целиком", "Whole"), "stretch": ("Растянуть", "Stretch"),
-    "solid": ("Один цвет", "One color"), "space": ("По оружию", "Across the weapon"),
-    "time": ("Во времени", "Over time"), "image": ("Цвета картинки", "Picture colors"),
+    "solid": ("Один цвет", "One color"), "space": ("Градиент", "Gradient"),
+    "time": ("Перелив", "Color shift"), "image": ("Цвета картинки", "Picture colors"),
     "max": ("Светлее", "Lighten"), "add": ("Сложить", "Add"),
     "mask": ("Маска", "Mask"), "cut": ("Вырезать", "Cut out"),
     "once": ("Заново", "Restart"), "back": ("Туда и обратно", "Back and forth"),
     "no": ("Нет", "No"), "yes": ("Да", "Yes"),
 }
 
+
+#: Поля, которые видны сразу, остальные - в «Ещё настройки»
+MAIN_FIELDS = {
+    "game": (),
+    "stripe": ("angle", "width", "count", "spacing"),
+    "flash": ("pulses", "sharp", "grain"),
+    "sparkle": ("count", "size", "life"),
+    "clouds": ("angle", "scale", "density", "speed"),
+    "image": ("image", "mode", "play", "angle", "width", "scale", "wide"),
+}
+#: Готовые цвета слоя: светлая гамма, потом тёмная (sheen_palette)
+COLOURS = ("#ffffff", "#ffc93c", "#ff8a33", "#ff4d4d", "#ff66b3", "#b366ff",
+           "#3fd8ff", "#2a6bff", "#4dff80", "#000000")
 
 #: Поля-счётчики: целые
 _WHOLE = ("count", "pulses", "repeat")
@@ -178,7 +201,7 @@ def _defaults(kind: str) -> dict:
     out = {"type": kind, "on": True, "start": 0.0, "end": 0.9}
     for key, _view, default, *_rest in _COMMON + LAYER_TYPES[kind]["fields"]:
         out[key] = [list(st) for st in default] if key == "stops" else default
-    return out
+    return {**out, **LAYER_TYPES[kind].get("defaults", {})}
 
 
 def new_layer(kind: str) -> dict:
@@ -322,18 +345,13 @@ def _source(path: str, _mtime_ns: int, _size: int):
     return img if size == img.size else img.resize(size, Image.LANCZOS, reducing_gap=3.0)
 
 
-def _picture(layer: dict, h: int, w: int, aspect: float) -> Optional[tuple]:
+def _picture(layer: dict, src, h: int, w: int, aspect: float) -> tuple:
     """Картинка слоя в маске: (покрытие h×w, цвет 3×h×w), всё 0…1 и цвет уже
     умножен на покрытие. «Целиком» - с пропорцией картинки на оружии,
     «растянуть» - на весь бок, потом размер, поворот (по часовой, как на
     плитке превью) и положение центра"""
     from PIL import Image
 
-    path = resolve_image(layer.get("image", ""))
-    if not path:
-        return None
-    st = path.stat()
-    src = _source(str(path), st.st_mtime_ns, st.st_size)
     # Холст в пропорции оружия, потом он приводится к маске - на оружии
     # игра растянет её обратно в пропорцию
     cw, ch = max(1, int(round(h * aspect))), h
@@ -342,8 +360,10 @@ def _picture(layer: dict, h: int, w: int, aspect: float) -> Optional[tuple]:
     else:
         k = min(cw / src.width, ch / src.height)
         bw, bh = src.width * k, src.height * k
+    # Крупнее трёх боков оружия не бывает (sheen-resize.js): дальше только память
     zoom = float(layer.get("scale", 1.0))
-    size = (max(1, int(bw * zoom)), max(1, int(bh * zoom)))
+    size = (max(1, int(min(bw * zoom * layer.get("wide", 1), cw * 3))),
+            max(1, int(min(bh * zoom * layer.get("tall", 1), ch * 3))))
     pic = src.resize(size, Image.LANCZOS)
     # Поворот - на холсте в пропорции оружия: точки там квадратные на его
     # боку, и картинка не перекашивается
@@ -375,11 +395,13 @@ class _Layer:
     """Слой, готовый к отрисовке: всё, что не зависит от кадра, считается
     один раз. Маска h×w; x - вдоль оружия 0…A, y - по высоте 0…1"""
 
-    def __init__(self, spec: dict, h: int, w: int, aspect: float):
+    def __init__(self, spec: dict, h: int, w: int, aspect: float, seconds: float = 2.4):
         self.s = spec
         self.h, self.w = h, w
         self.aspect = aspect
         self.pic = self.pic_rgb = None             # картинка: яркость и свой цвет
+        self.film = None                           # кадры маски игры или гифки
+        self.shown = None                          # кадр гифки, что сейчас в pic
         # float32: на маске 256×1024 вдвое меньше памяти и заметно быстрее
         v, u = np.mgrid[0:h, 0:w].astype(np.float32)
         self.x = (u + 0.5) / w * np.float32(aspect)  # пространство оружия
@@ -417,20 +439,14 @@ class _Layer:
             img = Image.fromarray((cloud * 255).astype(np.uint8)).filter(
                 ImageFilter.GaussianBlur(h / 48))
             self.cloud = np.asarray(img, np.float32) / 255
+        elif kind == "game":
+            from src.services import sheen_game_mask
+            self.film = sheen_game_mask.film()
         elif kind == "image":
             try:
-                pic = _picture(spec, h, w, aspect)
+                self._open_picture()
             except Exception as exc:                       # noqa: BLE001
                 logger.warning(f"[sheen] картинка слоя не читается: {exc}")
-                pic = None
-            if pic is not None:
-                cover, rgb = pic
-                if spec.get("fill") == "image":
-                    # Яркость - покрытие, цвет - сама картинка (без покрытия)
-                    self.pic = cover
-                    self.pic_rgb = np.divide(rgb, cover, out=np.zeros_like(rgb), where=cover > 1e-4)
-                else:
-                    self.pic = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]   # как Pillow «L»
         # Цвет, не зависящий от кадра, - один раз, «во времени» - по кадрам
         fill = spec.get("fill", "solid")
         if fill == "time":
@@ -442,7 +458,41 @@ class _Layer:
         else:
             self.fixed = _rgb(spec["color"]).reshape(3, 1, 1)
         self.repeat = int(spec.get("repeat", 1))
+        #: Сколько секунд длится одно движение слоя (`seconds` - весь проход)
+        self.seconds = seconds * (spec["end"] - spec["start"]) / self.repeat
         self.bounce = spec.get("bounce") == "back"
+
+    def _open_picture(self) -> None:
+        from src.services import sheen_film
+
+        path = resolve_image(self.s.get("image", ""))
+        if not path:
+            return
+        st = path.stat()
+        key = str(path), st.st_mtime_ns, st.st_size
+        self.film = sheen_film.load(*key)
+        self._show(self.film.frames[0] if self.film else _source(*key))
+
+    def _show(self, src) -> None:
+        """Картинка или кадр гифки - в яркость и цвет слоя"""
+        if src is self.shown:
+            return
+        self.shown = src
+        cover, rgb = _picture(self.s, src, self.h, self.w, self.aspect)
+        if self.s.get("fill") == "image":
+            # Яркость - покрытие, цвет - сама картинка (без покрытия)
+            self.pic = cover
+            self.pic_rgb = np.divide(rgb, cover, out=np.zeros_like(rgb), where=cover > 1e-4)
+        else:
+            self.pic = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]   # как Pillow «L»
+
+    def _play(self, s: float) -> None:
+        """Кадр гифки в доле s движения слоя"""
+        film = self.film
+        self._show(film.at(s * film.ends[-1] * 0.9999 if self.s["play"] == "span"
+                           else s * self.seconds))
+        if self.pic_rgb is not None:
+            self.fixed = self.pic_rgb
 
     def colour(self, s: float) -> np.ndarray:
         """Цвет слоя каналом вперёд: (3, 1, 1) или (3, h, w). «По оружию» -
@@ -512,9 +562,13 @@ class _Layer:
             dens = float(sp["density"])
             view = cloud[:, :self.w]
             return np.clip((view - (1 - dens)) / 0.4, 0, 1) * env
+        if kind == "game":
+            return self._game(s) * np.float32(env)
         if kind == "image":
             if self.pic is None:
                 return self.blank()
+            if self.film:
+                self._play(s)
             mode = sp["mode"]
             if mode == "still":
                 return self.pic * np.float32(env)
@@ -523,6 +577,19 @@ class _Layer:
             q, front, _r = self._moving(s)
             return self.pic * _band(q, front, sp["width"], 1.0) * float(sp["power"])
         return self.blank()
+
+    def _game(self, s: float) -> np.ndarray:
+        """Кадр маски игры в доле s прохода, между соседними - плавно.
+        Делим на PEAK: на выходе на него умножат, и яркость останется игровой"""
+        from PIL import Image
+
+        if self.film is None:
+            return self.blank()
+        at = 1 + s * (len(self.film) - 2)           # кадр 0 игра не рисует
+        k = min(int(at), len(self.film) - 2)
+        f = np.float32(at - k)
+        pic = self.film[k] * (1 - f) + self.film[k + 1] * f
+        return np.asarray(Image.fromarray(pic).resize((self.w, self.h), Image.BILINEAR)) / PEAK
 
     def _stripes(self, s: float) -> np.ndarray:
         """Полосы в доле s движения, яркость 0…1"""
@@ -631,7 +698,7 @@ def iter_frames(spec: dict, count: int, aspect: float = DEFAULT_ASPECT,
     spec = clean_spec(spec)
     aspect = min(12.0, max(0.5, float(aspect or DEFAULT_ASPECT)))
     h, w = mask_shape(aspect, quality or spec["quality"])
-    layers = [_Layer(l, h, w, aspect) for l in reversed(spec["layers"]) if l["on"]]
+    layers = [_Layer(l, h, w, aspect, max(1, count - 2) / FPS) for l in reversed(spec["layers"]) if l["on"]]
     blank = np.zeros((h, w, 4), np.uint8)
     blank[..., 3] = 255
     yield blank
@@ -727,7 +794,7 @@ def preview_sheet(spec: dict, count: int, aspect: float, out_png: Path,
 PREVIEW_KEEP = 10
 #: Версия отрисовки в ключе кэша превью: папка во временных файлах
 #: переживает обновление приложения. Менять при правке математики кадров
-_RENDER_VERSION = 3
+_RENDER_VERSION = 4
 
 
 def preview(spec: dict, count: int, aspect: float, folder: Path,
@@ -736,13 +803,18 @@ def preview(spec: dict, count: int, aspect: float, folder: Path,
     """Лист кадров для страницы (`preview_sheet`) с кэшем в `folder`: тот же
     узор с теми же файлами картинок - тот же лист, без расчёта. Лист - сама
     маска в гамме узора, страница показывает её так, как смешает игра, по
-    `palette`, а слои из `lost` в игре не видны (sheen_palette). Гамму
+    `palette`, а слои из `lost` в игре не видны (sheen_palette), `needs` -
+    какие гаммы просит каждый слой, `moving` - где картинка живая. Гамму
     решает весь узор (`gamut_spec`), даже когда в превью один слой «соло»"""
     import os
-    from src.services import sheen_palette
+    from src.services import sheen_film, sheen_palette
 
     spec = clean_spec(spec)
-    gamut = sheen_palette.classify(clean_spec(gamut_spec) if gamut_spec else spec)
+    whole = clean_spec(gamut_spec) if gamut_spec else spec
+    gamut = {**sheen_palette.classify(whole),
+             "needs": [sorted(sheen_palette.needs(layer)) for layer in whole["layers"]],
+             "moving": [layer["type"] == "image" and sheen_film.is_film(
+                 resolve_image(layer["image"])) for layer in whole["layers"]]}
     files = []
     for layer in spec["layers"]:
         path = resolve_image(layer.get("image", "")) if layer["type"] == "image" else None
@@ -798,6 +870,8 @@ def _l(kind: str, **kw) -> dict:
     return layer
 
 
+#: Узор игры - только в конструкторе: у эффекта он свой («game»), без нашей маски
+GAME_PRESET = {"label": LAYER_TYPES["game"]["label"], "spec": {"layers": [_l("game")]}}
 PRESETS: Dict[str, dict] = {
     "classic": {"label": ("Одна полоса", "One stripe"),
                 "spec": {"layers": [_l("stripe", width=0.5)]}},

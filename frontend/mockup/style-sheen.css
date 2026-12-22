@@ -5,90 +5,50 @@
  * (style.css первым), порядок менять нельзя.
  */
 
-/* Конструктор узора блеска (sheen-builder.js) */
-/* Карточки с рамкой и своим фоном: превью, проход, слои, свойства, время.
-   Капсом - только заголовки карточек, подписи полей - обычным регистром:
-   иначе всё сливалось в одну серую ленту */
+/* Окно постоянной высоты: прокручиваются колонки, а сохранение всегда на
+   виду и ничего не прыгает, когда меняется слой */
 .sheenb { width: min(1180px, 96vw); }
-.sheenb__body { gap: 14px; }
+.sheenb__body {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px;
+  height: min(90vh, 780px); box-sizing: border-box;
+}
+.sheenb__body:focus { outline: none; }
+.sheenb [hidden] { display: none; }
 .sheenb__top { display: flex; align-items: center; gap: 12px; }
-.sheenb__title { margin: 0; white-space: nowrap; }
 .sheenb__name { flex: 1; min-width: 140px; max-width: 360px; font-size: 15px; }
 .sheenb__hist { font-size: 17px; padding: 0 4px; }
 .sheenb__hist:disabled { opacity: .3; cursor: default; }
-.sheenb__presets-btn { margin-left: auto; }
+.sheenb__top .tag { margin-left: auto; }
 
 .sheenb__main {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(330px, 1fr);
-  gap: 14px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1.3fr) minmax(380px, 1fr);
+  gap: 28px;
+  min-height: 0;
 }
-.sheenb__col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-
-.sheenb__card {
-  border: 1px solid var(--hairline);
-  background: var(--surface);
-  min-width: 0;
+.sheenb__col {
+  display: flex; flex-direction: column; gap: 14px;
+  min-width: 0; overflow: hidden auto; scrollbar-gutter: stable;
 }
-.sheenb__cardhead {
-  display: flex; align-items: center; gap: 10px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--hairline);
-}
-.sheenb__cardtitle {
-  flex: 1;
-  margin: 0;
-  font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.sheenb__cardbody { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
-.sheenb__hint { font-size: 11px; color: var(--ink-mute); }
-.sheenb__note { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-mute); }
-/* Слои, которых в игре не будет видно: тем же знаком, что и предупреждения карт */
-.sheenb__gamut.is-warn { padding-left: 8px; border-left: 2px solid var(--accent); color: var(--ink-soft); }
-
-/* Строка поля: подпись слева, управление справа */
-.sheenb__row {
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  min-height: 30px;
-}
-.sheenb__lbl { font-size: 12.5px; color: var(--ink-soft); }
-/* Не помещается - уходит строкой ниже то, что справа (размер маски, пауза),
-   а не кнопки переключателя */
-.sheenb__rowctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-.sheenb__rowctl .slider { flex: 1; min-width: 60px; }
-.sheenb__num { width: 58px; flex: none; }
-.sheenb__val { min-width: 64px; margin-left: auto; text-align: right; white-space: nowrap;
-  font-size: 11px; color: var(--ink-soft); }
-.sheenb__dash, .sheenb__unit { color: var(--ink-mute); font-size: 12px; }
+.sheenb__col--right { padding-right: 10px; }
+.sheenb__note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink-mute); }
+.sheenb__note.is-warn { padding-left: 8px; border-left: 2px solid var(--accent); color: var(--ink-soft); }
+.sheenb__val { font-size: 11px; white-space: nowrap; color: var(--ink-soft); }
+.sheenb__unit { color: var(--ink-mute); font-size: 12px; }
 
 /* Превью */
-.sheenb__stage {
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  min-height: 150px;
-  padding: 10px 0;
-  background:
-    repeating-conic-gradient(rgba(127, 127, 127, .08) 0 25%, transparent 0 50%) 0 0 / 16px 16px,
-    var(--viewport);
-}
-.sheenb__canvas { display: block; box-shadow: 0 6px 22px rgba(0, 0, 0, .35); }
+.sheenb__preview { display: flex; flex-direction: column; gap: 10px; }
+.sheenb__stage { position: relative; display: grid; place-items: center; min-height: 120px; background: var(--viewport); }
+.sheenb__canvas { display: block; }
 /* Рамка картинки слоя поверх плитки (sheen-transform.js): сама рамка мышь
    не ловит, только её части - иначе картинку нельзя было бы бросить */
 .sheenb__xform { position: absolute; overflow: visible; pointer-events: none; }
 .sheenb__xbox { fill: transparent; stroke: var(--accent); stroke-width: 1.5;
   stroke-dasharray: 5 3; pointer-events: all; cursor: move; }
 .sheenb__xarm { stroke: var(--accent); stroke-width: 1.5; }
-.sheenb__xcorner { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5;
-  pointer-events: all; cursor: nwse-resize; }
+.sheenb__xgrip { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; pointer-events: all; }
 .sheenb__xspin { fill: var(--accent); pointer-events: all; cursor: grab; }
-.sheenb__busy { position: absolute; right: 8px; top: 6px; font-size: 11px; color: var(--ink-mute); }
-.sheenb__busy[hidden] { display: none; }
+.sheenb__busy { position: absolute; right: 8px; top: 6px; font-size: 11px; color: #d8d5cf; }
 .sheenb__drop {
   position: absolute; inset: 0;
   display: none;
@@ -98,9 +58,7 @@
   color: #fff; font-size: 13px;
 }
 .sheenb__stage.is-over .sheenb__drop { display: flex; }
-/* Кнопки - ровно по центру, время - у правого края */
-.sheenb__transport { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
-.sheenb__transportbtns { display: flex; align-items: center; gap: 14px; }
+.sheenb__transport { display: flex; align-items: center; gap: 12px; }
 .sheenb__play {
   width: 36px; height: 36px; border-radius: 50%;
   border: 1px solid var(--hairline-strong);
@@ -109,39 +67,80 @@
 }
 .sheenb__play:hover { border-color: var(--accent); color: var(--accent); }
 .sheenb__step { font-size: 11px; }
-.sheenb__clock { justify-self: end; font-size: 11px; color: var(--ink-soft); }
+.sheenb__clock { margin-left: auto; font-size: 11px; color: var(--ink-soft); }
 
-/* Слои */
-.sheenb__card .sheenb__cardbody:has(> .sheenb__list) { padding: 0; gap: 0; }
-.sheenb__list { display: flex; flex-direction: column; }
-.sheenb__list > .sheenb__note { padding: 12px; }
-.sheenb__layer {
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 10px 8px 9px;
-  border-left: 3px solid transparent;
-  border-bottom: 1px solid var(--hairline);
-  cursor: pointer;
+/* Слои на шкале времени: одна сетка у шкалы и строк */
+.sheenb__layers { --lane: 170px minmax(0, 1fr) 18px 22px; display: flex; flex-direction: column; }
+.sheenb__layershead { display: flex; align-items: center; gap: 16px; padding-bottom: 8px; }
+.sheenb__layershead h3 { margin: 0; }
+.sheenb__length { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.sheenb__length .slider { width: 110px; }
+.sheenb__length .sheenb__val { min-width: 34px; }
+.sheenb__ruler {
+  display: grid; grid-template-columns: var(--lane); gap: 10px;
+  height: 20px; padding: 0 6px;
+  cursor: ew-resize; touch-action: none;
 }
-.sheenb__layer:last-child { border-bottom: none; }
-.sheenb__layer:hover { background: var(--bg); }
-.sheenb__layer.is-active { border-left-color: var(--accent); background: var(--bg); }
-.sheenb__layer.is-off .sheenb__lname { color: var(--ink-mute); text-decoration: line-through; }
-.sheenb__layer.is-muted { opacity: .45; }
-.sheenb__layer.is-target { box-shadow: inset 0 2px 0 var(--accent); }
-.sheenb__lname { flex: 1; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.sheenb__rulertrack { grid-column: 2; position: relative; border-bottom: 1px solid var(--hairline-strong); }
+.sheenb__tick {
+  position: absolute; bottom: 0; height: 5px;
+  border-left: 1px solid var(--hairline-strong);
+  font-size: 10px; white-space: nowrap; color: var(--ink-mute);
+}
+.sheenb__tick.is-major { height: 10px; padding-left: 4px; line-height: 6px; }
+.sheenb__add {
+  padding: 9px 6px;
+  border: 0; border-bottom: 1px dashed var(--hairline-strong); background: none;
+  color: var(--ink-soft); font-size: 13px; text-align: left; cursor: pointer;
+  transition: background-color var(--dur), color var(--dur);
+}
+.sheenb__add:hover, .sheenb__add.is-active { background: var(--bg); color: var(--ink); }
+.sheenb__add.is-active { border-bottom-color: var(--accent); }
+.sheenb__add:disabled { opacity: .4; pointer-events: none; }
+.sheenb__lanes { position: relative; display: flex; flex-direction: column; }
+.sheenb__lane {
+  display: grid; grid-template-columns: var(--lane); align-items: center; gap: 10px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--hairline);
+  transition: background-color var(--dur), opacity var(--dur);
+}
+.sheenb__lane:hover, .sheenb__lane.is-active { background: var(--bg); }
+.sheenb__lane.is-muted { opacity: .45; }
+.sheenb__lane.is-target { box-shadow: inset 0 2px 0 var(--accent); }
+.sheenb__lname {
+  display: flex; align-items: center; gap: 9px;
+  min-width: 0; padding: 9px 0;
+  border: 0; background: none; color: var(--ink-soft);
+  font-size: 13px; text-align: left; cursor: pointer;
+}
+.is-active > .sheenb__lname, .sheenb__lname:hover { color: var(--ink); }
+.sheenb__ltext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheenb__lane.is-off .sheenb__ltext { color: var(--ink-mute); text-decoration: line-through; }
+.sheenb__swatch { width: 16px; height: 16px; flex: none; border: 1px solid var(--hairline-strong); }
 .sheenb__badge {
   font-size: 10px; letter-spacing: .06em; text-transform: uppercase;
   color: var(--accent); border: 1px solid var(--accent); padding: 0 4px;
 }
-.sheenb__glyph { display: inline-flex; width: 18px; height: 18px; flex: none; color: var(--ink-soft); }
-.sheenb__glyph svg { width: 100%; height: 100%; }
-.sheenb__swatch {
-  display: inline-block; width: 20px; height: 20px; flex: none;
-  border: 1px solid var(--hairline-strong); border-radius: 3px;
+.sheenb__track { position: relative; height: 18px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.sheenb__span {
+  position: absolute; top: 2px; bottom: 2px;
+  border: 1px solid var(--hairline-strong);
+  opacity: .55; cursor: grab; touch-action: none;
+}
+.sheenb__span:active { cursor: grabbing; }
+.is-active .sheenb__span { opacity: 1; outline: 1px solid var(--accent); }
+.is-off .sheenb__span { opacity: .2; }
+.sheenb__handle { position: absolute; top: -2px; bottom: -2px; width: 9px; cursor: ew-resize; }
+.sheenb__handle--l { left: -5px; }
+.sheenb__handle--r { right: -5px; }
+/* Дорожка стоит между именем и галкой: отступы те же, что у --lane */
+.sheenb__playhead {
+  position: absolute; top: 0; bottom: 0; width: 2px;
+  left: calc(186px + (100% - 252px) * var(--at, 0));
+  background: var(--accent); pointer-events: none;
 }
 .sheenb__more { position: relative; }
-.sheenb__morebtn { font-size: 16px; line-height: 1; padding: 0 4px; opacity: .35; }
-.sheenb__layer:hover .sheenb__morebtn, .sheenb__layer.is-active .sheenb__morebtn { opacity: 1; }
+.sheenb__morebtn { font-size: 16px; line-height: 1; padding: 0 4px; }
 .sheenb__menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
   display: flex; flex-direction: column;
@@ -150,71 +149,43 @@
   background: var(--overlay);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
 }
-.sheenb__menu[hidden] { display: none; }
 .sheenb__menuitem {
   padding: 8px 12px; text-align: left;
   background: none; border: none; color: var(--ink);
   font-size: 12.5px; cursor: pointer;
 }
 .sheenb__menuitem:hover { background: var(--bg); color: var(--accent); }
-.sheenb__addmenu {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
-  padding: 10px; border-bottom: 1px solid var(--hairline); background: var(--bg);
-}
-.sheenb__addmenu[hidden] { display: none; }
-.sheenb__addtype {
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 8px 2px;
-  border: 1px solid var(--hairline); background: var(--surface); color: var(--ink);
-  font-size: 11.5px; cursor: pointer;
-}
-.sheenb__addtype:hover { border-color: var(--accent); color: var(--accent); }
-.sheenb__presets {
-  display: flex; flex-direction: column; gap: 8px;
-  padding: 10px; border-bottom: 1px solid var(--hairline); background: var(--bg);
-}
-.sheenb__presets[hidden] { display: none; }
-.sheenb__cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.sheenb__tile {
-  display: flex; flex-direction: column; gap: 4px; padding: 4px;
-  border: 1px solid var(--hairline); background: var(--surface); color: var(--ink);
-  text-align: left; cursor: pointer;
-}
-.sheenb__tile:hover { border-color: var(--accent); }
-.sheenb__tileimg { width: 100%; height: 44px; object-fit: fill; background: #2c2f33; }
-.sheenb__tilename { font-size: 12px; }
+.sheenb__menuitem:disabled { opacity: .35; pointer-events: none; }
 
-/* Свойства слоя: секции, что сворачиваются */
-.sheenb__card--props .sheenb__cardbody { padding: 0; gap: 0; max-height: min(430px, 48vh); overflow-y: auto; }
-.sheenb__card--props .sheenb__cardbody > .sheenb__note { padding: 12px; }
-.sheenb__sec { border-bottom: 1px solid var(--hairline); }
-.sheenb__sec:last-child { border-bottom: none; }
-.sheenb__sechead {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  padding: 10px 12px;
-  background: none; border: none; color: var(--ink);
-  font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+/* Настройки слоя и готовые узоры - на одном месте */
+.sheenb__props, .sheenb__presets { display: flex; flex-direction: column; gap: 12px; }
+.sheenb__propstitle { margin: 0; font-size: 15px; font-weight: 400; color: var(--ink); }
+.sheenb__row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
 }
-.sheenb__sechead:hover { background: var(--bg); }
-.sheenb__chev { display: inline-block; width: 10px; color: var(--ink-mute); transition: transform .15s; }
-.sheenb__sec.is-open .sheenb__chev { transform: rotate(90deg); color: var(--accent); }
-.sheenb__sectitle { flex: 1; }
-.sheenb__secswatch { width: 34px; height: 12px; border: 1px solid var(--hairline-strong); border-radius: 2px; }
-.sheenb__secsum { font-size: 11px; font-weight: 400; color: var(--ink-mute); }
-.sheenb__secbody { display: none; flex-direction: column; gap: 8px; padding: 2px 12px 14px 30px; }
-.sheenb__sec.is-open .sheenb__secbody { display: flex; }
-/* Кнопки переключателя - по ширине своего текста: поровну поделённая ширина
-   выпускала «ВЫРЕЗАТЬ» и «ВЫСОКОЕ» за рамку кнопки */
-.sheenb .seg { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; row-gap: 4px; }
-.sheenb .seg + .sheenb__val { flex: 1 0 auto; }
-.sheenb .seg button { flex: 0 0 auto; padding: 6px 10px; }
-.sheenb .sheenb__streak button { flex: 0 0 28px; padding: 6px 0; }
+.sheenb__lbl { font-size: 12.5px; color: var(--ink-soft); }
+.sheenb__rowctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.sheenb__rowctl .slider { flex: 1; min-width: 60px; }
+.sheenb__num { width: 58px; flex: none; }
+.sheenb__rowctl .fxform__own { margin-left: 0; }
 .sheenb__thumb { width: 76px; height: 46px; object-fit: contain; background: #000; }
-.sheenb__thumb[hidden] { display: none; }
-.sheenb__colour { display: flex; flex-direction: column; gap: 8px; }
-.sheenb__colour .lwarp__note:empty { display: none; }
-.sheenb__colour .lwarp__grad { margin-left: 140px; }
-.sheenb__gradtoggle { margin-left: auto; }
+/* Цвет, который игра рядом с другими слоями не покажет */
+.sheenb .swatch.is-lost { position: relative; opacity: .5; }
+.sheenb .swatch.is-lost::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to top right, transparent 46%, var(--accent) 46% 54%, transparent 54%);
+}
+.sheenb__grad { margin-left: 130px; }
+.sheenb__grad .lwarp__note:empty { display: none; }
+.sheenb__tuning > summary { padding: 8px 0; cursor: pointer; }
+.sheenb__tuning > summary:hover { color: var(--ink); }
+.sheenb__tuning > .sheenb__row { margin-top: 12px; }
+.sheenb__tiles .sheenf__pic { font-size: 11px; color: #d8d5cf; }
+.sheenb__tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 
 /* Циферблат направления */
 .sheenb__dial { display: flex; align-items: center; gap: 10px; }
@@ -226,51 +197,15 @@
 .sheenb__dialarrow path { fill: var(--accent); }
 .sheenb__dialhub { fill: var(--ink); }
 
-/* Время прохода */
-.sheenb__card:has(.sheenb__ruler) { --tl-name: 140px; }
-.sheenb__card:has(.sheenb__ruler) .sheenb__cardbody { gap: 5px; }
-.sheenb__ruler {
-  display: grid; grid-template-columns: var(--tl-name) minmax(0, 1fr);
-  height: 18px; cursor: ew-resize;
-}
-.sheenb__rulertrack { position: relative; border-bottom: 1px solid var(--hairline-strong); }
-.sheenb__tick {
-  position: absolute; bottom: 0; height: 5px;
-  border-left: 1px solid var(--hairline-strong);
-  font-size: 10px; color: var(--ink-mute);
-}
-.sheenb__tick.is-major { height: 9px; padding-left: 3px; line-height: 0; }
-.sheenb__lanes { position: relative; display: flex; flex-direction: column; gap: 5px; }
-.sheenb__tlrow {
-  display: grid; grid-template-columns: var(--tl-name) minmax(0, 1fr);
-  align-items: center; font-size: 12.5px; color: var(--ink-soft);
-}
-.sheenb__tlrow.is-active { color: var(--ink); }
-.sheenb__tlname { display: flex; align-items: center; gap: 7px; cursor: pointer; overflow: hidden; white-space: nowrap; }
-.sheenb__tlname .sheenb__glyph { width: 15px; height: 15px; }
-.sheenb__track { position: relative; height: 22px; background: var(--bg); border-radius: 2px; }
-.sheenb__span {
-  position: absolute; top: 3px; bottom: 3px;
-  border: 1px solid rgba(0, 0, 0, .35); border-radius: 2px;
-  opacity: .55; cursor: grab; touch-action: none;
-}
-.sheenb__tlrow.is-active .sheenb__span { opacity: 1; box-shadow: 0 0 0 1px var(--accent); }
-.sheenb__span.is-off { opacity: .2; }
-.sheenb__handle { position: absolute; top: -3px; bottom: -3px; width: 9px; cursor: ew-resize; }
-.sheenb__handle--l { left: -5px; }
-.sheenb__handle--r { right: -5px; }
-.sheenb__playhead {
-  position: absolute; top: 0; bottom: 0; width: 2px;
-  background: var(--accent); pointer-events: none;
-}
-.sheenb__playhead[hidden] { display: none; }
-.sheenb__acts { padding-top: 2px; }
-.sheenb__del { margin-right: auto; color: var(--ink-mute); }
-.sheenb__del[hidden], .sheenb .ask__acts [hidden] { display: none; }
-.fxpick__own-patterns { display: contents; }
-.fxpick__builder { border-style: dashed; }
-/* Узкое окно: колонки друг под другом, а не друг на друге */
+/* Низ */
+.sheenb__acts { align-items: center; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.sheenb__quality { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.sheenb__quality .sheenb__val { margin-left: 6px; }
+.sheenb__quality .sheenb__lbl { margin-right: 4px; }
+
+/* Узкое окно: колонки друг под другом, прокрутка общая */
 @media (max-width: 900px) {
-  .sheenb__main { grid-template-columns: minmax(0, 1fr); }
-  .sheenb__colour .lwarp__grad { margin-left: 0; }
+  .sheenb__main { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .sheenb__col { overflow: visible; }
+  .sheenb__acts { flex-wrap: wrap; }
 }

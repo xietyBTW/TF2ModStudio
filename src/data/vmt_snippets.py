@@ -1,5 +1,5 @@
 """
-Готовые VMT-сниппеты для меню «Готовые эффекты» в редакторе и справочник
+Готовые VMT-сниппеты для вкладки «Эффекты» в редакторе и справочник
 $-параметров для подсказок и списка «Справочник»
 
 Сниппеты отформатированы с одним табом отступа - рассчитаны на вставку
@@ -353,39 +353,54 @@ def param_reference(lang: str = "en") -> list:
 
 # Готовые эффекты
 # Структура: {категория: [(подпись, текст_сниппета, пояснение)]}
-# Сниппет None - шаблон, заменяющий ВЕСЬ документ (VMT_FULL_TEMPLATES).
 # Блок "Proxies" в сниппете вливается в уже существующий блок документа:
 # материал читает только первый "Proxies", и второй молча не работал бы
 
 VMT_SNIPPETS = {
-    "Эффекты": [
+    # Текст собирает src/services/vmt_effects.py по выбранным значениям,
+    # поэтому сниппет здесь пустой
+    "С настройками": [
+        (
+            "Цвет блеска киллстрика",
+            "",
+            "Свой цвет и узор",
+        ),
+        (
+            "Цвет свечения крита",
+            "",
+            "Отдельно для RED и BLU",
+        ),
+        (
+            "Призрачная оболочка",
+            "",
+            "Полупрозрачная, светятся края",
+        ),
+        (
+            "Стекло",
+            "",
+            "Сквозь оружие видно мир с искажением",
+        ),
+    ],
+    "Поверхность": [
         (
             "Свечение",
             '"$selfillum" "1"',
-            "Части текстуры светятся в темноте. Маска - альфа текстуры: белое светится.",
+            "Светится белое в альфе текстуры",
         ),
         (
             "Блики как у металла",
             '"$phong" "1"\n\t"$phongexponent" "20"\n\t"$phongboost" "1"\n\t"$phongfresnelranges" "[.25 .5 1]"',
-            "Блестящие блики. exponent - резкость, boost - яркость.",
+            "Блестящие блики",
         ),
         (
             "Подсветка контура",
             '"$rimlight" "1"\n\t"$rimlightexponent" "4"\n\t"$rimlightboost" "2"',
-            "Светлая кайма по краю модели, как у стоковых предметов. Нужны блики ($phong).",
+            "Светлая кайма по краю, нужны блики",
         ),
         (
             "Отражение",
             '"$envmap" "env_cubemap"\n\t"$envmaptint" "[.3 .3 .3]"',
-            "Отражает окружение. $envmaptint - сила отражения.",
-        ),
-        (
-            "Второй слой (detail)",
-            '"$detail" "effects/tiledfire/fireLayeredSlowTiled512"\n'
-            '\t"$detailscale" "8"\n'
-            '\t"$detailblendmode" "5"\n'
-            '\t"$detailblendfactor" "1"',
-            "Вторая текстура поверх основной. Режим: 0 - затемнить/осветлить, 1 - прибавить, 5 - светится, 8 - умножить.",
+            "Отражает окружение",
         ),
         (
             "Австралий - золотой металл",
@@ -401,173 +416,144 @@ VMT_SNIPPETS = {
             '\t"$rimlightexponent" "50"\n'
             '\t"$rimlightboost" "0"\n'
             '\t"$halflambert" "1"',
-            "Блеск как у австралиевого оружия Valve. Цвет даёт ваша текстура - перекрасьте её в золото.",
+            "Блеск золота, цвет даёт ваша текстура",
         ),
     ],
     "Прозрачность": [
         (
             "Плавная прозрачность",
             '"$translucent" "1"',
-            "Прозрачность по альфа-каналу текстуры.",
+            "По альфе текстуры",
         ),
         (
             "Вырезать по альфе",
             '"$alphatest" "1"',
-            "Резкая прозрачность: тёмное в альфе исчезает. Для сеток и листвы.",
-        ),
-        (
-            "Светится поверх фона",
-            '"$additive" "1"',
-            "Цвет прибавляется к фону: чёрное невидимо, светлое светится.",
+            "Резкие края, для решёток и листвы",
         ),
         (
             "Видно с обеих сторон",
             '"$nocull" "1"',
-            "Рисует обе стороны полигонов.",
-        ),
-    ],
-    "Анимация": [
-        (
-            "Покадровая анимация",
-            '"$frame" "0"\n'
-            '\t"Proxies"\n'
-            '\t{\n'
-            '\t\t"AnimatedTexture"\n'
-            '\t\t{\n'
-            '\t\t\t"animatedtexturevar" "$basetexture"\n'
-            '\t\t\t"animatedtextureframenumvar" "$frame"\n'
-            '\t\t\t"animatedtextureframerate" "24"\n'
-            '\t\t}\n'
-            '\t}',
-            "Проигрывает кадры многокадровой текстуры. 24 - кадров в секунду.",
-        ),
-        (
-            "Прокрутка текстуры",
-            '"Proxies"\n'
-            '\t{\n'
-            '\t\t"TextureScroll"\n'
-            '\t\t{\n'
-            '\t\t\t"texturescrollvar" "$basetexturetransform"\n'
-            '\t\t\t"texturescrollrate" "0.5"\n'
-            '\t\t\t"texturescrollangle" "90"\n'
-            '\t\t}\n'
-            '\t}',
-            "Текстура бесконечно едет в сторону: конвейеры, потоки энергии.",
-        ),
-    ],
-    "Краска TF2": [
-        (
-            # Как у Valve: ItemTintColor отдаёт (0 0 0), пока предмет не
-            # покрашен (econ_wearable.cpp), поэтому цвет идёт через
-            # SelectFirstIfNonZero с запасным $colortint_base. Прямо в $color2
-            # непокрашенный предмет выходил бы чёрным по маске
-            "Краска из игры",
-            '"$blendtintbybasealpha" "1"\n'
-            '\t"$blendtintcoloroverbase" "0"\n'
-            '\t"$colortint_base" "{255 255 255}"\n'
-            '\t"$colortint_tmp" "[0 0 0]"\n'
-            '\t"Proxies"\n'
-            '\t{\n'
-            '\t\t"ItemTintColor"\n'
-            '\t\t{\n'
-            '\t\t\t"resultVar" "$colortint_tmp"\n'
-            '\t\t}\n'
-            '\t\t"SelectFirstIfNonZero"\n'
-            '\t\t{\n'
-            '\t\t\t"srcVar1" "$colortint_tmp"\n'
-            '\t\t\t"srcVar2" "$colortint_base"\n'
-            '\t\t\t"resultVar" "$color2"\n'
-            '\t\t}\n'
-            '\t}',
-            "Предмет красится краской из инвентаря там, где альфа текстуры белая. Без краски - цвет $colortint_base.",
-        ),
-    ],
-    # Эффекты с настройками: текст собирает src/services/vmt_effects.py по
-    # выбранным значениям (сниппет здесь пустой). «Каркас» - обычный флаг:
-    # `$wireframe` есть в таблице флагов materialsystem.dll игры, между
-    # `$halflambert` и `$allowalphatocoverage`, как MATERIAL_VAR_WIREFRAME
-    "Особые материалы": [
-        (
-            "Призрачная оболочка",
-            "",
-            "Оружие становится полупрозрачной светящейся оболочкой: видно "
-            "только отражение с яркими краями. Цвет и отражение - на выбор. "
-            "Нужны отражения в игре: при mat_specular 0 оружие не видно совсем.",
-        ),
-        (
-            "Стекло",
-            "",
-            "Середина или всё оружие становится стеклом, сквозь которое видно "
-            "мир с искажением - как плащ шпиона. Текстура материала остаётся.",
-        ),
-        (
-            "Цвет блеска киллстрика",
-            "",
-            "Свой цвет блеска Killstreak вместо цвета набора. Можно радугу, "
-            "готовый или свой узор, блеск всегда, даже без киллстрика. "
-            "Видно только вам.",
-        ),
-        (
-            "Цвет свечения крита",
-            "",
-            "Свой цвет свечения оружия под критами, отдельно для RED и BLU. "
-            "Видно только вам.",
-        ),
-        (
-            "Каркас",
-            '"$wireframe" "1"',
-            "Модель рисуется сеткой рёбер. Текстура и цвет остаются. Как именно "
-            "выглядит в игре, стоит проверить: флаг редкий.",
-        ),
-    ],
-    "Заменить весь материал": [
-        (
-            "VertexLitGeneric (базовый)",
-            None,
-            "Стандартный материал модели. Заменяет весь VMT.",
-        ),
-        (
-            "UnlitGeneric (без освещения)",
-            None,
-            "Материал без освещения: всегда одинаково яркий. Заменяет весь VMT.",
-        ),
-        (
-            "Хром / зеркало",
-            None,
-            "Сильно отражающий металл. Заменяет весь VMT.",
+            "Рисует и изнанку полигонов",
         ),
     ],
 }
 
+#: Окно их больше не предлагает, но в работах они стоят: редактор узнаёт их
+#: и снимает целиком, а не россыпью ключей
+VMT_RETIRED = [
+    (
+        "Второй слой (detail)",
+        '"$detail" "effects/tiledfire/fireLayeredSlowTiled512"\n'
+        '\t"$detailscale" "8"\n'
+        '\t"$detailblendmode" "5"\n'
+        '\t"$detailblendfactor" "1"',
+        "",
+    ),
+    (
+        "Светится поверх фона",
+        '"$additive" "1"',
+        "",
+    ),
+    (
+        "Покадровая анимация",
+        '"$frame" "0"\n'
+        '\t"Proxies"\n'
+        '\t{\n'
+        '\t\t"AnimatedTexture"\n'
+        '\t\t{\n'
+        '\t\t\t"animatedtexturevar" "$basetexture"\n'
+        '\t\t\t"animatedtextureframenumvar" "$frame"\n'
+        '\t\t\t"animatedtextureframerate" "24"\n'
+        '\t\t}\n'
+        '\t}',
+        "",
+    ),
+    (
+        "Прокрутка текстуры",
+        '"Proxies"\n'
+        '\t{\n'
+        '\t\t"TextureScroll"\n'
+        '\t\t{\n'
+        '\t\t\t"texturescrollvar" "$basetexturetransform"\n'
+        '\t\t\t"texturescrollrate" "0.5"\n'
+        '\t\t\t"texturescrollangle" "90"\n'
+        '\t\t}\n'
+        '\t}',
+        "",
+    ),
+    (
+        # Как у Valve: ItemTintColor отдаёт (0 0 0), пока предмет не
+        # покрашен (econ_wearable.cpp), поэтому цвет идёт через
+        # SelectFirstIfNonZero с запасным $colortint_base. Прямо в $color2
+        # непокрашенный предмет выходил бы чёрным по маске
+        "Краска из игры",
+        '"$blendtintbybasealpha" "1"\n'
+        '\t"$blendtintcoloroverbase" "0"\n'
+        '\t"$colortint_base" "{255 255 255}"\n'
+        '\t"$colortint_tmp" "[0 0 0]"\n'
+        '\t"Proxies"\n'
+        '\t{\n'
+        '\t\t"ItemTintColor"\n'
+        '\t\t{\n'
+        '\t\t\t"resultVar" "$colortint_tmp"\n'
+        '\t\t}\n'
+        '\t\t"SelectFirstIfNonZero"\n'
+        '\t\t{\n'
+        '\t\t\t"srcVar1" "$colortint_tmp"\n'
+        '\t\t\t"srcVar2" "$colortint_base"\n'
+        '\t\t\t"resultVar" "$color2"\n'
+        '\t\t}\n'
+        '\t}',
+        "",
+    ),
+    (
+        "Каркас",
+        '"$wireframe" "1"',
+        "",
+    ),
+]
+
+
+def known_snippets() -> list:
+    """Все эффекты, что редактор узнаёт в материале: [(ключ, сниппет, пояснение)]"""
+    return [item for items in VMT_SNIPPETS.values() for item in items] + VMT_RETIRED
+
+
+#: Предупреждение в форме эффекта: (ru, en)
+VMT_NOTES = {
+    "Цвет блеска киллстрика": ("Видно только вам.", "Only you see it."),
+    "Цвет свечения крита": ("Видно только вам.", "Only you see it."),
+    "Призрачная оболочка": (
+        "Нужны отражения в игре: при mat_specular 0 оружие не видно совсем.",
+        "Needs reflections in game: with mat_specular 0 the weapon is not visible at all."),
+}
+
+#: Подпись, если она не совпадает с ключом: ключ менять нельзя, по нему ищут эффект
+VMT_LABELS_RU = {"Цвет блеска киллстрика": "Блеск киллстрика"}
+
 # Английские подписи меню: {русская подпись или категория: английская}
 VMT_SNIPPETS_EN = {
-    "Эффекты": "Effects",
+    "С настройками": "With settings",
+    "Поверхность": "Surface",
     "Прозрачность": "Transparency",
-    "Анимация": "Animation",
-    "Краска TF2": "TF2 paint",
-    "Заменить весь материал": "Replace the whole material",
-    "Особые материалы": "Special materials",
-    "Призрачная оболочка": ("Ghost shell", "The weapon becomes a translucent glowing shell: only the reflection with bright edges is visible. Pick the color and reflection. Needs reflections in game: with mat_specular 0 the weapon is not visible at all."),
-    "Стекло": ("Glass", "The middle or the whole weapon turns into glass that distorts the world behind it, like the Spy's cloak. The material's texture stays."),
-    "Цвет блеска киллстрика": ("Killstreak sheen color", "Your own Killstreak sheen color instead of the kit color. Rainbow, a ready or your own pattern, or a sheen always, even without a killstreak. Only you see it."),
-    "Цвет свечения крита": ("Crit glow color", "Your own crit glow color on the weapon, separately for RED and BLU. Only you see it."),
-    "Каркас": ("Wireframe", "The model is drawn as a mesh of edges. Texture and color stay. Worth checking in game: the flag is rare."),
-    "Свечение": ("Glow", "Parts of the texture glow in the dark. The mask is the texture's alpha: white glows."),
-    "Блики как у металла": ("Metal highlights", "Shiny highlights. exponent is sharpness, boost is brightness."),
-    "Подсветка контура": ("Rim light", "A light rim along the model's edge, like stock items. Needs highlights ($phong)."),
-    "Отражение": ("Reflection", "Reflects the surroundings. $envmaptint is the reflection strength."),
-    "Второй слой (detail)": ("Detail layer", "A second texture on top of the main one. Mode: 0 darken/lighten, 1 add, 5 glow, 8 multiply."),
-    "Австралий - золотой металл": ("Australium gold", "Shine like Valve's Australium weapons. Color comes from your texture, so repaint it gold."),
-    "Плавная прозрачность": ("Smooth transparency", "Transparency from the texture's alpha channel."),
-    "Вырезать по альфе": ("Cut out by alpha", "Hard transparency: dark alpha disappears. For grates and foliage."),
-    "Светится поверх фона": ("Glow over background", "Color is added to what's behind: black is invisible, bright glows."),
-    "Видно с обеих сторон": ("Visible from both sides", "Draws both sides of polygons."),
-    "Покадровая анимация": ("Frame animation", "Plays the frames of a multi-frame texture. 24 is frames per second."),
-    "Прокрутка текстуры": ("Scrolling texture", "The texture keeps sliding: conveyors, energy streams."),
-    "Краска из игры": ("In-game paint", "The item takes paint from the inventory where the texture alpha is white. Unpainted, it uses $colortint_base."),
-    "VertexLitGeneric (базовый)": ("VertexLitGeneric (basic)", "The standard model material. Replaces the whole VMT."),
-    "UnlitGeneric (без освещения)": ("UnlitGeneric (unlit)", "A material without lighting: always equally bright. Replaces the whole VMT."),
-    "Хром / зеркало": ("Chrome / mirror", "Highly reflective metal. Replaces the whole VMT."),
+    "Цвет блеска киллстрика": ("Killstreak sheen", "Your own color and pattern"),
+    "Цвет свечения крита": ("Crit glow color", "Separately for RED and BLU"),
+    "Призрачная оболочка": ("Ghost shell", "Translucent, with glowing edges"),
+    "Стекло": ("Glass", "The world shows through, distorted"),
+    "Свечение": ("Glow", "White in the texture's alpha glows"),
+    "Блики как у металла": ("Metal highlights", "Shiny highlights"),
+    "Подсветка контура": ("Rim light", "A light rim along the edge, needs highlights"),
+    "Отражение": ("Reflection", "Reflects the surroundings"),
+    "Австралий - золотой металл": ("Australium gold", "Golden shine, the color comes from your texture"),
+    "Плавная прозрачность": ("Smooth transparency", "From the texture's alpha"),
+    "Вырезать по альфе": ("Cut out by alpha", "Hard edges, for grates and foliage"),
+    "Видно с обеих сторон": ("Visible from both sides", "Draws the back of polygons too"),
+    "Второй слой (detail)": "Detail layer",
+    "Светится поверх фона": "Glow over background",
+    "Покадровая анимация": "Frame animation",
+    "Прокрутка текстуры": "Scrolling texture",
+    "Краска из игры": "In-game paint",
+    "Каркас": "Wireframe",
 }
 
 # Сниппеты-СЛИЯНИЯ: не вставляются под курсор, а правят документ - у ключа,
@@ -580,33 +566,4 @@ VMT_MERGE_REMOVES = {
     "Австралий - золотой металл": [
         "$phongexponenttexture", "$phongexponentfactor", "$phongalbedotint",
     ],
-    # Флаг - на место своего, если уже стоит (второй такой ключ только путал бы)
-    "Каркас": [],
-}
-
-# Полные шаблоны (категория «Заменить весь материал» - заменяют весь документ)
-VMT_FULL_TEMPLATES = {
-    "VertexLitGeneric (базовый)": (
-        '"VertexLitGeneric"\n'
-        '{\n'
-        '\t"$basetexture" "path/to/texture"\n'
-        '}\n'
-    ),
-    "UnlitGeneric (без освещения)": (
-        '"UnlitGeneric"\n'
-        '{\n'
-        '\t"$basetexture" "path/to/texture"\n'
-        '\t"$translucent" "1"\n'
-        '}\n'
-    ),
-    "Хром / зеркало": (
-        '"VertexLitGeneric"\n'
-        '{\n'
-        '\t"$basetexture" "path/to/texture"\n'
-        '\t"$envmap" "env_cubemap"\n'
-        '\t"$envmaptint" "[1 1 1]"\n'
-        '\t"$normalmapalphaenvmapmask" "1"\n'
-        '\t"$envmapcontrast" "1"\n'
-        '}\n'
-    ),
 }

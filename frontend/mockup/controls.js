@@ -20,6 +20,7 @@ import { sel, applyToolsMenu } from './catalog.js';
 import { buildParams, checkName } from './build.js';
 import { openMaterialMaps } from './maps.js';
 import { openVmtEditor } from './vmt.js';
+import { refreshVmtMark } from './vmt-mark.js';
 import { applyView, markEditedStyles, cardTitle } from './preview.js';
 import { syncParts } from './parts.js';
 import { syncNormal } from './normals.js';
@@ -424,6 +425,7 @@ async function syncWork() {
 export async function restoreBadges() {
   const badges = await api.textureBadges();
   for (const [material, badge] of Object.entries(badges)) markBadge(material, badge);
+  refreshVmtMark();
   await syncWork();
 }
 

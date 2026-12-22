@@ -339,6 +339,8 @@ export const vmtApplyEffect  = (key, values, text, game) => call('vmt_apply_effe
 export const sheenBuilderSchema = () => cached('sheen_builder_schema', { lang: lang() });
 export const sheenPatterns   = () => call('sheen_patterns_list', {});
 export const sheenPresetThumbs = () => call('sheen_preset_thumbs', {});
+export const sheenPatternThumbs = () => call('sheen_pattern_thumbs', {});
+export const sheenEffectPreview = (pattern, length) => call('sheen_effect_preview', { pattern, length });
 export const sheenPatternLoad = (pattern_id) => call('sheen_pattern_load', { pattern_id });
 export const sheenPatternPreview = (spec, length, full) =>
   call('sheen_pattern_preview', { spec, length, full });
@@ -393,6 +395,7 @@ export const resetVmt     = (material) => call('reset_vmt', { material });
 // Без шестерёнки: правка уходит во все материалы предмета
 export const saveVmtAll   = (material, content, before, original, materials) =>
   call('save_vmt_all', { material, content, before, original, materials });
+export const vmtEdited    = (materials) => call('vmt_edited', { materials });
 export const resetVmtAll  = (materials) => call('reset_vmt_all', { materials });
 // full - собрать сцену целиком: страница просит это, когда дорожки не
 // легли (сцены в кадре не оказалось). Обычная смена анимации идёт без

@@ -44,7 +44,7 @@ def is_cold(hexc: str) -> bool:
     return r <= _NO_RED or r < 0.5 * max(g, b)
 
 
-def _needs(layer: dict) -> Set[str]:
+def needs(layer: dict) -> Set[str]:
     """Каким гаммам нужны цвета слоя, пусто - слой цвета не несёт"""
     if not layer.get("on", True) or layer.get("blend") in ("mask", "cut"):
         return set()
@@ -65,12 +65,12 @@ def classify(spec: dict) -> Dict[str, object]:
     Returns:
         {"palette": WARM|COLD, "lost": [номера слоёв, невидимых в игре]}
     """
-    needs = [_needs(layer) for layer in spec.get("layers") or []]
-    cold = sum(1 for n in needs if COLD in n and WARM not in n)
-    warm = sum(1 for n in needs if WARM in n and COLD not in n)
+    asked = [needs(layer) for layer in spec.get("layers") or []]
+    cold = sum(1 for n in asked if COLD in n and WARM not in n)
+    warm = sum(1 for n in asked if WARM in n and COLD not in n)
     palette = COLD if cold > warm else WARM
     other = WARM if palette == COLD else COLD
-    return {"palette": palette, "lost": [i for i, n in enumerate(needs) if other in n]}
+    return {"palette": palette, "lost": [i for i, n in enumerate(asked) if other in n]}
 
 
 def tint(palette: str, bright: float) -> Tuple[float, float, float]:

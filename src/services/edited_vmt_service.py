@@ -21,7 +21,7 @@ import threading
 from contextlib import contextmanager
 from typing import Callable, Dict, Iterable, Optional
 
-from src.domain.preview.vmt_edits import VmtEdits
+from src.domain.preview.vmt_edits import VmtEdits, without_stub
 from src.shared.constants import DirectoryPaths
 from src.shared.logging_config import get_logger
 
@@ -187,6 +187,7 @@ class EditedVMTService:
                 if os.path.isfile(orig):
                     with open(orig, encoding='utf-8', errors='replace') as f:
                         edits.origs[key] = f.read()
+                edits.texts[key] = moved[key] = without_stub(edits.texts[key], edits.origs.get(key))
                 if remove:
                     os.remove(vmt)
                     if os.path.isfile(orig):

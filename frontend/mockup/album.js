@@ -82,6 +82,7 @@ export function sync(index) {
     lastMat = frames[i].dataset.mat || '';
     wearCard(lastMat);
   }
+  document.dispatchEvent(new Event('album:changed'));
 }
 
 export function goTo(i, smooth = true) {

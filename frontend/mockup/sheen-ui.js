@@ -1,19 +1,10 @@
 /*
  * Общие кирпичики конструктора блеска (sheen-builder.js): узлы, кнопки,
- * карточки, значки слоёв, CSS-фон слоя и циферблат угла.
+ * CSS-фон слоя и циферблат угла.
  */
 
 import * as api from './api.js';
 import { t } from './i18n.js';
-
-//: Значки слоёв - простые линии, цвет берут от текста
-const GLYPHS = {
-  stripe: '<path d="M5 18 9 4M10 18 14 4M15 18 19 4"/>',
-  flash: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
-  sparkle: '<path d="M12 3v18M3 12h18M7 7l10 10M17 7 7 17" stroke-width="1"/><circle cx="12" cy="12" r="2"/>',
-  clouds: '<path d="M7 17h10a4 4 0 0 0 0-8 5 5 0 0 0-9.6 1.5A3.3 3.3 0 0 0 7 17z"/>',
-  image: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/>',
-};
 
 export function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -22,31 +13,12 @@ export function el(tag, className, text) {
   return node;
 }
 
-export function glyph(kind) {
-  const span = el('span', 'sheenb__glyph');
-  span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" `
-    + `stroke-linecap="round" stroke-linejoin="round">${GLYPHS[kind] || ''}</svg>`;
-  return span;
-}
-
 export const button = (text, className = 'textbtn textbtn--sm', title = '') => {
   const b = el('button', className, text);
   b.type = 'button';
   if (title) b.title = title;
   return b;
 };
-
-/** Карточка: заголовок (и действия справа) над содержимым */
-export function card(title, ...actions) {
-  const box = el('section', 'sheenb__card');
-  const head = el('div', 'sheenb__cardhead');
-  head.append(el('h3', 'sheenb__cardtitle', title), ...actions);
-  const content = el('div', 'sheenb__cardbody');
-  box.append(head, content);
-  return { box, head, content };
-}
-
-export const clone = (v) => JSON.parse(JSON.stringify(v));
 
 /** CSS-фон слоя: один цвет, градиент или сама картинка (для образца и шкалы времени) */
 export function fillCss(layer) {

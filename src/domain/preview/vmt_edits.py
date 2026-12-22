@@ -15,8 +15,27 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Dict, Optional
+
+#: Путь-заглушка из шаблонов версий 0.9 и 0.10 («Хром / зеркало»): в игре такой
+#: текстуры нет, и модель с ней фиолетовая
+_STUB = 'path/to/texture'
+_STUB_LINE = re.compile(rf'^([ \t]*"?\$basetexture"?[ \t]+)"?{_STUB}"?[^\n]*\n?', re.I | re.M)
+
+_BASE = re.compile(r'^[ \t]*"?\$basetexture"?[ \t]+"?([^"\s]+)', re.I | re.M)
+
+
+def without_stub(text: str, original: Optional[str]) -> str:
+    """Правка с текстурой из оригинала на месте заглушки. Оригинала нет -
+    строка убирается, и сборка ставит текстуру мода сама"""
+    if not _STUB_LINE.search(text):
+        return text
+    base = _BASE.search(original or '')
+    if not base or base.group(1).lower() == _STUB:
+        return _STUB_LINE.sub('', text)
+    return _STUB_LINE.sub(lambda m: f'{m.group(1)}"{base.group(1)}"\n', text)
 
 
 @dataclass
@@ -37,6 +56,7 @@ class VmtEdits:
         self.texts = {str(k): str(v) for k, v in (edits.get('vmt_edits') or {}).items() if v}
         self.origs = {str(k): str(v) for k, v in (edits.get('vmt_origs') or {}).items()
                       if v and k in self.texts}
+        self.texts = {k: without_stub(v, self.origs.get(k)) for k, v in self.texts.items()}
 
     def clear(self) -> None:
         self.texts = {}

@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Set, Tuple
 
-from src.data.vmt_snippets import VMT_MERGE_REMOVES, VMT_SNIPPETS
+from src.data.vmt_snippets import VMT_MERGE_REMOVES, known_snippets
 from src.services import vmt_effects as fx
 from src.services import vmt_first
 from src.services.vmt_spread import drop_key, set_key, top_keys
@@ -38,8 +38,7 @@ _ENTRY = re.compile(r'^[ \t]*"?([\w]+)"?(?:\s|//[^\n]*)*\{', re.MULTILINE)
 
 
 def _snippets() -> Dict[str, str]:
-    return {key: text for items in VMT_SNIPPETS.values() for key, text, _hint in items
-            if text}
+    return {key: text for key, text, _hint in known_snippets() if text}
 
 
 def _split(snippet: str) -> Tuple[Dict[str, Tuple[str, str]], List[Tuple[str, str]]]:
@@ -114,7 +113,7 @@ def effects(text: str, game: str) -> List[str]:
         if stands(key, text, game):
             found.append(key)
             owned[key] = set(_split(snippet)[0])
-    names = [key for items in VMT_SNIPPETS.values() for key, _t, _h in items]
+    names = [key for key, _t, _h in known_snippets()]
     shown = [k for k in found
              if not any(o != k and owned[k] and owned[k] < owned[o] for o in found)]
     return sorted(shown, key=names.index)

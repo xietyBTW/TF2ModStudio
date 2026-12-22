@@ -222,6 +222,8 @@ def get_cached_decompile(
         # Cache hit - обновляем mtime записи, чтобы LRU-эвикция
         # (enforce_cache_limit) считала её свежеиспользованной
         touch(entry_dir)
+        # Запись могла сделать другая копия приложения уже после нашей описи
+        _index_put(entry_dir, meta)
 
         logger.info(f"Кэш декомпила: {weapon_key} - пропускаем extraction + decompile")
         return str(entry_dir)

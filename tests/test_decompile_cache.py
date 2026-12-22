@@ -238,6 +238,16 @@ class DecompileCacheTests(unittest.TestCase):
             dc.clear_cache("c_test")
             self.assertIsNone(dc.find_cached_qc_for_weapon("c_test"))
 
+    def test_entry_of_another_process_gets_into_the_index(self):
+        vpk = _make_vpk(self.base)
+        decomp = _make_decompile_dir(self.base)
+        saved = Path(dc.save_to_cache("c_test", str(vpk), "models/c_test.mdl", str(decomp)))
+        dc.warm_index()
+        dc._index.pop(saved.name)
+        self.assertIsNone(dc.find_cached_qc_for_weapon("c_test"))
+        self.assertTrue(dc.get_cached_decompile("c_test", str(vpk), "models/c_test.mdl"))
+        self.assertTrue(dc.find_cached_qc_for_weapon("c_test"))
+
     def _restart(self):
         dc._index_root = None
 

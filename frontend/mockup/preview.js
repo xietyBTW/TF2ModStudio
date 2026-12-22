@@ -22,6 +22,7 @@ import { hideWarpaint, warpaintPreview } from './warpaint.js';
 import { closeParts, bindParts, syncParts } from './parts.js';
 import { updateDockSummary } from './build.js';
 import { refreshNormal } from './normals.js';
+import { bindCharmsViewer, showCharmsButton } from './charms.js';
 import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
   from './custom-model.js';
 import { syncInspect } from './inspect.js';
@@ -93,6 +94,7 @@ export function clearPreview() {
   // И команды: над пустым кадром «RED / BLU» шапки переключали бы ничто
   document.querySelectorAll('.teams .tag:not(#paint)').forEach((b) => { b.hidden = true; });
   syncInspect({}, false);
+  showCharmsButton({});
   forgetHatClass();
   showHatClasses(null);
   // Части считаны по ПРОШЛОЙ модели: у новой под тем же номером другой кусок
@@ -212,6 +214,7 @@ export async function showModel(ev) {
                            b.cx, b.cy, b.cz, b.scale, 0, ev.pose || null);
     bindParts(w);
     bindFitViewer(w);
+    bindCharmsViewer(w);
     say('');                            // модель на экране - подпись убираем
 
     // Материалы могли приехать раньше, чем OBJ попал в сцену: тогда они легли
@@ -444,6 +447,7 @@ export function applyView(st) {
 
   showBodygroups(st.bodygroups || []);
   showFestive(st);
+  showCharmsButton(st);
 
   // «Убрать свою модель» - только когда своя геометрия (оружия или
   // гирлянды) и правда стоит. Без неё замена была билетом в один конец

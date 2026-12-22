@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="style-parts.css">
 <link rel="stylesheet" href="style-viewport.css">
 <link rel="stylesheet" href="style-warpaint.css">
+<link rel="stylesheet" href="style-charms.css">
 <link rel="stylesheet" href="style-dock.css">
 <link rel="stylesheet" href="style-vmt.css">
 <link rel="stylesheet" href="style-settings.css">
@@ -350,6 +351,59 @@
           <button class="btn--primary wpanel__apply" type="button" disabled>Нанести</button>
         </div>
       </aside>
+      <!-- Брелки: панель на месте альбома, как War Paint - модель справа
+           видна, и каждая правка сразу висит на ней. Физику подвеса
+           приложение считает по его длине само -->
+      <aside class="cpanel" id="charmspanel" hidden aria-label="Брелки">
+        <header class="wpanel__head">
+          <div>
+            <p class="label">Брелки</p>
+            <p class="wpanel__sub">Висят на оружии и качаются, как в игре</p>
+          </div>
+          <button class="textbtn textbtn--sm" type="button" id="charms-close">Готово</button>
+        </header>
+        <div class="cpanel__screen" id="charms-picker" hidden>
+          <div class="cpanel__pin">
+            <div class="cpanel__seg cpanel__tabs" role="tablist"><button class="tag" type="button" data-tab="shapes">Фигуры</button><button class="tag" type="button" data-tab="own">Мои</button><button class="tag" type="button" data-tab="game">Игровые</button></div>
+            <button class="textbtn textbtn--sm" type="button" id="charms-pick-back">Назад</button>
+          </div>
+          <div class="cpanel__tab" data-tab="game">
+            <input class="input cpanel__search" id="charms-q" type="search" placeholder="Название предмета">
+            <div class="cpanel__seg cpanel__kinds"><button class="tag" type="button" data-kind="hats">Шапки</button><button class="tag" type="button" data-kind="medals">Медали</button><button class="tag" type="button" data-kind="weapons">Оружие</button><button class="tag" type="button" data-kind="props">Реквизит</button></div>
+          </div>
+          <div class="cpanel__tab" data-tab="own">
+            <button class="cpanel__add" type="button" id="charms-file"><i>+</i><span>Выбрать или перетащить файл модели</span></button>
+            <p class="cpanel__note">OBJ, GLB или SMD. Текстуры к OBJ находит только выбор файла</p>
+          </div>
+          <div class="cpanel__recent" id="charms-recent" hidden>
+            <p class="label">Недавние</p>
+            <div class="cpanel__recentrow"></div>
+          </div>
+          <div class="cpanel__tiles" id="charms-tiles" aria-label="Модели брелка"></div>
+          <p class="cpanel__note" id="charms-tiles-note"></p>
+        </div>
+        <div class="cpanel__rows" id="charms-rows" role="listbox" aria-label="Брелки"></div>
+        <button class="cpanel__add" type="button" id="charms-add"><i>+</i><span>Добавить брелок</span></button>
+        <div class="cpanel__props" id="charms-props" hidden>
+          <p class="cpanel__warn" id="charms-note" role="status" hidden></p>
+          <div class="cpanel__line"><span>Подвес</span><div class="cpanel__seg" data-field="hanger"><button class="tag" type="button" data-v="chain">Цепочка</button><button class="tag" type="button" data-v="cord">Шнурок</button><button class="tag" type="button" data-v="ring">Кольцо</button><button class="tag" type="button" data-v="none">Без</button></div></div>
+          <label class="cpanel__line" data-for="hanger"><span>Длина</span><input type="range" data-field="length" min="0.3" max="20" step="0.1"><output></output></label>
+          <label class="cpanel__line"><span>Размер</span><input type="range" data-field="size" min="0.1" max="3" step="0.05"><output></output></label>
+          <label class="cpanel__line" data-for="hanger"><span>Цвет подвеса</span><input class="cpanel__color" type="color" data-field="hanger_color"></label>
+          <label class="cpanel__line" data-for="color"><span>Цвет брелка</span><input class="cpanel__color" type="color" data-field="pendant_color"></label>
+          <div class="cpanel__line" id="charms-textures" title="Картинку можно бросить и прямо на брелок в кадре" hidden><span>Текстуры</span><div class="cpanel__swatches"></div></div>
+          <div class="cpanel__line"><span>Качание</span><div class="cpanel__seg" id="charms-swing"><button class="tag" type="button" data-v="calm">Спокойное</button><button class="tag" type="button" data-v="normal">Обычное</button><button class="tag" type="button" data-v="live">Живое</button></div></div>
+          <details class="cpanel__fine">
+            <summary>Тонкая настройка</summary>
+            <label class="cpanel__line" title="Тяжёлый брелок провисает и качается медленнее"><span>Тяжесть</span><input type="range" data-field="weight" min="0" max="1" step="0.01"><output></output></label>
+            <label class="cpanel__line" title="Насколько быстро брелок отзывается на движение"><span>Живость</span><input type="range" data-field="liveliness" min="0" max="1" step="0.01"><output></output></label>
+            <p class="cpanel__note" id="charms-slow" hidden>На таком коротком подвесе быстрее качаться не будет</p>
+            <label class="cpanel__line" title="Как быстро брелок перестаёт качаться"><span>Успокоение</span><input type="range" data-field="settle" min="0" max="1" step="0.01"><output></output></label>
+            <label class="cpanel__line" data-for="model" title="Сколько треугольников оставить у модели: меньше - легче мод"><span>Детали</span><input type="range" data-field="detail" min="100" max="5000" step="100"><output></output></label>
+            <p class="cpanel__note" id="charms-stats"></p>
+          </details>
+        </div>
+      </aside>
       <div class="half__bar">
         <div class="mattabs"></div>
       </div>
@@ -526,6 +580,28 @@
             <!-- На своей модели гирлянда висит как на стоковой, пока её не
                  подогнали: так её и повесит игра, огоньки мимо -->
             <span class="vtools__dot" id="decorfit-dot" hidden></span>
+          </button>
+        </div>
+        <!-- Подвеска выбранного брелка: инструмент гизмо, точка, толчок.
+             Видна, пока открыта панель брелков -->
+        <div class="vdock vdock--tools" id="charmtools" hidden>
+          <button class="ptools__btn" type="button" data-tool="translate" title="Сдвинуть подвеску (G)" aria-label="Сдвинуть подвеску">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12M6.2 3.8 8 2l1.8 1.8M6.2 12.2 8 14l1.8-1.8M3.8 6.2 2 8l1.8 1.8M12.2 6.2 14 8l-1.8 1.8"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" data-tool="rotate" title="Повернуть подвеску (R)" aria-label="Повернуть подвеску">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2v3h-3"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" data-tool="scale" title="Размер подвески (S)" aria-label="Размер подвески">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5h5v5h-5zM9 2.5h4.5V7M13.5 2.5 9 7"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" id="charms-reset" title="Подвеска снова висит ровно" aria-label="Сбросить положение подвески">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H5M5.5 3.5 3 6l2.5 2.5"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" id="charms-move" title="Переставить брелок в другую точку" aria-label="Переставить брелок">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14Z"/><circle cx="8" cy="6.5" r="1.6"/></svg>
+          </button>
+          <button class="ptools__btn" type="button" id="charms-shake" title="Встряхнуть" aria-label="Встряхнуть">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v6M5.8 8h4.4v4.4H5.8zM2.5 5.5 1.5 8l1 2.5M13.5 5.5l1 2.5-1 2.5"/></svg>
           </button>
         </div>
         <!-- Анимации от первого лица. Список приходит от воркера, кнопки -
@@ -1038,6 +1114,8 @@
                видна у всех, а не только у владельца праздничного предмета -->
           <button class="textbtn textbtn--sm" id="makefestive" hidden
                   title="Вшить гирлянду в модель: в игре она будет на обычном оружии">Сделать праздничным</button>
+          <button class="textbtn textbtn--sm" id="charms" hidden
+                  title="Повесить на оружие брелки: они качаются, как в игре">Брелки</button>
           <button class="textbtn textbtn--sm" id="parts" data-cond="parts">Разделить на части</button>
         </div>
       </div>

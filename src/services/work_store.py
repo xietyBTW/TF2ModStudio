@@ -205,6 +205,12 @@ def _own_paths(edits: Dict[str, object], files_dir: Path) -> Dict[str, object]:
     out['part_models'] = {part: own for part, smd in (edits.get('part_models') or {}).items()
                           if (own := _own_part_model(smd, files_dir))}
 
+    if edits.get('charms'):
+        # Свои картинки брелка; сама модель живёт в «Моих брелках» (charms/library)
+        out['charms'] = [{**c, 'textures': {m: own for m, p in (c.get('textures') or {}).items()
+                                            if (own := _own_file(p, files_dir))}}
+                         for c in edits['charms'] if isinstance(c, dict)]
+
     maps: Dict[str, dict] = {}
     for mat, by_id in (edits.get('texture_maps') or {}).items():
         clean = {}
@@ -397,6 +403,9 @@ def _prune(edits: Dict[str, object]) -> Dict[str, object]:
     if 'part_models' in edits:
         edits['part_models'] = {part: smd for part, smd in (edits['part_models'] or {}).items()
                                 if smd and os.path.isfile(smd)}
+    for charm in edits.get('charms') or ():
+        if isinstance(charm, dict) and charm.get('textures'):
+            charm['textures'] = {m: p for m, p in charm['textures'].items() if os.path.isfile(p)}
     return edits
 
 

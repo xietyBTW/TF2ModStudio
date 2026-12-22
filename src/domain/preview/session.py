@@ -53,7 +53,7 @@ EDIT_FIELDS = (
     # такая же правка, как своя геометрия предмета
     'decor_fit', 'decor_bends', 'decor_models', 'decor_wrapped', 'decor_baked',
     # Своя модель снаряда в оружии - та же правка геометрии
-    'part_models', 'vmt_edits',
+    'part_models', 'vmt_edits', 'charms',
 )
 
 
@@ -125,6 +125,8 @@ class PreviewSession:
     #: Снаряд, заряженный в оружие (граната Loch-n-Load, ракета сигнальной):
     #: скелет и материал игровые, треугольники свои (with_part_models)
     part_models: Dict[str, str] = field(default_factory=dict)
+    #: Брелки на оружии: словари charms.model.Charm, точка в осях модели
+    charms: List[dict] = field(default_factory=list)
     #: Карточки показанной гирлянды (`deco:<вид>/<материал>`). Пусто - гирлянда
     #: выключена: её правки остаются в работе, но в альбоме их не видно
     decor_cards: List[str] = field(default_factory=list)
@@ -816,6 +818,7 @@ class PreviewSession:
             'decor_wrapped': dict(self.decor_wrapped),
             'decor_baked': self.decor_baked,
             'part_models': dict(self.part_models), **self.vmt.as_edits(),
+            'charms': [dict(c) for c in self.charms],
         }
 
     def part_material_names(self) -> List[str]:
@@ -950,6 +953,7 @@ class PreviewSession:
         self.decor_baked = str(edits.get('decor_baked') or '')
         self.part_models = {str(part): str(smd) for part, smd
                             in (edits.get('part_models') or {}).items() if smd}
+        self.charms = [dict(c) for c in edits.get('charms') or () if isinstance(c, dict)]
         self.vmt.apply(edits)
 
     def forget_user_edits(self) -> None:
@@ -982,6 +986,7 @@ class PreviewSession:
         self.decor_wrapped = {}
         self.decor_baked = ''
         self.part_models = {}
+        self.charms = []
 
     # Частичные сбросы (у каждого есть своя половина в виджетах панели)
 
@@ -1114,6 +1119,7 @@ class PreviewSession:
         self.decor_wrapped = {}
         self.decor_baked = ''
         self.part_models = {}
+        self.charms = []
         self.decor_cards = []
         self.textures.decor_stock = {}
         self.per_mesh_active = False

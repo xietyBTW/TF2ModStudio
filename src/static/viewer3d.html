@@ -287,6 +287,7 @@ import { buildSoldierGroup } from './js/viewer/soldier.js';
 import { SRC_FACE_MAP, buildSkyCube } from './js/viewer/skybox.js';
 import { snapshotWaiter as _snapshotWaiter } from './js/viewer_snapshot.js';
 import { layItem as _layItem } from './js/viewer_lay.js';
+import { createCharmLayer as _createCharmLayer } from './js/viewer_charms.js';
 
 // Что было на window до модуля: в конце отличаем свой API от чужого
 const _globalsBefore = new Set(Object.keys(window));
@@ -943,6 +944,10 @@ const _fire = _createFire(THREE, { requestRender, each: fn => {
 } });
 window.setFireOverlay = spec => _fire.set(spec);
 window.fireDebug = () => ({ active: _fire.active(), level: _fire.level() });
+// Брелки: Rig от Python, качание тем же шагом, что в игре (js/viewer_charms.js)
+const _charms = _createCharmLayer(THREE, { scene, model: () => currentModel, skinned: () => _skinned,
+  firstPerson: () => !!_viewRig, crit: () => _isCritHitMode, canvas: renderer.domElement,
+  hits: e => _hitsAt(_ndcFromEvent(e)), win: window, requestRender, camera, orbit: controls, TransformControls, fly: _flyCamera });
 
 // Карта нормалей (превью галки «Normal Map»)
 //
@@ -3374,6 +3379,7 @@ function animate() {
   const delta = _animClock.getDelta();
   if (_skinned && _skinned.mixer) _skinned.mixer.update(delta);
   _updateSkinnedHidden(_skinned);
+  const swinging = _charms.step(delta);
   // Флаги берём до шага: последний шаг перелёта их снимает, а кадр нужен
   const moving = !!(_camFly || _fitTween);
   const playing = !!(_skinned && _skinned.action && !_skinned.action.paused);
@@ -3387,7 +3393,7 @@ function animate() {
   controls.update();
   // Инспектор - только у обычной модели (не CritHIT); модели не стало - гаснет
   if (_inspectMode && (!currentModel || _isCritHitMode)) _setInspectMode(false);
-  if (!(_renderQueued || moving || playing)) return;
+  if (!(_renderQueued || moving || playing || swinging)) return;
   _renderQueued = false;
   renderer.render(scene, camera);
 }

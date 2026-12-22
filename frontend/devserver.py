@@ -58,6 +58,10 @@ _FILE_ROOTS = [
     (data_dir() / "work").resolve(),
     # Значки классов из игры (окно выбора классов) - только эта папка кэша
     (data_dir() / "cache" / "class_icons").resolve(),
+    # Картинки подвесок брелков: игровые VTF и свои текстуры, переведённые в PNG
+    (data_dir() / "cache" / "charms").resolve(),
+    # «Мои брелки»: миниатюры и картинки своих моделей
+    (data_dir() / "charms").resolve(),
 ]
 
 

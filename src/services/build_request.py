@@ -69,6 +69,8 @@ class BuildRequest:
     # без .smd: SMD человека}. Сборка подставляет её без вопроса, и
     # без своей модели оружия тоже (VpkModelPipeline._apply_model_replacement)
     part_models: Optional[Dict[str, str]] = None
+    # Брелки на оружии: словари charms.model.Charm, вшиваются в меш оружия
+    charms: Optional[List[dict]] = None
     panel_extra_textures: Optional[Dict[str, Any]] = None
     # Материалы «Прочего» на странице: убер/зомби-варианты из $texturegroup, у
     # которых нашлась игровая текстура. Что человек видел карточкой - про то

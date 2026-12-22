@@ -290,6 +290,8 @@ class BuildEditor:
             # Своя модель снаряда в оружии: на игровой модели и на своей
             part_models=(dict(self._host.preview.part_models) or None
                          if not self._host.preview.custom_vpk_mode else None),
+            charms=([c for c in self._host.preview.charms if c.get('visible', True)] or None
+                    if not self._host.preview.custom_vpk_mode else None),
             # Части-материалы: у игровой и у своей модели (у мода из VPK
             # номера треугольников превью - чужие)
             part_materials=(images.parts or None
@@ -527,6 +529,8 @@ class BuildEditor:
             found.append('model')
         if p.part_models:
             found.append('part_models')       # своя модель снаряда в оружии
+        if any(c.get('visible', True) for c in p.charms):
+            found.append('charms')
         if p.part_materials:
             found.append('part_materials')
         if t.force_team:

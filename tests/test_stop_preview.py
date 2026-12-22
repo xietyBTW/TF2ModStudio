@@ -15,7 +15,7 @@ from src.app.session import AppSession
 def test_stop_preview_stops_model_and_scene_workers():
     session = AppSession.__new__(AppSession)
     workers = ("controller", "skins", "vpk_mod", "skybox", "viewmodel", "taunt", "death")
-    for name in (*workers, "decor"):
+    for name in (*workers, "decor", "charms"):
         setattr(session, name, Mock())
 
     assert session.stop_preview() == {"stopped": True}
@@ -23,6 +23,7 @@ def test_stop_preview_stops_model_and_scene_workers():
     for name in workers:
         getattr(session, name).stop.assert_called_once_with()
     session.decor.forget.assert_called_once_with()
+    session.charms.forget.assert_called_once_with()
 
 
 def _open_sky(session, _tmp_path):

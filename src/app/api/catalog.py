@@ -397,6 +397,8 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         # насмешки - мировые модели: `kind_of` зовёт их оружием (pipeline тот
         # же), но вида от первого лица у них нет, и вкладка вела в ошибку
         'first_person': held_weapon and not worn_only,
+        # Брелок висит по позе рук: низ берётся из анимаций от первого лица
+        'charms': held_weapon and not worn_only,
         # Насмешка: персонаж играет тонт с реквизитом. Есть только у самого
         # реквизита - у оружия своего тонта нет, а у шапки нет и реквизита
         'taunt': category_of_mode(mode) == 'taunt',

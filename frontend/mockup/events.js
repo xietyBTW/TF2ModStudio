@@ -14,6 +14,7 @@ import { plural } from './util.js';
 import { dockFx } from './buildfx.js';
 import { ask } from './ask.js';
 import { showReport } from './diagnostics.js';
+import { showCharms } from './charms.js';
 import { showFailure } from './fail.js';
 import { askForModel } from './build.js';
 import { showCpModel } from './particles/points.js';
@@ -104,6 +105,11 @@ api.subscribe((ev) => {
       break;
     case 'festive_failed':
       festiveFailed();
+      break;
+
+    // Брелки - тот же Rig, что вшивает сборка, качает их вьювер
+    case 'charms_scene':
+      showCharms(ev);
       break;
 
     case 'game_integrity':

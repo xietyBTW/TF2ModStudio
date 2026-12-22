@@ -608,21 +608,10 @@ class VPKService:
             # Игровой tf2_textures_dir.vpk - резолвим один раз (RED-оригинал
             # и извлечение оригинального VMT, гирлянды)
             tf2_textures_vpk = TF2Paths.resolve_textures_vpk(r.tf2_root_dir)
-            # «Сделать праздничным»: гирлянда - в меш оружия до компиляции
-            from src.services import decor_bake
-            baked = decor_bake.bake_entry(r.decor_builds)
-            if baked and r.model_ready_path:
-                # Готовую модель не перекомпилировать - вшить некуда
-                baked = None
-                if hasattr(ctx, 'warn'):
-                    ctx.warn('Гирлянда не вшита: модель оружия готовая (MDL)')
-            if baked:
-                decor_bake.bake(
-                    ctx, baked, qc_path, weapon_key, misc_vpk=tools.tf2_misc_vpk,
-                    textures_vpk=tf2_textures_vpk, studiomdl_exe=tools.studiomdl_exe,
-                    tf_dir=tools.tf_dir, size=r.size, format_type=r.format_type,
-                    flags=r.flags or [], vtf_options=r.vtf_options or {},
-                    bypass_prefix=bypass_prefix)
+            # «Сделать праздничным» и брелки - в меш оружия до компиляции
+            from src.services.weapon_bake import bake_into_weapon
+            bake_into_weapon(ctx, r, qc_path, weapon_key, tools, tf2_textures_vpk,
+                             bypass_prefix)
 
             # Стадия 6: компиляция модели в фоне, текстуры параллельно
             compile_thread, compile_exc = VpkModelPipeline._start_model_compile(
@@ -1128,7 +1117,7 @@ class VPKService:
             or r.panel_blu_textures or r.replace_model_enabled
             or r.model_ready_path or r.custom_vpk_source_path
             or weapon_maps or r.skin_build_data or r.force_team
-            or r.hat_style_builds or r.part_models)
+            or r.hat_style_builds or r.part_models or r.charms)
 
     @staticmethod
     def _build_decor_only_vpk(ctx, r: BuildRequest, weapon_key: str, t: dict,

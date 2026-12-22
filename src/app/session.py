@@ -21,6 +21,7 @@ from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
 from src.app.bodygroups_editor import BodygroupsEditor
+from src.app.charms_editor import CharmsEditor
 from src.app.build_editor import BuildEditor
 from src.app.custom_model_editor import CustomModelEditor
 from src.app.decor_editor import DecorEditor
@@ -170,6 +171,8 @@ class AppSession:
         self._after_model: List[Any] = []
         #: Гирлянда поверх оружия (праздничная версия / фестивайзер)
         self.decor = DecorEditor(self)
+        #: Брелки на оружии (charms_editor)
+        self.charms = CharmsEditor(self)
         #: Модели показанной шапки: {класс: mdl}. Пусто у обычной шапки - у неё
         #: одна модель на всех. Нужны сборке: мультиклассовая шапка собирается
         #: сразу под все выбранные классы
@@ -353,6 +356,7 @@ class AppSession:
                   pose=(item_pose_hint.for_weapon(self._shown_weapon()) or item_pose_hint.worn_custom(
                       self.preview.weapon_key, getattr(self, '_mode', ''),
                       bool(self.preview.custom_smd_path))) if obj_path else None)
+        self.charms.refresh()
 
     def _fail(self, error: str) -> None:
         """
@@ -1472,6 +1476,7 @@ class AppSession:
         else:
             self.parts.recompose_slots(painted)
         self.decor.reshow(was_decor, lang)
+        self.charms.refresh()
         if shell_moved:
             self._reload_item(lang)
 
@@ -1580,6 +1585,7 @@ class AppSession:
         elif had_parts:
             self._reload_item(lang)        # свои модели состояний и основной части
         self.decor.reshow(was_decor, lang)
+        self.charms.refresh()
         return self.view_state()
 
     def keep_work(self) -> Dict[str, Any]:
@@ -1602,6 +1608,7 @@ class AppSession:
         if not self.custom_model.restore(lang) and self.preview.part_models:
             self._reload_item(lang)        # свои модели состояний и основной части
         self.decor.reshow(was_decor, lang)
+        self.charms.refresh()
         # Вместе с правками вернулись и снимки соседних стилей - пометить
         return {**self.view_state(), 'edited_styles': sorted(self._hat_styles)}
 
@@ -2172,6 +2179,7 @@ class AppSession:
                      self.viewmodel, self.taunt, self.death):
             work.stop()
         self.decor.forget()
+        self.charms.forget()
         return {'stopped': True}
 
     def _leave_item(self) -> None:

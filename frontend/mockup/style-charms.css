@@ -1,0 +1,170 @@
+/* Брелки: панель на месте альбома, как War Paint (style-warpaint.css).
+   Модель справа на виду: каждая правка сразу висит на ней */
+.half--flat.is-charms > :not(.cpanel) { display: none !important; }
+.half--flat.is-charms { overflow: hidden; }
+.cpanel {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; gap: 12px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.cpanel[hidden] { display: none; }
+
+/* Список: миниатюра подвески, название, вид подвеса и длина */
+.cpanel__rows { display: flex; flex-direction: column; gap: 2px; }
+.cpanel__row {
+  display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: center;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  background: none; color: var(--ink-soft); text-align: left; cursor: pointer;
+  transition: background var(--dur), border-color var(--dur), color var(--dur);
+}
+.cpanel__row:hover { background: var(--surface); color: var(--ink); }
+.cpanel__row[aria-selected="true"] { background: var(--chosen); border-color: var(--ink); color: var(--chosen-ink); }
+.cpanel__row[aria-selected="true"] .cpanel__src,
+.cpanel__row[aria-selected="true"] .cpanel__act { color: color-mix(in srgb, var(--chosen-ink) 65%, transparent); }
+.cpanel__thumb { width: 40px; height: 40px; background: var(--viewport); display: grid; place-items: center; }
+.cpanel__thumb svg { width: 30px; height: 30px; overflow: visible; }
+.cpanel__row.is-off > .cpanel__thumb, .cpanel__row.is-off > .cpanel__text { opacity: .45; }
+.cpanel__text { min-width: 0; }
+.cpanel__name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpanel__src { font: 10px var(--mono); color: var(--ink-mute); }
+.cpanel__x {
+  width: 26px; height: 26px; padding: 0; border: 0; background: none;
+  color: var(--ink-mute); font-size: 16px; cursor: pointer;
+  transition: color var(--dur);
+}
+.cpanel__x:hover { color: var(--ink); }
+
+/* Действия строки: у выбранной все, у остальных под мышью. У скрытого
+   брелка глаз виден всегда */
+.cpanel__acts { display: flex; }
+.cpanel__act {
+  width: 24px; height: 26px; padding: 0; border: 0; background: none;
+  display: grid; place-items: center;
+  color: var(--ink-mute); cursor: pointer; opacity: 0;
+  transition: color var(--dur), opacity var(--dur);
+}
+.cpanel__act svg { width: 14px; height: 14px; fill: none; stroke: currentColor; }
+.cpanel__row:hover .cpanel__act, .cpanel__row:focus-within .cpanel__act,
+.cpanel__row[aria-selected="true"] .cpanel__act, .cpanel__act[data-act="off"] { opacity: 1; }
+.cpanel__act:hover { color: var(--ink); }
+.cpanel__row[aria-selected="true"] .cpanel__act:hover { color: var(--chosen-ink); }
+
+/* Добавить: пунктир, пока ждёт щелчка по модели - акцентом */
+.cpanel__add {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 11px 10px;
+  border: 1px dashed var(--hairline-strong); background: none;
+  color: var(--ink-soft); font-size: 12px; text-align: left; cursor: pointer;
+  transition: border-color var(--dur), color var(--dur);
+}
+.cpanel__add:hover, .cpanel__add.is-active { border-color: var(--accent); color: var(--ink); }
+.cpanel__add i {
+  width: 20px; height: 20px; flex: none;
+  border: 1px solid currentColor; display: grid; place-items: center; font-style: normal;
+}
+.cpanel__add.is-active i { animation: cpanel-wait 1.2s ease-in-out infinite; }
+@keyframes cpanel-wait { 50% { border-color: var(--accent); color: var(--accent); } }
+
+.cpanel__props { border-top: 1px solid var(--hairline); padding-top: 6px; }
+.cpanel__props[hidden] { display: none; }
+/* Строка: подпись, ручка, число - столбцами одной ширины */
+.cpanel__line {
+  display: grid; grid-template-columns: 92px 1fr 52px; gap: 12px; align-items: center;
+  margin: 8px 0; font-size: 12px; color: var(--ink-soft);
+}
+.cpanel__line output { font: 11px var(--mono); color: var(--ink); text-align: right; }
+.cpanel__line input[type="range"] {
+  appearance: none; -webkit-appearance: none;
+  width: 100%; height: 18px; margin: 0; background: none; cursor: pointer;
+}
+.cpanel__line input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: var(--hairline-strong); }
+.cpanel__line input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 3px; height: 11px; margin-top: -5px;
+  border: 0; background: var(--ink);
+  transition: transform var(--dur), background var(--dur);
+}
+.cpanel__line input[type="range"]:active::-webkit-slider-thumb { transform: scaleY(1.4); background: var(--accent); }
+.cpanel__seg { display: flex; grid-column: span 2; }
+.cpanel__seg .tag { flex: 1; padding-left: 0; padding-right: 0; margin-left: -1px; }
+.cpanel__seg .tag:first-child { margin-left: 0; }
+.cpanel__color {
+  width: 22px; height: 18px; padding: 0;
+  border: 1px solid var(--hairline-strong); background: none; cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+}
+.cpanel__color::-webkit-color-swatch-wrapper { padding: 0; }
+.cpanel__color::-webkit-color-swatch { border: none; }
+.cpanel__pin { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 12px; }
+.cpanel__note { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--ink-mute); }
+.cpanel__pin .cpanel__note { margin: 0; }
+
+.cpanel__warn {
+  margin: 8px 0; padding: 8px 10px;
+  border-left: 2px solid var(--accent); background: var(--surface);
+  color: var(--ink-soft); font-size: 12px; line-height: 1.45;
+}
+.cpanel__warn[hidden], .cpanel__note[hidden] { display: none; }
+.cpanel__fine { margin-top: 14px; border-top: 1px solid var(--hairline); padding-top: 10px; }
+.cpanel__fine summary { font-size: 12px; color: var(--ink-mute); cursor: pointer; transition: color var(--dur); }
+.cpanel__fine summary:hover, .cpanel__fine[open] summary { color: var(--ink); }
+
+/* Картинки подвески-модели: квадрат на материал, своя - с крестиком */
+.cpanel__swatches { grid-column: span 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.cpanel__swatch { position: relative; }
+.cpanel__swatch > button:first-child {
+  display: block; width: 34px; height: 34px; padding: 0;
+  border: 1px solid var(--hairline-strong);
+  background: var(--viewport) center / cover; cursor: pointer;
+}
+.cpanel__swatch > button:first-child:hover, .cpanel__swatch.is-own > button:first-child { border-color: var(--ink); }
+.cpanel__swatch .cpanel__x {
+  position: absolute; top: -6px; right: -6px; width: 16px; height: 16px;
+  background: var(--surface); font-size: 12px; line-height: 1;
+}
+
+/* Свойства проявляются, когда выбрали брелок */
+.cpanel__props.is-new { animation: cpanel-rise 320ms cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes cpanel-rise { from { opacity: 0; transform: translateY(8px); } }
+[data-motion="off"] .cpanel__props,
+[data-motion="off"] .cpanel__add i { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .cpanel__props, .cpanel__add i { animation: none; }
+}
+
+/* Экран выбора подвески: на месте списка, плитки как в каталоге */
+.cpanel__screen { display: flex; flex-direction: column; gap: 10px; animation: cpanel-rise 240ms cubic-bezier(.2, .7, .2, 1) both; }
+.cpanel__screen[hidden], .cpanel__tab[hidden], .cpanel__rows[hidden], .cpanel__add[hidden], .cpanel__line[hidden] { display: none; }
+.cpanel__tabs { flex: 1; }
+.cpanel__tab { display: flex; flex-direction: column; gap: 8px; }
+.cpanel__search { width: 100%; }
+.cpanel__screen.is-drop { outline: 1px dashed var(--accent); outline-offset: 4px; }
+.cpanel__tilebox { position: relative; min-width: 0; }
+.cpanel__tilex { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; background: var(--surface); opacity: 0; }
+.cpanel__tilebox:hover .cpanel__tilex, .cpanel__tilex:focus-visible { opacity: 1; }
+.cpanel__tiles {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px;
+}
+.cpanel__tile {
+  display: flex; flex-direction: column; gap: 6px; align-items: stretch; width: 100%;
+  padding: 6px; border: 1px solid transparent; background: none;
+  color: var(--ink-soft); font-size: 11px; text-align: left; cursor: pointer;
+  transition: background var(--dur), border-color var(--dur), color var(--dur);
+}
+.cpanel__tile:hover { background: var(--surface); border-color: var(--hairline-strong); color: var(--ink); }
+.cpanel__tile .cpanel__thumb { width: 100%; height: auto; aspect-ratio: 1; }
+.cpanel__tile .cpanel__thumb svg { width: 60%; height: 60%; }
+.cpanel__tilename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Недавние: одним рядом без названий, чтобы не отодвигать сетку */
+.cpanel__recentrow { display: grid; grid-template-columns: repeat(6, minmax(0, 52px)); gap: 6px; margin-top: 6px; }
+.cpanel__recentrow .cpanel__tile { padding: 2px; }
+.cpanel__thumb .pick__icon { width: 100%; height: 100%; object-fit: contain; }
+[data-motion="off"] .cpanel__screen { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cpanel__screen { animation: none; } }
+
+/* Кнопки подвески в кадре стоят на месте подгонки. От первого лица гизмо нет:
+   там остаются «Переставить» и «Встряхнуть» */
+.viewport:has(#charmtools:not([hidden])) #vtools { display: none; }
+#charmtools .ptools__btn[hidden] { display: none; }
+[data-scene]:not([data-scene="item"]) #charmtools :is([data-tool], #charms-reset) { display: none; }

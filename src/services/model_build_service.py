@@ -68,7 +68,7 @@ class ModelBuildService:
                     "-o", os.path.abspath(out_dir)
                 ],
                 capture_output=True,
-                text=True,
+                text=True, errors='replace',
                 cwd=os.path.dirname(crowbar_decomp_exe),
                 creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=ToolTimeouts.DECOMPILE,
@@ -1151,7 +1151,7 @@ class ModelBuildService:
             result2 = subprocess.run(
                 [c for c in cmd if c != "-quiet"],
                 capture_output=True,
-                text=True,
+                text=True, errors='replace',
                 cwd=os.path.dirname(studiomdl_exe),
                 creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=ToolTimeouts.COMPILE,

@@ -85,10 +85,6 @@ class SameOriginTest(unittest.TestCase):
         self.assertFalse(devserver.DEV_CORS)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GoneClientTest(unittest.TestCase):
     """Страница ушла раньше ответа (перезагрузка): это не падение метода"""
 
@@ -110,3 +106,41 @@ class GoneClientTest(unittest.TestCase):
         with patch.dict(devserver.ALLOWED, {"ping_gone": lambda: 1}), \
                 self.assertNoLogs("tf2modstudio.frontend.server", level="ERROR"):
             h.do_POST()
+
+
+def _call(name, fn, body=b"{}"):
+    """Ответ сервера на вызов метода: (статус, тело)"""
+    import io
+    import json
+    from unittest.mock import patch
+
+    h = devserver.Handler.__new__(devserver.Handler)
+    h.path = f"/api/{name}"
+    h.headers = {"Host": "127.0.0.1:1", "Content-Length": str(len(body))}
+    h.rfile, h.wfile = io.BytesIO(body), io.BytesIO()
+    h.client_address = ("127.0.0.1", 0)
+    status = []
+    h.send_response = lambda code, *a: status.append(code)
+    h.send_header = h.end_headers = lambda *a, **k: None
+    with patch.dict(devserver.ALLOWED, {name: fn}):
+        h.do_POST()
+    return status[0], json.loads(h.wfile.getvalue())
+
+
+class MethodErrorTest(unittest.TestCase):
+    """Ошибка внутри метода обязана дойти до журнала"""
+
+    def test_type_error_inside_is_a_failure(self):
+        with self.assertLogs("tf2modstudio.frontend.server", level="ERROR"):
+            status, _ = _call("broken", lambda: None + 1)
+        self.assertEqual(status, 500)
+
+    def test_wrong_arguments_are_the_callers_fault(self):
+        with self.assertNoLogs("tf2modstudio.frontend.server", level="ERROR"):
+            status, body = _call("plain", lambda size: size, b'{"wrong": 1}')
+        self.assertEqual(status, 400)
+        self.assertIn("plain", body["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

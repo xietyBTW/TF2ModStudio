@@ -134,7 +134,7 @@ class PackagingService:
                 [str(vpk_tool), "-v", str(vpkroot_dir.resolve())],
                 cwd=str(vpkroot_parent),
                 capture_output=True,
-                text=True,
+                text=True, errors='replace',
                 creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=ToolTimeouts.VPK,
             )

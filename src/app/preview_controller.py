@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 from src.data import hat_skins
 from src.data.item_kinds import kind_of
@@ -492,7 +492,7 @@ class ViewmodelController:
             # Класс берём из режима: всеклассовое оружие принадлежит сразу
             # девяти классам, и в руках его надо показать у выбранного
             tf2_class=viewmodel_anims.class_from_mode(mode),
-            action=Action[action],
+            action=Action.__members__.get(action, Action.IDLE),
             # Рукава и перчатки у семи классов командные: на синей стороне
             # руки красит воркер, больше их красить некому
             team=self._session.textures.active_team,
@@ -643,7 +643,7 @@ class ViewmodelController:
             textures_vpk_path=textures_vpk,
             tf2_root=tf2_root,
             tf2_class=viewmodel_anims.class_from_mode(mode),
-            action=Action[action],
+            action=Action.__members__.get(action, Action.IDLE),
             clip_only=True,
             lang=lang,
         )

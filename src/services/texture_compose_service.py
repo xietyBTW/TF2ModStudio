@@ -16,9 +16,7 @@ import hashlib
 import math
 import os
 import struct
-import threading
 import zlib
-from collections import OrderedDict
 from dataclasses import dataclass, fields
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -27,6 +25,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 from src.services import fast_png
 from src.services.uv_wrap import draw_wrapped
+from src.shared.byte_lru import ByteLru
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -547,60 +546,18 @@ class _ApngWriter:
         self._chunk(b'IEND', b'')
 
 
-class _Lru:
-    """
-    Кэш с потолком по БАЙТАМ, а не по числу записей: окно слоя бывает и в
-    полсотни килобайт, и во всю текстуру (16 МБ на 2048²)
-
-    Под замком: склейка идёт вне замка сеанса, и два мазка подряд, печь сборки
-    и кадры анимации в 3D считают её в разных потоках одновременно
-    """
-
-    def __init__(self, budget: int):
-        self._items: "OrderedDict[object, Tuple[object, int]]" = OrderedDict()
-        self._budget = budget
-        self._used = 0
-        self._lock = threading.Lock()
-
-    def get(self, key):
-        with self._lock:
-            hit = self._items.get(key)
-            if hit is None:
-                return None
-            self._items.move_to_end(key)
-            return hit[0]
-
-    def put(self, key, value, size: int) -> None:
-        if size > self._budget:
-            return
-        with self._lock:
-            old = self._items.pop(key, None)
-            if old is not None:
-                self._used -= old[1]
-            self._items[key] = (value, size)
-            self._used += size
-            while self._used > self._budget:
-                _, (_, freed) = self._items.popitem(last=False)
-                self._used -= freed
-
-    def clear(self) -> None:
-        with self._lock:
-            self._items.clear()
-            self._used = 0
-
-
 def _bytes(image: Image.Image) -> int:
     return image.width * image.height * len(image.getbands())
 
 
 #: Маски частей между мазками. Геометрия части от мазка к мазку та же, а маску
 #: каждый раз растеризовали заново
-_MASKS = _Lru(96 * 1024 * 1024)
+_MASKS = ByteLru(96 * 1024 * 1024)
 #: Готовые окна слоёв (см. `_layer_keys`): мазок меняет обычно одну часть, и
 #: остальные слои из прошлой склейки годятся как есть
-_WINDOWS = _Lru(256 * 1024 * 1024)
+_WINDOWS = ByteLru(256 * 1024 * 1024)
 #: Раскодированные основы: PNG 2048² раскрывается ~0.1 с на каждый мазок
-_BASES = _Lru(96 * 1024 * 1024)
+_BASES = ByteLru(96 * 1024 * 1024)
 
 
 def clear_caches() -> None:

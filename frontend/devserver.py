@@ -16,7 +16,7 @@ Dev-сервер макета: статика плюс вызовы прикла
 
 from __future__ import annotations
 
-import functools
+import inspect
 import json
 import mimetypes
 import sys
@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent))
 
 from src.app import api  # noqa: E402  - после правки sys.path
+from src.shared.byte_lru import ByteLru  # noqa: E402
 from src.shared.foreground import page_request  # noqa: E402
 from src.shared.paths import data_dir  # noqa: E402
 
@@ -132,22 +133,28 @@ def _drop_alpha(path: Path) -> bytes:
     запоминается, пока файл не изменился
     """
     st = path.stat()
-    return _opaque_png(str(path), st.st_mtime_ns, st.st_size)
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    png = _opaque_pngs.get(key)
+    if png is None:
+        png = _opaque_png(path)
+        _opaque_pngs.put(key, png, len(png))
+    return png
 
 
-@functools.lru_cache(maxsize=24)
-def _opaque_png(path: str, _mtime_ns: int, _size: int) -> bytes:
+#: Шумная 2048 занимает 13 МБ: по числу записей кэш разрастался до 320 МБ
+_opaque_pngs = ByteLru(96 * 1024 * 1024)
+
+
+def _opaque_png(path: Path) -> bytes:
     import io
 
     from PIL import Image
 
+    from src.services import fast_png
+
     with Image.open(path) as im:
-        if im.mode in ("RGBA", "LA", "P"):
-            im = im.convert("RGB")
         buf = io.BytesIO()
-        # Файл живёт в памяти и уходит по локальному сокету: размер не важен,
-        # а сжатие по умолчанию втрое медленнее
-        im.save(buf, format="PNG", compress_level=1)
+        fast_png.save(im.convert("RGB"), buf)
         return buf.getvalue()
 
 
@@ -414,11 +421,14 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or 0)
             params = json.loads(self.rfile.read(length) or b"{}")
+            try:
+                inspect.signature(fn).bind(**params)
+            except TypeError as exc:          # не те аргументы - вина вызова
+                self._json({"error": f"{name}: {exc}"}, status=400)
+                return
             with page_request():
                 result = fn(**params)
             self._json({"result": result})
-        except TypeError as exc:              # не те аргументы - вина вызова
-            self._json({"error": f"{name}: {exc}"}, status=400)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             # Страница ушла раньше ответа (перезагрузка, смена раздела):
             # отвечать некому, и это не ошибка метода

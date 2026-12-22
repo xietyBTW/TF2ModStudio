@@ -56,6 +56,12 @@ def diff_systems(current: Dict[str, dict],
             out[name] = {"status": "added", "attrs": [], "modules": {},
                          "removed": {}, "children": False}
             continue
+        # Почти все системы файла как в игре, а сравнение словарей целиком
+        # в десятки раз быстрее разбора по модулям
+        if cur == ref:
+            out[name] = {"attrs": [], "modules": {}, "removed": {},
+                         "children": False, "status": "same"}
+            continue
         entry = {"attrs": _diff_attrs(cur.get("attrs") or {},
                                       ref.get("attrs") or {}),
                  "modules": {}, "removed": {}}

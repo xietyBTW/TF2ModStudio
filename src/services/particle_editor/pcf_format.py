@@ -4,7 +4,7 @@
 друге не знают, а этот модуль знают все"""
 
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from src.shared.logging_config import get_logger
 
@@ -49,57 +49,40 @@ def norm_mat(name: str, ext: str = ".vmt") -> str:
 
 # Конвертация атрибутов DMX -> JSON
 
-def attr_scalar_to_json(attr) -> Any:
-    """Значение скалярного атрибута -> JSON-совместимое значение"""
-    vt = attr.type
-    if vt is ValueType.COLOR:
-        c = attr.val_color
-        return [c.r, c.g, c.b, c.a]
-    if vt is ValueType.BOOL:
-        return attr.val_bool
-    if vt is ValueType.INTEGER:
-        return attr.val_int
-    if vt in (ValueType.FLOAT, ValueType.TIME):
-        return attr.val_float
-    if vt is ValueType.STRING:
-        return attr.val_str
-    return None
+def _color(attr) -> list:
+    c = attr.val_color
+    return [c.r, c.g, c.b, c.a]
 
 
-def attr_to_json(attr) -> Optional[dict]:
-    """Атрибут DMX -> {"t": тип, "v": значение} либо None для несериализуемых"""
-    vt = attr.type
-    if vt in (ValueType.ELEMENT, ValueType.BINARY, ValueType.MATRIX,
-              ValueType.QUATERNION):
-        return None
-    type_name = vt.name.lower()
-    if attr.is_array:
-        if vt is ValueType.FLOAT:
-            return {"t": "float_array", "v": list(attr.iter_float())}
-        if vt is ValueType.INTEGER:
-            return {"t": "int_array", "v": list(attr.iter_int())}
-        return None
-    if vt is ValueType.VEC3:
-        return {"t": "vec3", "v": list(attr.val_vec3)}
-    if vt is ValueType.VEC2:
-        return {"t": "vec2", "v": list(attr.val_vec2)}
-    if vt is ValueType.VEC4:
-        return {"t": "vec4", "v": list(attr.val_vec4)}
-    val = attr_scalar_to_json(attr)
-    if val is None and vt is not ValueType.STRING:
-        return None
-    return {"t": type_name, "v": val}
+#: {тип DMX: (имя типа в JSON, как прочитать значение)}. Элементы, матрицы и
+#: двоичные данные движку превью не нужны
+_SCALARS: Dict[Any, Tuple[str, Callable]] = {} if not SRCTOOLS_AVAILABLE else {
+    ValueType.COLOR: ("color", _color),
+    ValueType.BOOL: ("bool", lambda a: a.val_bool),
+    ValueType.INTEGER: ("integer", lambda a: a.val_int),
+    ValueType.FLOAT: ("float", lambda a: a.val_float),
+    ValueType.TIME: ("time", lambda a: a.val_float),
+    ValueType.STRING: ("string", lambda a: a.val_str),
+    ValueType.VEC2: ("vec2", lambda a: list(a.val_vec2)),
+    ValueType.VEC3: ("vec3", lambda a: list(a.val_vec3)),
+    ValueType.VEC4: ("vec4", lambda a: list(a.val_vec4)),
+}
+_ARRAYS: Dict[Any, Tuple[str, Callable]] = {} if not SRCTOOLS_AVAILABLE else {
+    ValueType.FLOAT: ("float_array", lambda a: list(a.iter_float())),
+    ValueType.INTEGER: ("int_array", lambda a: list(a.iter_int())),
+}
+_GROUP_KEYS = frozenset((*MODULE_GROUPS, "children"))
 
 
 def element_attrs_to_json(el) -> Dict[str, dict]:
     """Все скалярные атрибуты элемента -> {имя: {"t","v"}} (модульные группы пропускаются)"""
     out: Dict[str, dict] = {}
-    for key in el.keys():
-        if key in MODULE_GROUPS or key == "children":
+    for key, attr in zip(el.keys(), el.values()):
+        if key in _GROUP_KEYS:
             continue
-        j = attr_to_json(el[key])
-        if j is not None:
-            out[key] = j
+        found = (_ARRAYS if attr.is_array else _SCALARS).get(attr.type)
+        if found is not None:
+            out[key] = {"t": found[0], "v": found[1](attr)}
     return out
 
 

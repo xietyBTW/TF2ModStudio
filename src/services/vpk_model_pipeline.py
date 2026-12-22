@@ -9,7 +9,6 @@ extract-class из ``VPKService``; методы статические, внут
 копирование скомпилированных моделей - напрямую в ``ModelService``
 """
 
-import hashlib
 import os
 import tempfile
 import threading
@@ -25,7 +24,8 @@ from src.services.model_service import ModelService
 from src.services import smd_service
 from src.services.smd_service import SMDService
 from src.services.tf2_vpk_extract_service import TF2VPKExtractService
-from src.services.texture_build import game_source, panel_extras, style_maps
+from src.services.vmt_service import VMTService
+from src.services.texture_build import game_source
 from src.data.weapons import WEAPON_MDL_PATHS
 from src.data.item_kinds import kind_of
 from src.data.translations import tr
@@ -36,16 +36,10 @@ from src.shared.logging_config import get_logger
 logger = get_logger(__name__)
 
 
-def texture_slot_key(cdmaterials_path: str, material: str) -> str:
-    """
-    Ключ «куда ляжет файл текстуры»: папка обхода + имя материала
-
-    Нормализует слэши и регистр: путь приходит и в QC-виде (обратные слэши),
-    и в VPK-виде (прямые), а на диске это один и тот же файл
-    """
-    cd = (cdmaterials_path or "").replace(chr(92), "/").strip().strip("/")
-    name = (material or "").replace(chr(92), "/").strip("/")
-    return f"{cd}/{name}".lower()
+def materials_of(qc_path: str) -> List[str]:
+    """Материалы модели. Именно этот QC: рядом бывают другие (стили шапки, гирлянда)"""
+    return sorted({m for row in qc_skin_parser.parse_skin_layout(qc_path).all_rows for m in row},
+                  key=str.lower)
 
 
 class VpkModelPipeline:
@@ -351,6 +345,8 @@ class VpkModelPipeline:
         part_source_qc: str = "",
         part_names: Iterable[str] = (),
         style_cells: Optional[dict] = None,
+        textures_vpk: Optional[str] = None,
+        strip_paints: bool = False,
     ) -> None:
         """
         Собирает модель для остальных классов мультиклассовой шапки при замене модели
@@ -431,22 +427,22 @@ class VpkModelPipeline:
             f"{[(_cls_of(p) or Path(p).stem) for p in to_build]}"
         )
 
-        def one(mdl_rel: str) -> bool:
+        def one(mdl_rel: str) -> Optional[Tuple[str, List[str]]]:
             label = _cls_of(mdl_rel) or Path(mdl_rel).stem
             try:
-                VpkModelPipeline._class_hat_model(
+                return VpkModelPipeline._class_hat_model(
                     ctx, mdl_rel, label,
                     replace_model_smd_path if has_geometry else None,
                     keep_user_materials, tf2_misc_vpk, studiomdl_exe, tf_dir,
                     bypass_prefix, part_specs, part_source_qc, part_names, style_cells)
-                return True
             except Exception as exc:
                 logger.warning(
                     f"[HAT MULTI] класс {label}: ошибка сборки модели - класс останется "
                     f"с оригинальной моделью: {exc}", exc_info=True
                 )
-                return False
+                return None
 
+        other: list = []
         # Время классов уходит в studiomdl, а он однопоточный. Больше четырёх
         # сразу не быстрее
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix="hatcls") as pool:
@@ -455,6 +451,12 @@ class VpkModelPipeline:
                 emit_sub(-1, tr(language, 'build_sub_class_model', name=label))
                 if not built:
                     failed.append(label)
+                elif VpkModelPipeline._class_own_materials(
+                        ctx, *built, bypass_prefix, textures_vpk, tf2_misc_vpk, strip_paints):
+                    other.append(label)
+        if other:
+            ctx.warn(f"На этих классах у шапки свой материал, и он останется игровым: {', '.join(other)}. "
+                     "Для них соберите отдельный мод: оставьте в окне сборки только этот класс")
         if failed:
             ctx.warn(f"На этих классах шапка останется игровой: {', '.join(failed)}. "
                      "Их модели не собрались, причина в журнале")
@@ -465,9 +467,9 @@ class VpkModelPipeline:
         keep_user_materials: bool, tf2_misc_vpk: str, studiomdl_exe: str, tf_dir: str,
         bypass_prefix: str, part_specs: Optional[list], part_source_qc: str,
         part_names: Iterable[str], style_cells: Optional[dict],
-    ) -> None:
+    ) -> Tuple[str, List[str]]:
         """Модель одного класса шапки: распаковать, поправить, собрать, положить
-        в мод. Классы собираются одновременно, у каждого своя папка: имя файла
+        в мод. Возвращает её QC и игровые папки материалов. Классы собираются одновременно, у каждого своя папка: имя файла
         у них бывает одно на всех (items/<класс>/summer_shades.mdl)"""
         from src.services.material_plan import apply_style_cells
 
@@ -480,6 +482,7 @@ class VpkModelPipeline:
         qc_p = mds.decompile_into(wk, tf2_misc_vpk, [mdl_rel], str(decomp_d))
         if not qc_p or not os.path.exists(qc_p):
             raise FileNotFoundError("QC file not found")
+        cds = ModelBuildService.extract_all_cdmaterials_paths_from_qc(qc_p)
 
         # Вставляем геометрию пользователя в reference SMD ЭТОГО класса
         # (скелет/кости - класса, иначе bonemerge съедет). Без своей
@@ -518,6 +521,25 @@ class VpkModelPipeline:
         _sub = type('SubCtx', (), {'compile_dir': comp_d, 'vpkroot_dir': ctx.vpkroot_dir})()
         ModelService.copy_compiled_models_to_vpkroot(_sub, qc_p)
         logger.info(f"[HAT MULTI] модель класса {label} собрана и добавлена в мод")
+        return qc_p, cds
+
+    @staticmethod
+    def _class_own_materials(ctx, qc_path: str, cds: List[str], bypass_prefix: str,
+                             textures_vpk: Optional[str], misc_vpk: str, strip_paints: bool) -> bool:
+        """Материалы, которых у основной модели нет (кроссовки подрывника и
+        скаута лежат в разных папках), - игровым VMT, иначе они фиолетовые.
+        True, если таков главный материал"""
+        if not cds:
+            return False
+        patched = ModelBuildService.apply_cdmaterials_prefix(cds[0], bypass_prefix)
+        vtf_dir = ctx.vpkroot_dir / "materials" / patched.replace("\\", "/").strip("/")
+        kept = VpkModelPipeline.keep_untouched_materials(
+            qc_path, cds, vtf_dir, textures_vpk, misc_vpk,
+            str(Path(qc_path).parent / "orig_vmt"))
+        if strip_paints:
+            for name in kept:
+                VMTService.remove_paint_proxies(str(vtf_dir / f"{name}.vmt"))
+        return ModelBuildService.extract_texturegroup_filename(qc_path) in kept
 
     @staticmethod
     def _class_part_materials(ctx, part_specs, source_qc, qc_p, known, label,
@@ -545,150 +567,6 @@ class VpkModelPipeline:
             ctx.warn(f"Свои материалы частей не перенесены на модель класса {label}")
 
     @staticmethod
-    def _build_extra_style_models(
-        ctx,
-        hat_style_builds: list,
-        tf2_misc_vpk: str,
-        studiomdl_exe: str,
-        tf_dir: str,
-        language: str,
-        emit_sub,
-        size: Tuple[int, int],
-        format_type: str,
-        flags: List[str],
-        vtf_options: dict,
-        base_vmt_path: Path,
-        bypass_prefix: str = "console",
-        written_textures: Optional[dict] = None,
-        textures_vpk: Optional[str] = None,
-        template_cdmaterials: Optional[List[str]] = None,
-    ) -> None:
-        """
-        Собирает доп. ИЗМЕНЁННЫЕ стили-модели шапки - каждый со СВОЕЙ моделью и
-        СВОЕЙ текстурой в тот же VPK (накопленные пер-стилевые правки из UI)
-
-        Для каждого стиля и каждой его MDL:
-          1. декомпилируем MDL (с кэшем);
-          2. при наличии - вставляем геометрию пользователя (replace_smd) в
-             reference SMD этого стиля (скелет берём стиля);
-          3. патчим $cdmaterials под console\\ (чтобы модель нашла нашу текстуру);
-          4. компилируем и кладём модель в vpkroot по её $modelname;
-          5. пишем текстуру стиля {texture_filename}.vtf + .vmt по console-пути
-
-        Каждый стиль обычно несёт собственное имя текстуры из $texturegroup, так
-        что текстуры стилей не конфликтуют. Ошибки одного стиля не валят сборку
-        """
-        if not hat_style_builds:
-            return
-
-        written = dict(written_textures or {})
-        # Свои картинки открытого стиля уже в моде, игровые копии не в счёт
-        materials = ctx.vpkroot_dir / "materials"
-        read_texture = game_source.texture_reader(
-            ctx.vpkroot_dir, [textures_vpk, tf2_misc_vpk])
-        failed: list = []
-        for vtf in materials.rglob("*.vtf"):
-            if hashlib.sha1(vtf.read_bytes()).hexdigest() not in ctx.game_textures:
-                written.setdefault(texture_slot_key(
-                    vtf.parent.relative_to(materials).as_posix(), vtf.stem), "")
-
-        for entry in hat_style_builds:
-            replace_smd = entry.get('replace_smd')
-            keep_mat = bool(entry.get('keep_materials'))
-            img = entry.get('vtf_path') or entry.get('image_path')
-            mapped: set = set()
-            # Стиль-черновик собирается одной своей текстурой: материалы
-            # частей переносит только сборка открытого стиля. Молча терять их
-            # нельзя - человек их делал
-            if entry.get('part_materials'):
-                ctx.warn("Свои материалы частей неоткрытого стиля в мод не попали: "
-                         "их собирает только открытый стиль")
-            # Одна модель стиля бывает общей на все девять классов
-            for mdl_rel in dict.fromkeys(entry.get('mdl_paths') or []):
-                mdl_norm = game_path(mdl_rel)
-                if not mdl_norm:
-                    continue
-                wk = Path(mdl_norm).stem
-                try:
-                    if not TF2VPKExtractService.check_mdl_exists(tf2_misc_vpk, mdl_norm):
-                        raise FileNotFoundError(f"style MDL not in the game: {mdl_norm}")
-                    emit_sub(-1, tr(language, 'build_sub_style_model', name=wk))
-                    st_root = ctx.temp_dir / f"hatstyle_{wk}"
-                    decomp_d = st_root / "decompile"
-                    comp_d = st_root / "compile"
-                    ensure_directory_exists(comp_d)
-
-                    qc_p = mds.decompile_into(wk, tf2_misc_vpk, [mdl_norm], str(decomp_d))
-                    if not qc_p or not os.path.exists(qc_p):
-                        raise FileNotFoundError("QC file not found")
-
-                    # Имя текстуры и cdmaterials стиля - ДО патча console\
-                    tex_name = ModelBuildService.extract_texturegroup_filename(qc_p)
-                    cdmat0 = ModelBuildService.extract_cdmaterials_path_from_qc(qc_p)
-                    if not tex_name or not cdmat0:
-                        raise ValueError("no texturegroup or cdmaterials in QC")
-
-                    # Замена геометрии стиля (если пользователь загрузил свою модель)
-                    if replace_smd and os.path.exists(replace_smd):
-                        ref_smd = VpkModelPipeline._find_decompiled_reference_smd(qc_p, wk, decomp_d)
-                        if ref_smd:
-                            SMDService.replace_model_sections(
-                                replace_smd, ref_smd, ref_smd, keep_user_materials=keep_mat, qc_path=qc_p,
-                            )
-                            if keep_mat:
-                                ModelBuildService.define_missing_bones(qc_p, ref_smd)
-                        else:
-                            ctx.warn(f"Своя модель стиля {wk} не встала - в мод попадёт игровая")
-
-                    # Патчим cdmaterials в папку обхода и компилируем
-                    ModelBuildService.patch_qc_file(qc_p, bypass_prefix)
-                    ModelBuildService.compile(qc_p, str(comp_d), studiomdl_exe, tf_dir)
-                    _sub = type('SubCtx', (), {'compile_dir': comp_d, 'vpkroot_dir': ctx.vpkroot_dir})()
-                    ModelService.copy_compiled_models_to_vpkroot(_sub, qc_p)
-
-                    # Текстуры стиля -> materials/<папка обхода>/<cdmat0>/
-                    patched_cd = ModelBuildService.apply_cdmaterials_prefix(
-                        cdmat0, bypass_prefix)
-                    materials_rel = "materials/" + patched_cd.replace('\\', '/').strip().rstrip('/')
-                    vtf_dir = ctx.vpkroot_dir
-                    for part in materials_rel.split('/'):
-                        vtf_dir = vtf_dir / part
-                    before = {p.stem.lower() for p in vtf_dir.glob('*.vtf')}
-                    shared = {p.stem.lower() for p in vtf_dir.glob('*.vmt')}
-                    count = VpkModelPipeline._write_style_textures(
-                        qc_p, entry, img, tex_name, vtf_dir, base_vmt_path,
-                        patched_cd, size, format_type, flags, vtf_options,
-                        written_textures=written, ctx=ctx, label=wk,
-                    )
-                    # Их VMT - копии главного: свой вид стиля (и его синей
-                    # команды) возвращается тем же правилом, что у синих
-                    if template_cdmaterials:
-                        from src.services.texture_build.team_look import inherit_pairs
-                        inherit_pairs(
-                            vtf_dir,
-                            [(base_vmt_path.stem, p.stem) for p in vtf_dir.glob('*.vtf')
-                             if p.stem.lower() not in before],
-                            template_cdmaterials, (textures_vpk, tf2_misc_vpk),
-                            own_cds=[cdmat0])
-                    kept = VpkModelPipeline.keep_untouched_materials(
-                        qc_p, [cdmat0], vtf_dir, textures_vpk, tf2_misc_vpk,
-                        str(st_root / "orig_vmt"))
-                    style_maps.apply_style_maps(
-                        entry, tex_name, img, vtf_dir, patched_cd, size, read_texture,
-                        st_root, shared, mapped, ctx.warn)
-                    logger.info(f"[HAT STYLE] стиль {wk}: своих текстур {count}, "
-                                f"игровых материалов {kept}")
-                except Exception as exc:
-                    failed.append(wk)
-                    logger.warning(
-                        f"[HAT STYLE] {wk}: ошибка сборки стиля - пропуск: {exc}",
-                        exc_info=True,
-                    )
-        if failed:
-            ctx.warn(f"Эти модели стилей останутся игровыми: {', '.join(failed)}. "
-                     "Они не собрались, причина в журнале")
-
-    @staticmethod
     def keep_untouched_materials(
         qc_path: str,
         cdmaterials: List[str],
@@ -710,12 +588,8 @@ class VpkModelPipeline:
         Returns:
             Имена записанных материалов
         """
-        from src.services.texture_build import game_source
-
-        # Именно этот QC: рядом бывают другие (стили шапки, гирлянда)
-        names = {m for row in qc_skin_parser.parse_skin_layout(qc_path).all_rows for m in row}
         kept: List[str] = []
-        for name in sorted(names, key=str.lower):
+        for name in materials_of(qc_path):
             target = vtf_dir / f"{name}.vmt"
             if target.exists():
                 continue
@@ -730,117 +604,6 @@ class VpkModelPipeline:
             else:
                 logger.warning(f"нет родного VMT материала {name}")
         return kept
-
-    @staticmethod
-    def _write_style_textures(
-        qc_path: str,
-        entry: dict,
-        main_img: Optional[str],
-        main_tex: str,
-        vtf_dir: Path,
-        base_vmt_path: Path,
-        patched_cd: str,
-        size: Tuple[int, int],
-        format_type: str,
-        flags: List[str],
-        vtf_options: dict,
-        written_textures: Optional[dict] = None,
-        ctx=None,
-        label: str = "",
-    ) -> int:
-        """
-        Пишет ВСЕ текстуры одного стиля: каждый его материал и командный вариант
-
-        С одной главной текстурой пер-материальные и BLU-правки молча терялись
-        бы, и только в игре оказывалось бы, что у стиля заменена часть. Это не
-        редкость:
-        из 1401 модели стилей в стоке у 605 несколько материалов, у 575 есть
-        команда
-
-        Правки пользователя хранятся по имени RED-материала, поэтому синяя
-        картинка пишется под именем ЕГО командной пары из $texturegroup
-
-        Returns:
-            Сколько текстур записано
-        """
-        from src.shared.constants import Team
-
-        textures = entry.get('textures') or {}
-        red_edits = {str(k).lower(): v
-                     for k, v in (textures.get(Team.RED) or {}).items()}
-        blu_edits = {str(k).lower(): v
-                     for k, v in (textures.get(Team.BLU) or {}).items()}
-        like_red = {str(m).lower() for m in entry.get('blu_like_red') or ()}
-        # Карточка одноматериальной модели живёт под служебным ключом
-        from src.domain.preview.texture_state import SINGLE_TEX_KEY, blue_image
-        if SINGLE_TEX_KEY in like_red and main_tex:
-            like_red.add(main_tex.lower())
-        if main_tex and blu_edits.get(SINGLE_TEX_KEY):
-            blu_edits.setdefault(main_tex.lower(), blu_edits[SINGLE_TEX_KEY])
-
-        model = qc_skin_parser.load_model(os.path.dirname(qc_path))
-        mats = list(model.skin0) if model else []
-        team_map = model.team_map if model else {}
-        if main_tex and not any(m.lower() == main_tex.lower() for m in mats):
-            mats.insert(0, main_tex)
-
-        seen = written_textures if written_textures is not None else {}
-
-        # Свои настройки карточек стиля (шестерёнка) - из его снимка, синий
-        # материал собирается настройками своей красной карточки
-        from src.data.texture_overrides import own_settings, vtf_settings
-        overrides = entry.get('texture_overrides') or {}
-
-        def _render(name: str, img: Optional[str], card: Optional[str] = None) -> bool:
-            if not (img and os.path.isfile(img)):
-                return False
-            # Стили одной шапки нередко делят материал (63 шапки в стоке:
-            # «Bugscreen Up»/«Bugscreen Down» и т.п.). Тогда РАЗНЫМИ их
-            # текстуры не сделать - в игре у них один файл. Говорим об этом
-            key = texture_slot_key(patched_cd, name)
-            prev = seen.setdefault(key, img)
-            if os.path.abspath(prev or '.') != os.path.abspath(img):
-                if ctx:
-                    ctx.warn(
-                        f"Стили шапки делят материал '{name}': в игре они не могут "
-                        f"выглядеть по-разному, в мод попадёт одна текстура."
-                    )
-                return False    # открытый стиль главнее остальных
-            return bool(panel_extras.render_extra_texture(
-                name, img, vtf_dir, base_vmt_path, patched_cd,
-                *vtf_settings(size, format_type, flags, vtf_options,
-                              own_settings(overrides, card or name, main_tex or ''))))
-
-        written = 0
-        for mat in mats:
-            low = mat.lower()
-            # Общая картинка стиля достаётся главному материалу - тому, что
-            # показан на главной карточке превью
-            img = red_edits.get(low)
-            if not img and low == (main_tex or '').lower():
-                img = main_img
-            if _render(mat, img):
-                written += 1
-
-            blu_mat = team_map.get(mat)
-            if blu_mat and not qc_skin_parser.is_shared_column(mat, blu_mat):
-                # «Как красная» - синяя той же картинкой, что красная
-                blu_img = blue_image(blu_edits.get(low), img, low in like_red)
-                if _render(blu_mat, blu_img, mat):
-                    written += 1
-
-        # Свои картинки строк скина (клоунская строка «ДетКепи»)
-        rows = model.layout.all_rows if model else []
-        head = [m.lower() for m in rows[0]] if rows else []
-        for row, images in (entry.get('skin_rows') or {}).items():
-            if not int(row) < len(rows):
-                continue
-            for card, img in (images or {}).items():
-                base = (main_tex or '') if card == SINGLE_TEX_KEY else str(card)
-                col = head.index(base.lower()) if base.lower() in head else -1
-                if 0 <= col < len(rows[int(row)]) and rows[int(row)][col].lower() != base.lower():
-                    written += _render(rows[int(row)][col], img, card)
-        return written
 
     @staticmethod
     def _copy_precompiled_model(

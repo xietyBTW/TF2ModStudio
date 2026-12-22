@@ -1192,6 +1192,8 @@ export const EN = {
     'The custom model of the style {} did not fit - the stock one goes into the mod',
   'На этих классах шапка останется игровой: {}. Их модели не собрались, причина в журнале':
     'The hat stays stock on these classes: {}. Their models failed to build, see the log',
+  'На этих классах у шапки свой материал, и он останется игровым: {}. Для них соберите отдельный мод: оставьте в окне сборки только этот класс':
+    'On these classes the hat has a material of its own, and it stays as in the game: {}. Build a separate mod for them: keep only that class in the build window',
   'Эти модели стилей останутся игровыми: {}. Они не собрались, причина в журнале':
     'These style models stay stock: {}. They failed to build, see the log',
   'Свои материалы частей не перенесены на модель класса {}': 'Own part materials didn’t carry over to the {} class model',

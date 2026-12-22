@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 from typing import List, Tuple
 
-from src.services import qc_skin_parser
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.file_utils import copy_file_safe, ensure_directory_exists

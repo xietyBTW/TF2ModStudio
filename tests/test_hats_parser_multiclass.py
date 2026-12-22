@@ -204,6 +204,13 @@ _ITEMS_GAME_CASES = '''
             "prefab" "eventcratebase"
             "model_player" "models/player/items/crafting/eventcrate.mdl"
         }
+        "903"
+        {
+            "name" "Batter's Hair"
+            "item_name" "#TF_NoHat"
+            "item_slot" "head"
+            "model_player" "models/player/items/scout/scout_nohat.mdl"
+        }
     }
 }
 '''
@@ -232,6 +239,7 @@ class ParseHatsCaseExclusionTests(unittest.TestCase):
         self.assertIn("real_hat", names)
         self.assertNotIn("abominable_cosmetic_case", names)   # prefab + tool + crafting
         self.assertNotIn("some_weapon_crate", names)          # prefab crate
+        self.assertNotIn("Batter's Hair", names)              # пустая модель
 
 
 class HatItemFlagTests(unittest.TestCase):

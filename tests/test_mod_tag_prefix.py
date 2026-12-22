@@ -26,6 +26,9 @@ class ModTagPrefixTests(unittest.TestCase):
     def test_game_lookup_drops_console_and_tag(self):
         tagged = "console/" + mod_tag("x.vpk") + "/models/player/items/medic"
         self.assertEqual(resolve_cdmaterials([tagged]), ["models/player/items/medic"])
+        # Стиль шапки лежит в моде своей папкой
+        style = tagged.replace("/models", "/s2/models")
+        self.assertEqual(resolve_cdmaterials([style]), ["models/player/items/medic"])
         self.assertEqual(strip_bypass_console("console\\..\\..\\effects"), "..\\..\\effects")
         self.assertEqual(strip_bypass_console("models/console/x"), "models/console/x")
 

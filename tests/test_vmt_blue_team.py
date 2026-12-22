@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from src.app.materials_editor import MaterialsEditor
 from src.domain.preview.texture_state import PreviewTextureState
+from src.domain.preview.vmt_edits import VmtEdits
 from src.services import vmt_parse
 from src.shared.constants import Team
 
@@ -22,7 +23,7 @@ class BlueVmtTests(unittest.TestCase):
         t.material_names = ['c_gun']
         t.blu_name_map = {'c_gun': 'c_gun_blue'}
         ed = MaterialsEditor.__new__(MaterialsEditor)
-        ed._host = SimpleNamespace(preview=SimpleNamespace(textures=t, weapon_key='c_gun'))
+        ed._host = SimpleNamespace(preview=SimpleNamespace(textures=t, weapon_key='c_gun', vmt=VmtEdits()))
         ed._vmt_original = lambda mode, key, root, name, lang: {
             'c_gun': RED_GAME, 'c_gun_blue': BLU_GAME}[name]
         self.ed, self.t = ed, t
@@ -35,6 +36,21 @@ class BlueVmtTests(unittest.TestCase):
         self.assertEqual(self.ed._team_key('c_gun'), 'c_gun_blue')
         self.assertEqual(self.ed._red_of('c_gun_blue'), 'c_gun')
         self.assertIsNone(self.ed._red_of('c_gun'))
+
+    def test_single_card_is_keyed_by_its_material(self):
+        """Сборка ищет правку по имени материала. Под именем модели (у семи
+        шапок из десяти карточка одна) она в мод не попадала"""
+        hat = 'models/x/hat_scout.mdl'
+        ed, vmt = self.ed, self.ed._host.preview.vmt
+        ed._host._mode, ed._host._card_key = 'hat', lambda m: m
+        vmt.texts, vmt.origs = {hat: 'mine'}, {hat: 'game'}
+        with patch('src.services.vmt_source_service.resolve_target', return_value=(hat, hat)), \
+                patch('src.services.vmt_source_service.main_material',
+                      side_effect=lambda key: 'hat' if key == hat else ''), \
+                patch('src.app.materials_editor.style_build.shown_material', return_value=''):
+            self.assertEqual(ed.vmt_target(''), (hat, 'hat'))
+        # Правка из старой работы переезжает
+        self.assertEqual((vmt.texts, vmt.origs), ({'hat': 'mine'}, {'hat': 'game'}))
 
     def test_war_paint_and_part_copies_stay_on_red(self):
         # War Paint и копия правки к материалу части - про красный материал

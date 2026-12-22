@@ -93,6 +93,7 @@ class BypassSettingTests(unittest.TestCase):
         s.preview.textures.material_names = ['c_pistol']
         s.preview.textures.set_texture('c_pistol', png)
         s.parts = MagicMock(bake_plan=lambda paths: None, baked_path=lambda p: p)
+        s.materials = MagicMock()
         s._tint_risks = lambda paths: {}
         s.decor = SimpleNamespace(builds=lambda root: [])
         s._put = lambda *a, **k: None

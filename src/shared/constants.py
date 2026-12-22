@@ -87,10 +87,10 @@ _TAG_LEN = 4
 
 def strip_bypass_console(path: str) -> str:
     """Путь без папки console (её добавляет Crowbar и наша сборка) и без
-    метки мода за ней. Разделители остаются как были"""
+    метки мода и папки стиля за ней. Разделители остаются как были"""
     import re
 
-    m = re.match(r"[\\/]*console[\\/]+(?:[0-9a-f]{%d}(?:[\\/]+|$))?" % _TAG_LEN,
+    m = re.match(r"[\\/]*console[\\/]+(?:[0-9a-f]{%d}(?:[\\/]+|$)(?:s\d+(?:[\\/]+|$))?)?" % _TAG_LEN,
                  path or "", re.IGNORECASE)
     return path[m.end():] if m else path
 

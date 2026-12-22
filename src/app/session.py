@@ -612,8 +612,9 @@ class AppSession:
             edits = snap.get('edits') or {}
             textures, rows, maps = (edits.get(name) or {} for name in
                                     ('textures', 'skin_overrides', 'texture_maps'))
-            if not (snap.get('image_path') or edits.get('custom_smd_path')
-                    or any(textures.values()) or any(rows.values()) or any(maps.values())):
+            vmt_only = not (snap.get('image_path') or edits.get('custom_smd_path')
+                            or any(textures.values()) or any(rows.values()) or any(maps.values()))
+            if vmt_only and not self.preview.vmt.texts:
                 continue
             models = snap.get('models') or {}
             picked = [m for c, m in models.items() if str(c).lower() in wanted]
@@ -623,6 +624,9 @@ class AppSession:
                 'replace_smd': edits.get('custom_smd_path'),
                 'keep_materials': bool(edits.get('custom_keep_materials')),
                 'image_path': snap.get('image_path'),
+                # Правки VMT общие на шапку: есть ли среди них материал этого
+                # стиля, видно только по его модели
+                'vmt_only': vmt_only,
                 'textures': textures,
                 'skin_rows': rows,
                 'blu_like_red': list(edits.get('blu_like_red') or ()),

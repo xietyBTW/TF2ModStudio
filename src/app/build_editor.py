@@ -242,6 +242,7 @@ class BuildEditor:
             from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
             image = EXTRA_TEX_USE_GAME_ORIGINAL
         from src.services.edited_vmt_service import EditedVMTService
+        self._host.materials.name_vmt_edits(self._host.preview.weapon_key)
         return BuildRequest(
             vmt_edits=EditedVMTService.snapshot(),
             image_path=image,

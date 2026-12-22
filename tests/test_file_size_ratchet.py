@@ -43,7 +43,6 @@ BASELINE = {
     "src/services/qc_skin_parser.py": 1015,
     "src/services/texture_compose_service.py": 974,
     "src/services/preview_vpk_mod_worker.py": 952,
-    "src/services/vpk_model_pipeline.py": 940,
     "src/services/vmt_effects.py": 921,
     "src/static/viewer3d.html": 3274,
     "src/static/js/particles/engine.js": 2455,

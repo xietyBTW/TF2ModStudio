@@ -15,6 +15,7 @@ from .model_service import ModelService
 from .model_build_service import ModelBuildService
 from .vpk_texture_builder import VpkTextureBuilder
 from .texture_build.vtf_jobs import VtfJobs
+from .hat_style_build import build_extra_styles
 from .vpk_model_pipeline import VpkModelPipeline
 from .material_plan import MaterialPlan, apply_force_team, apply_style_cells, plan_materials
 from .tf2_paths import TF2Paths
@@ -60,6 +61,11 @@ class _MaterialOutput:
     vmt_path: Path
     vtf_filename: str
     vtf_temp_png: Path
+
+
+def _strips_paints(r) -> bool:
+    """Шапка без «Красок из игры»: краска снимается у каждого её материала"""
+    return kind_of(r.mode).asks_game_paints and not r.hat_apply_game_paints
 
 
 class VPKService:
@@ -866,7 +872,7 @@ class VPKService:
         flags = r.flags or []
         vtf_options = r.vtf_options or {}
         panel_extra_textures = r.panel_extra_textures or {}
-        strip_paints = (kind_of(r.mode).asks_game_paints and not r.hat_apply_game_paints)
+        strip_paints = _strips_paints(r)
 
         # Эффективные настройки на материал: пер-текстурный оверрайд
         # поверх глобальных (size/format/flags/options), без оверрайда -
@@ -1067,6 +1073,8 @@ class VPKService:
                     part_source_qc=qc_path,
                     part_names=part_variants,
                     style_cells=r.style_cells,
+                    textures_vpk=tf2_textures_vpk,
+                    strip_paints=_strips_paints(r),
                 )
 
         # Этап 3: доп. ИЗМЕНЁННЫЕ стили-модели шапки - каждый своей
@@ -1079,14 +1087,14 @@ class VPKService:
                 f"{out.patched_cdmaterials_path}/{plan.texture_filename}".lower():
                     image_path,
             } if os.path.isfile(str(image_path)) else {}
-            VpkModelPipeline._build_extra_style_models(
+            build_extra_styles(
                 ctx, r.hat_style_builds, tools.tf2_misc_vpk, tools.studiomdl_exe,
                 tools.tf_dir, r.language, emit_sub,
                 r.size, r.format_type, flags, vtf_options, out.vmt_path,
                 bypass_prefix=bypass_prefix,
                 written_textures=_written,
                 textures_vpk=tf2_textures_vpk,
-                template_cdmaterials=src.original_cdmaterials_paths,
+                strip_paints=_strips_paints(r),
             )
 
         # Гирлянды поверх оружия - своими моделями в тот же мод

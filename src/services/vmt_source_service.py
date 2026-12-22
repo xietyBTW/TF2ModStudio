@@ -63,6 +63,15 @@ def extract_original(mode: str, weapon_key: str, tf2_root_dir: str,
     return extract_weapon_vmt(weapon_key, tf2_root_dir, material_name, language)
 
 
+def main_material(weapon_key: str) -> str:
+    """Главный материал модели, имя то же, что у сборки. '' - модель ещё не
+    разобрана"""
+    from src.services import decompile_cache, qc_skin_parser
+
+    qc_path = decompile_cache.find_cached_qc_for_weapon(weapon_key) if weapon_key else None
+    return (qc_skin_parser.parse_skin_layout(qc_path).main_texture or '') if qc_path else ''
+
+
 def original_content(mode: str, weapon_key: str, tf2_root_dir: str,
                      material_name: Optional[str] = None,
                      language: str = 'en') -> Optional[str]:

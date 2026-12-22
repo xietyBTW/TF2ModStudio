@@ -2,7 +2,7 @@
 Текстуры дополнительных стилей шапки при сборке
 
 Стиль, который пользователь правил, но не оставил активным, собирается
-отдельной веткой (`_build_extra_style_models`). Она пишет все текстуры
+отдельной веткой (`build_extra_styles`). Она пишет все текстуры
 стиля, а не одну главную: иначе пер-материальные и командные правки молча
 терялись бы, и только в игре было бы видно, что заменена лишь часть шапки
 """
@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from src.services.vpk_model_pipeline import VpkModelPipeline, texture_slot_key
+from src.services.hat_style_build import texture_slot_key, write_style_textures
+from src.services.vpk_model_pipeline import VpkModelPipeline
 from src.services.texture_build import panel_extras
 from src.shared.constants import Team
 
@@ -69,8 +70,8 @@ class StyleTexturesTests(unittest.TestCase):
 
     def _write(self, qc: str, entry: dict, main_img=None,
                main_tex="hat_style2", **kw) -> int:
-        return VpkModelPipeline._write_style_textures(
-            qc, entry, main_img, main_tex, self.dir, self.dir / "base.vmt",
+        return write_style_textures(
+            qc, entry, main_img, main_tex, self.dir, lambda _name: self.dir / "base.vmt",
             "console/models/hat", (512, 512), "DXT5", [], {}, **kw)
 
     def test_every_material_and_team_variant_is_written(self):
@@ -158,10 +159,9 @@ class StyleTexturesTests(unittest.TestCase):
 
 class SharedMaterialWarningTests(StyleTexturesTests):
     """
-    63 шапки в стоке (Barnstormer, «Gem Only»-серия) держат все стили на ОДНОМ
-    материале: стили различаются только геометрией. Разные текстуры для них
-    физически невозможны - в мод уедет записанная последней. Молча это делать
-    нельзя, иначе выглядит как баг приложения
+    Стили с одной моделью (Combat Casual прячет на персонаже патроны) делят и
+    материал: в мод уедет одна картинка. Молча это делать нельзя, иначе
+    выглядит как баг приложения
     """
 
     def setUp(self):
@@ -201,10 +201,10 @@ class SharedMaterialWarningTests(StyleTexturesTests):
         seen = {}
         for folder, img in (("console/models/a", "up.png"),
                             ("console/models/b", "down.png")):
-            VpkModelPipeline._write_style_textures(
+            write_style_textures(
                 self._qc(QC_SINGLE),
                 {"textures": {Team.RED: {"hat_style2": self._img(img)}}},
-                None, "hat_style2", self.dir, self.dir / "base.vmt",
+                None, "hat_style2", self.dir, lambda _name: self.dir / "base.vmt",
                 folder, (512, 512), "DXT5", [], {},
                 written_textures=seen, ctx=self.ctx)
         self.assertEqual(self.warnings, [])

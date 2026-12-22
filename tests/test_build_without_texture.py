@@ -35,7 +35,8 @@ def _session() -> AppSession:
     s._tint_risks = lambda paths: {}
     s.decor = SimpleNamespace(builds=lambda root: [], baked=lambda: '')
     s._put = lambda *a, **k: None
-    s.materials = SimpleNamespace(vmt_target=lambda card='': ('c_pistol', card or 'c_pistol'))
+    s.materials = SimpleNamespace(vmt_target=lambda card='': ('c_pistol', card or 'c_pistol'),
+                                  name_vmt_edits=lambda key: None)
     return s
 
 

@@ -284,7 +284,7 @@ class VMTService:
         if not os.path.exists(vmt_path):
             return
         
-        with open(vmt_path, 'r', encoding='utf-8') as f:
+        with open(vmt_path, 'r', encoding='utf-8', errors='replace') as f:
             content = f.read()
         
         # Формируем новый путь для $baseTexture (на основе пути из QC)
@@ -637,7 +637,7 @@ class VMTService:
         if not os.path.exists(vmt_path):
             return
 
-        with open(vmt_path, 'r', encoding='utf-8') as f:
+        with open(vmt_path, 'r', encoding='utf-8', errors='replace') as f:
             content = f.read()
 
         # Remove paint-related parameter lines

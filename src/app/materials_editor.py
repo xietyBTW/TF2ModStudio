@@ -463,13 +463,26 @@ class MaterialsEditor:
             return {'error': 'Для этого режима редактор VMT недоступен'}
 
         weapon_key, _display = target
-        # Ключ хранения правки - имя материала: у главного он совпадает с
-        # texture_filename, который сборка и ищет. На синей команде - синий
-        # материал, как у картинки на карточке
-        card = self._host._card_key(material)
+        # Ключ хранения правки - имя материала, по нему её ищет сборка. На синей
+        # команде - синий материал, как у картинки на карточке
+        self.name_vmt_edits(weapon_key)
+        card = self._host._card_key(material) or vmt_source_service.main_material(weapon_key)
         # У строки скина шапки свой материал, а карточка названа базовым
         red = style_build.shown_material(self._host.preview, mode, card) or card or weapon_key
         return weapon_key, (self._team_key(red) if team else red)
+
+    def name_vmt_edits(self, weapon_key: str = '') -> None:
+        """Правки единственной карточки раньше лежали под именем модели, и
+        сборка их не находила"""
+        from src.services import vmt_source_service
+
+        vmt = self._host.preview.vmt
+        for key in [k for k in vmt.texts if k == weapon_key or k.endswith('.mdl')]:
+            name = vmt_source_service.main_material(key)
+            if name and name != key:
+                for store in (vmt.texts, vmt.origs):
+                    if key in store:
+                        store.setdefault(name, store.pop(key))
 
     def _team_key(self, red: str) -> str:
         """Материал правки на показанной команде: на синей у командного - его

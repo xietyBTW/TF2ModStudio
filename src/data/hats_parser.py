@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 # v13: убран event (сезон): фильтр прячет только хэллоуинские по ограничению.
 # Смена версии форсирует одноразовый перепарс старого кэша.
 # v15: hidden_bodygroups слит с префабами, как в игре.
-_CACHE_VERSION = "v18"  # v18: строки скина у стилей со своей моделью
+_CACHE_VERSION = "v19"  # v19: без пустых шевелюр
 _CACHE_DIR = data_dir() / "cache"
 
 #: Как называется файл локализации у языка приложения. Один словарь на модуль:
@@ -528,6 +528,9 @@ def _parse_items_game(filepath: str,
             "case" in prefab or "crate" in prefab
             or '"tool"' in block
             or "/crafting/" in mdl_path
+            # «Шевелюры» скаута, снайпера и инженера: модель пустая, предмет
+            # только снимает родную шапку
+            or mdl_path.endswith("_nohat.mdl")
         )
         if is_case:
             skipped_case += 1

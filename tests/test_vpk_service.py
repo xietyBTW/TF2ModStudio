@@ -1800,7 +1800,7 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
     def test_snapshot_hat_extra_classes_and_styles(self):
         P = "src.services.vpk_service."
         cls, sty = (P + "VpkModelPipeline._build_extra_class_hat_models",
-                    P + "VpkModelPipeline._build_extra_style_models")
+                    P + "build_extra_styles")
         hat = "models/player/items/all_class/hat_scout.mdl"
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -1827,7 +1827,8 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
         self.assertEqual(c.kwargs, {
             "target_mdl_paths": ["models/player/items/all_class/hat_heavy.mdl"],
             "bypass_prefix": _MOD_PREFIX, "part_specs": None,
-            "part_source_qc": qc, "part_names": {}, "style_cells": None})
+            "part_source_qc": qc, "part_names": {}, "style_cells": None,
+            "textures_vpk": "tf2_textures_dir.vpk", "strip_paints": False})
         s = self.mocks[sty].call_args
         self.assertEqual(s.args[1], [{"style": 1}])
         self.assertEqual(s.args[7:11], ((4, 4), "DXT1", [], {}))
@@ -1835,7 +1836,7 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
             "bypass_prefix": _MOD_PREFIX,
             "written_textures": {"console/models/player/items/all_class/hat_scout": img},
             "textures_vpk": "tf2_textures_dir.vpk",
-            "template_cdmaterials": ["models/player/items/all_class"]})
+            "strip_paints": False})
 
     def test_snapshot_decor_and_parts_plumbing(self):
         P = "src.services.vpk_service."

@@ -53,6 +53,15 @@ class VMTServiceTests(unittest.TestCase):
             content = vmt_path.read_text(encoding="utf-8")
             self.assertIn("vgui/replay/thumbnails/models/c_models/c_test", content)
     
+    def test_comment_in_old_russian_encoding(self):
+        """У попугая подрывника в игровом VMT комментарий в cp1251"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vmt_path = Path(tmpdir) / "parrot.vmt"
+            vmt_path.write_bytes('"VertexLitGeneric"\n{\n"$basetexture" "old"\n// Золотой\n}\n'.encode("cp1251"))
+            VMTService.update_vmt_basetexture_path(str(vmt_path), "models/x", "parrot")
+            VMTService.remove_paint_proxies(str(vmt_path))
+            self.assertIn("parrot", vmt_path.read_text(encoding="utf-8"))
+
     def test_update_vmt_basetexture_insert_when_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

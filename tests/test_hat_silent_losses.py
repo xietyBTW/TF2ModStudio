@@ -1,6 +1,7 @@
 """Шапка: что не попало в мод, о том сборка говорит, а карты стиля не теряет"""
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,6 +40,36 @@ class FailedModelsAreReported(unittest.TestCase):
                               "models/player/items/all_class/hat_medic.mdl"])
         self.assertEqual(len(self.warnings), 1, self.warnings)
         self.assertIn("scout, medic", self.warnings[0])
+
+    def test_same_file_name_for_every_class(self):
+        """Очки лежат как items/<класс>/summer_shades.mdl: общая папка смешала бы
+        модели классов, их собирают одновременно"""
+        classes = ("scout", "medic", "heavy", "spy")
+        gate = threading.Barrier(len(classes), timeout=10)
+
+        def decompile(_key, _vpk, candidates, target):
+            Path(target).mkdir(parents=True, exist_ok=True)
+            qc = Path(target) / "model.qc"
+            qc.write_text(candidates[0], encoding="utf-8")
+            gate.wait()
+            return str(qc)
+
+        made = {}
+
+        def compiled(sub, qc):
+            made[Path(qc).read_text(encoding="utf-8")] = sub.compile_dir
+        paths = [f"models/player/items/{c}/summer_shades.mdl" for c in classes]
+        with patch.object(pipeline.mds, "decompile_into", side_effect=decompile), \
+                patch.object(pipeline.ModelBuildService, "patch_qc_file"), \
+                patch.object(pipeline.ModelBuildService, "compile"), \
+                patch.object(pipeline.ModelService, "copy_compiled_models_to_vpkroot",
+                             side_effect=compiled):
+            pipeline.VpkModelPipeline._build_extra_class_hat_models(
+                self.ctx, "", None, None, False, "misc.vpk", "studiomdl.exe", "tf", "ru",
+                lambda *a: None, target_mdl_paths=paths)
+        self.assertEqual(self.warnings, [])
+        self.assertEqual(set(made), set(paths))
+        self.assertEqual(len(set(made.values())), len(classes))
 
     def test_styles(self):
         pipeline.VpkModelPipeline._build_extra_style_models(

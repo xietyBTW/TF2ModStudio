@@ -73,8 +73,8 @@ class MergeVPKService:
             if not chosen:
                 return False, t['error_creating_merged_vpk']
             count = vpk_writer.write(
-                draft, [(path, MergeVPKService._reader(source, path, check))
-                        for path, source in chosen.values()])
+                draft, [(target, MergeVPKService._reader(source, path, check))
+                        for target, (path, source) in chosen.items()])
             check()
             PackagingService.publish(draft, output, language)
         except _Cancelled:
@@ -93,9 +93,9 @@ class MergeVPKService:
 
     @staticmethod
     def _chosen(vpk_files: List[Path]) -> Dict[str, Tuple[str, Path]]:
-        """{путь в нижнем регистре: (путь, мод)}. Первый в списке забирает
-        файл: игра читает его только по точному пути (см. merge_plan.conflicts,
-        там же это видно человеку)"""
+        """{путь для нового архива: (путь в моде, мод)}. Первый в списке
+        забирает файл (см. merge_plan.conflicts, там же это видно человеку).
+        Регистр нижний, как пишет vpk.exe"""
         chosen: Dict[str, Tuple[str, Path]] = {}
         for source in vpk_files:
             for path in _opened(source):

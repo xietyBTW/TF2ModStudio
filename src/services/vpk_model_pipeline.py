@@ -11,6 +11,7 @@ extract-class из ``VPKService``; методы статические, внут
 
 import hashlib
 import os
+import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -466,11 +467,12 @@ class VpkModelPipeline:
         part_names: Iterable[str], style_cells: Optional[dict],
     ) -> None:
         """Модель одного класса шапки: распаковать, поправить, собрать, положить
-        в мод. Классы собираются одновременно, у каждого своя папка"""
+        в мод. Классы собираются одновременно, у каждого своя папка: имя файла
+        у них бывает одно на всех (items/<класс>/summer_shades.mdl)"""
         from src.services.material_plan import apply_style_cells
 
         wk = Path(mdl_rel).stem
-        cls_root = ctx.temp_dir / f"hatcls_{wk}"
+        cls_root = Path(tempfile.mkdtemp(prefix="hatcls_", dir=ctx.temp_dir))
         decomp_d = cls_root / "decompile"
         comp_d = cls_root / "compile"
         ensure_directory_exists(comp_d)

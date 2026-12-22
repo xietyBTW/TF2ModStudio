@@ -45,6 +45,12 @@ def test_the_mod_above_keeps_the_common_file(tmp_path):
         "models/x.mdl": b"first", "a.txt": b"a", "b.txt": b"b"}
 
 
+def test_paths_are_lower_case_as_vpk_exe_writes_them(tmp_path):
+    mod = _mod(tmp_path / "a.vpk", {"Materials/Foo/Bar.VMT": b"x"})
+    assert merge([mod], "out.vpk", str(tmp_path / "made"))[0]
+    assert _files(tmp_path / "made" / "out.vpk") == {"materials/foo/bar.vmt": b"x"}
+
+
 def test_result_may_replace_one_of_the_sources(tmp_path):
     first = _mod(tmp_path / "a.vpk", {"a.txt": b"a"})
     second = _mod(tmp_path / "b.vpk", {"b.txt": b"b"})

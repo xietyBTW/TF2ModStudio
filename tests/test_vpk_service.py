@@ -1933,5 +1933,33 @@ class BuildContextWarnTests(unittest.TestCase):
         self.assertEqual(ctx.warnings, ["texture X missing", "texture Y missing"])
 
 
+def test_main_material_is_looked_up_where_the_game_keeps_it():
+    """У рук солдата первой в $cdmaterials стоит папка ракетницы, а кожа лежит во второй"""
+    from src.services.vpk_service import VPKService
+
+    paths = ["models\\weapons\\w_rocketlauncher\\", "models\\player\\soldier\\"]
+    asked = []
+
+    class Reader:
+        def __init__(self, _vpks):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            pass
+
+        def find_vmt(self, folders, name):
+            asked.append((folders, name))
+            return ("materials/models/player/soldier/soldier_hands.vmt", "") if name == "soldier_hands" else None
+
+    with patch("src.services.game_vpk_reader.GameVpkReader", Reader):
+        assert VPKService._texture_home(paths, "Soldier_Hands", "misc") == paths[1]
+        assert VPKService._texture_home(paths, "unknown", "misc") is None
+        assert VPKService._texture_home(paths[:1], "soldier_hands", "misc") is None
+    assert asked[0] == (["models/weapons/w_rocketlauncher", "models/player/soldier"], "soldier_hands")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,7 @@ import os
 import shutil
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Tuple, Optional, Callable, NamedTuple
+from typing import Callable, List, NamedTuple, Optional, Tuple
 from .build_context import BuildContext, MaterialSlots, TextureBuildContext
 from .build_request import BuildRequest
 from .build_service import BuildService
@@ -717,6 +717,8 @@ class VPKService:
         texture_filename = ModelBuildService.extract_texturegroup_filename(qc_path)
         if not texture_filename:
             return t['error_texturegroup_not_extracted'].format(qc_path=qc_path), None
+        original_cdmaterials_path = VPKService._texture_home(
+            original_cdmaterials_paths, texture_filename, tf2_misc_vpk) or original_cdmaterials_path
 
         if kind_of(r.mode).is_hat:
             logger.info(
@@ -738,6 +740,23 @@ class VPKService:
             original_cdmaterials_paths=original_cdmaterials_paths,
             texture_filename=texture_filename,
         )
+
+    @staticmethod
+    def _texture_home(paths: List[str], texture_filename: str, tf2_misc_vpk: str) -> Optional[str]:
+        """Строка $cdmaterials, где лежит VMT главной текстуры. Первой она стоит не
+        всегда: у рук солдата сначала идёт папка ракетницы, и материал кожи
+        собирался бы из одной строки $basetexture"""
+        if len(paths) < 2:
+            return None
+        from src.services.game_vpk_reader import GameVpkReader
+
+        def plain(path: str) -> str:
+            return path.replace('\\', '/').strip('/ ').lower()
+
+        with GameVpkReader([tf2_misc_vpk]) as reader:
+            found = reader.find_vmt([plain(p) for p in paths], texture_filename.lower())
+        folder = found[0].lower().rsplit('/', 1)[0] if found else ''
+        return next((p for p in paths if folder == f"materials/{plain(p)}"), None)
 
     @staticmethod
     def _stage_material_output(

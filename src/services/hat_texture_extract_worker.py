@@ -239,24 +239,12 @@ class HatTextureExtractWorker(BaseWorker):
         if not target:
             return []
 
-        import re
-        seen: list = []
+        from src.services import smd_mesh
         try:
-            with open(target, encoding="utf-8", errors="replace") as f:
-                content = f.read()
-            m = re.search(r"\btriangles\b(.*?)\bend\b", content, re.DOTALL | re.IGNORECASE)
-            if m:
-                lines = [ln.strip() for ln in m.group(1).splitlines() if ln.strip()]
-                i = 0
-                while i < len(lines):
-                    mat = lines[i]
-                    i += 4   # material + 3 verts
-                    if mat and mat not in seen:
-                        seen.append(mat)
-        except Exception as exc:
+            return list(dict.fromkeys(smd_mesh.triangle_lines(target)[::4]))
+        except OSError as exc:
             logger.warning(f"[hat-tex] Ошибка парсинга SMD {target}: {exc}")
-
-        return seen
+            return []
 
     def _save_vtf(self, vtf_data: bytes, basetexture: str) -> Optional[str]:
         """Сохраняет VTF-байты в export_folder. Конвертирует если нужно"""

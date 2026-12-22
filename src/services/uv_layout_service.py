@@ -5,8 +5,10 @@
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import List, Sequence, Tuple
 from PIL import Image, ImageDraw
+
+from src.services import smd_mesh
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -16,137 +18,8 @@ class UVLayoutService:
     """Сервис для создания UV разметки из SMD файлов"""
     
     @staticmethod
-    def parse_smd_uv_coordinates(smd_path: str) -> List[Tuple[float, ...]]:
-        """
-        Парсит SMD файл и извлекает UV координаты и позиции вершин
-        
-        Args:
-            smd_path: Путь к SMD файлу
-            
-        Returns:
-            Список кортежей (u, v, x, y, z, nx, ny, nz) для каждой вершины
-            Формат строки: boneId x y z nx ny nz u v ...
-        """
-        if not os.path.exists(smd_path):
-            raise FileNotFoundError(f"SMD файл не найден: {smd_path}")
-        
-        uv_coords = []
-        
-        with open(smd_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-        
-        # Ищем секцию triangles
-        triangles_match = re.search(r'triangles\s*\n(.*?)\nend', content, re.DOTALL)
-        if not triangles_match:
-            return uv_coords
-        
-        triangles_content = triangles_match.group(1)
-        lines = triangles_content.split('\n')
-        
-        i = 0
-        while i < len(lines):
-            line = lines[i].strip()
-            
-            # Пропускаем пустые строки и комментарии
-            if not line or line.startswith('//'):
-                i += 1
-                continue
-            
-            # Проверяем, является ли строка строкой вершины
-            # Строка вершины начинается с числа (boneId) или отрицательного числа
-            is_vertex_line = False
-            if line and (line[0].isdigit() or (line.startswith('-') and len(line) > 1 and line[1].isdigit())):
-                parts = line.split()
-                # Строка вершины должна содержать минимум 9 чисел (boneId x y z nx ny nz u v ...)
-                if len(parts) >= 9:
-                    try:
-                        # Пробуем распарсить как число
-                        int(parts[0])
-                        float(parts[1])
-                        is_vertex_line = True
-                    except (ValueError, IndexError):
-                        pass
-            
-            if not is_vertex_line:
-                # Это название материала или другая строка - пропускаем
-                i += 1
-                continue
-            
-            # Парсим строку вершины
-            # Формат: boneId x y z nx ny nz u v r g b
-            parts = line.split()
-            if len(parts) >= 9:
-                try:
-                    _bone_id = int(parts[0])  # валидируем, что строка вершины начинается с bone id
-                    x = float(parts[1])
-                    y = float(parts[2])
-                    z = float(parts[3])
-                    nx = float(parts[4])
-                    ny = float(parts[5])
-                    nz = float(parts[6])
-                    u = float(parts[7])
-                    v = float(parts[8])
-                    
-                    uv_coords.append((u, v, x, y, z, nx, ny, nz))
-                except (ValueError, IndexError):
-                    # Пропускаем некорректные строки
-                    pass
-            
-            i += 1
-        
-        return uv_coords
-    
-    @staticmethod
-    def parse_smd_uv_by_material(smd_path: str) -> Dict[str, List[Tuple[float, ...]]]:
-        """
-        То же, что parse_smd_uv_coordinates, но с разбивкой по материалам
-
-        У каждого материала СВОЯ текстура, а развёртки у всех в одних и тех же
-        координатах [0,1]². Свалить их в одну картинку - значит наложить швы
-        друг на друга: по такой разметке не порисуешь
-        """
-        if not os.path.exists(smd_path):
-            raise FileNotFoundError(f"SMD файл не найден: {smd_path}")
-
-        with open(smd_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        triangles_match = re.search(r'triangles\s*\n(.*?)\nend', content, re.DOTALL)
-        if not triangles_match:
-            return {}
-
-        by_material: Dict[str, List[Tuple[float, ...]]] = {}
-        current = ''
-        for raw in triangles_match.group(1).split('\n'):
-            line = raw.strip()
-            if not line or line.startswith('//'):
-                continue
-            parts = line.split()
-            is_vertex = False
-            if len(parts) >= 9:
-                try:
-                    int(parts[0])
-                    float(parts[1])
-                    is_vertex = True
-                except (ValueError, IndexError):
-                    is_vertex = False
-
-            if not is_vertex:
-                current = line          # строка с именем материала
-                continue
-            try:
-                by_material.setdefault(current, []).append((
-                    float(parts[7]), float(parts[8]),
-                    float(parts[1]), float(parts[2]), float(parts[3]),
-                    float(parts[4]), float(parts[5]), float(parts[6]),
-                ))
-            except (ValueError, IndexError):
-                continue
-        return by_material
-
-    @staticmethod
     def draw_uv_layout(
-        uv_coords: List[Tuple[float, ...]],
+        uv_coords: Sequence[Sequence[float]],
         output_path: str,
         image_size: Tuple[int, int] = (1024, 1024),
         line_color: str = "red",
@@ -158,7 +31,7 @@ class UVLayoutService:
         Рисует UV разметку на изображении
         
         Args:
-            uv_coords: Список UV координат (u, v, x, y, z, nx, ny, nz)
+            uv_coords: Пары (u, v), по три на треугольник
             output_path: Путь для сохранения изображения
             image_size: Размер выходного изображения
             line_color: Цвет линий
@@ -247,19 +120,17 @@ class UVLayoutService:
         """
         try:
             logger.info(f"Начинаем генерацию UV разметки из SMD файла: {smd_path}")
-            by_material = UVLayoutService.parse_smd_uv_by_material(smd_path)
+            by_material = smd_mesh.read(smd_path)
             if not by_material:
                 logger.warning(f"Не найдено UV координат в SMD файле: {smd_path}")
                 return []
 
             written: List[str] = []
             single = len(by_material) == 1
-            for material, uv_coords in by_material.items():
-                if not uv_coords:
-                    continue
+            for material, tris in by_material.items():
                 target = (output_path if single
                           else UVLayoutService._material_file(output_path, material))
-                UVLayoutService.draw_uv_layout(uv_coords, target, image_size,
+                UVLayoutService.draw_uv_layout(tris.uv.tolist(), target, image_size,
                                                caption='' if single else material)
                 written.append(target)
                 logger.info(f"UV разметка успешно создана: {target}")

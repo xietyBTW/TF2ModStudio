@@ -15,7 +15,7 @@
 Как сборка находит треугольники. Номера треугольников части - номера в OBJ
 превью внутри материала. OBJ пишется из SMD подряд: основной файл, затем
 бодигруппы, и треугольник попадает в него, только если все три вершины
-разобрались (`SmdToObjService`). Здесь тот же обход тех же файлов тем же
+разобрались (`smd_mesh`). Здесь тот же обход тех же файлов тем же
 разбором, поэтому номер ведёт ровно к тому треугольнику. Список файлов OBJ
 помнит сам - строкой `# Sources:` в шапке
 """
@@ -28,14 +28,13 @@ import re
 from collections import Counter
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src.services import smd_mesh
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 
 #: Строка шапки OBJ со списком исходных SMD (имена через «|», по порядку)
 SOURCES_PREFIX = '# Sources:'
-
-_RE_TRIANGLES = re.compile(r"\btriangles\b(.*?)\bend\b", re.DOTALL | re.IGNORECASE)
 
 
 # Имена
@@ -103,7 +102,7 @@ def rename_triangles(smd_text: str, material: str, names: Dict[int, str],
     `start` - сколько таких треугольников было в предыдущих файлах. Все части
     одного материала идут ОДНИМ проходом: переименованный треугольник уже не
     `material`, и вторая часть, пройдя файл после первой, считала бы номера со
-    сдвигом. Обход повторяет `SmdToObjService._parse_triangles_by_mat`:
+    сдвигом. Обход повторяет `smd_mesh.read`:
     непустые строки секции, имя и три вершины подряд, в счёт идёт только
     треугольник с тремя разобранными вершинами
 
@@ -131,10 +130,10 @@ def rename_many(smd_text: str, jobs: Dict[str, Tuple[Dict[int, str], int]]
     """
     renamed: Counter = Counter()
     seen: Counter = Counter()
-    m = _RE_TRIANGLES.search(smd_text)
-    if not m:
+    span = smd_mesh.section(smd_text)
+    if not span:
         return smd_text, renamed, seen
-    lines = smd_text[m.start(1):m.end(1)].splitlines(keepends=True)
+    lines = smd_text[slice(*span)].splitlines(keepends=True)
     for name_at, name, _verts in _triangles(lines):
         job = jobs.get(name)
         if job is None:
@@ -148,19 +147,17 @@ def rename_many(smd_text: str, jobs: Dict[str, Tuple[Dict[int, str], int]]
             end = line[len(line.rstrip('\r\n')):]
             lines[name_at] = lead + new_name + end
             renamed[(name, new_name)] += 1
-    text = smd_text[:m.start(1)] + ''.join(lines) + smd_text[m.end(1):]
+    text = smd_text[:span[0]] + ''.join(lines) + smd_text[span[1]:]
     return text, renamed, seen
 
 
 def _triangles(lines: Sequence[str]):
     """(номер строки имени, имя материала, вершины) каждого треугольника
     секции, который превью кладёт в OBJ: непустые строки, имя и три вершины
-    подряд, все три разобрались (`SmdToObjService._parse_triangles_by_mat`)"""
-    from src.services.smd_to_obj_service import SmdToObjService
-
-    filled = [i for i, ln in enumerate(lines) if ln.strip()]
+    подряд, все три разобрались (`smd_mesh.read`)"""
+    filled = [i for i, ln in enumerate(lines) if smd_mesh.is_row(ln)]
     for k in range(0, len(filled), 4):
-        verts = [SmdToObjService._parse_vertex(lines[j].strip())
+        verts = [smd_mesh.parse_vertex(lines[j].strip())
                  for j in filled[k + 1:k + 4]]
         if len(verts) == 3 and all(v is not None for v in verts):
             yield filled[k], lines[filled[k]].strip(), verts
@@ -168,11 +165,11 @@ def _triangles(lines: Sequence[str]):
 
 def material_counts(smd_text: str) -> Counter:
     """Сколько треугольников каждого материала в SMD (тот же счёт, что у превью)"""
-    m = _RE_TRIANGLES.search(smd_text)
-    if not m:
+    span = smd_mesh.section(smd_text)
+    if not span:
         return Counter()
     return Counter(name for _, name, _verts in _triangles(
-        smd_text[m.start(1):m.end(1)].splitlines(keepends=True)))
+        smd_text[slice(*span)].splitlines(keepends=True)))
 
 
 def other_state(entry: dict, sources: List[str]) -> bool:
@@ -266,10 +263,10 @@ def _uv_triangles(path: str) -> List[Tuple[str, tuple]]:
             text = f.read()
     except OSError:
         return []
-    m = _RE_TRIANGLES.search(text)
-    if not m:
+    span = smd_mesh.section(text)
+    if not span:
         return []
-    lines = text[m.start(1):m.end(1)].splitlines()
+    lines = text[slice(*span)].splitlines()
     return [(name, tuple(v['uv'] for v in verts))
             for _, name, verts in _triangles(lines)]
 

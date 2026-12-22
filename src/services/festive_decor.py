@@ -346,21 +346,21 @@ def _smd_triangles(text: str) -> tuple:
     в ПОРЯДКЕ разбора SMD->OBJ: материалы по первому появлению, треугольники
     подряд
 
-    Повторяет правила `SmdToObjService._parse_triangles_by_mat` (пустые
+    Повторяет правила `smd_mesh.read` (пустые
     строки не считаются, треугольник без трёх вершин отбрасывается) - иначе
     номера вершин вьювера и сборки разошлись бы. Строки режутся только по
     переводу строки: `splitlines` резал бы и по служебным символам, и номера
     строк уехали бы от счёта `\n`
     """
-    from src.services.smd_to_obj_service import _RE_TRIANGLES, SmdToObjService
+    from src.services import smd_mesh
 
     lines = text.split('\n')
-    match = _RE_TRIANGLES.search(text)
-    if not match:
+    span = smd_mesh.section(text)
+    if not span:
         return lines, []
-    offset = text.count('\n', 0, match.start(1))
-    body = [(offset + i, ln) for i, ln in enumerate(match.group(1).split('\n'))
-            if ln.strip()]
+    offset = text.count('\n', 0, span[0])
+    body = [(offset + i, ln) for i, ln in enumerate(text[slice(*span)].split('\n'))
+            if smd_mesh.is_row(ln)]
     by_mat: Dict[str, list] = {}
     i = 0
     while i < len(body):
@@ -370,7 +370,7 @@ def _smd_triangles(text: str) -> tuple:
         for _ in range(3):
             if i >= len(body):
                 break
-            vert = SmdToObjService._parse_vertex(body[i][1].strip())
+            vert = smd_mesh.parse_vertex(body[i][1].strip())
             if vert is not None:
                 rows.append(body[i][0])
                 pts.append(tuple(vert['pos']))
@@ -406,7 +406,7 @@ def bend_smd(src_path: str, out_path: str, bends: List[dict],
     мышью. Поэтому и здесь они считаются по вершинам в той же позе, а сдвиг
     возвращается в исходную позу SMD обратной матрицей кости вершины. Поза
     - та же функция и та же проверка на разъезд, что у OBJ превью
-    (SmdToObjService._apply_skinning): где превью позу не взяло, не берём и мы
+    (smd_mesh.pose): где превью позу не взяло, не берём и мы
     """
     from src.services import smd_pose
 

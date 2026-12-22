@@ -141,17 +141,16 @@ def differing_pixels(red_png: str, blu_png: str, tris: Iterable[UvTri]
 
 def uv_triangles(smd_paths: Iterable[str]) -> Dict[str, List[UvTri]]:
     """{материал в нижнем регистре: UV его треугольников} по всем SMD модели"""
-    from src.services.uv_layout_service import UVLayoutService
+    from src.services import smd_mesh
 
     out: Dict[str, List[UvTri]] = {}
     for path in smd_paths:
         try:
-            by_material = UVLayoutService.parse_smd_uv_by_material(path)
-        except (OSError, UnicodeDecodeError) as exc:
+            by_material = smd_mesh.read(path)
+        except OSError as exc:
             logger.debug(f"uv_triangles({path}): {exc}")
             continue
-        for name, verts in by_material.items():
-            tris = out.setdefault(name.strip().lower(), [])
-            for i in range(0, len(verts) - 2, 3):
-                tris.append(tuple((verts[i + k][0], verts[i + k][1]) for k in range(3)))
+        for name, tris in by_material.items():
+            uv = map(tuple, tris.uv.tolist())
+            out.setdefault(name.lower(), []).extend(zip(uv, uv, uv))
     return out

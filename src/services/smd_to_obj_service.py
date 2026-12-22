@@ -24,20 +24,19 @@ UV:
 import hashlib
 import json
 import os
-import re
 import tempfile
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
-from src.services import preview_disk_cache
+import numpy as np
+
+from src.services import preview_disk_cache, smd_mesh
+from src.services.part_materials import SOURCES_PREFIX
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
-
-#: Секция triangles целиком - её разбирают и полный парсер, и быстрый скан
-_RE_TRIANGLES = re.compile(r"\btriangles\b(.*?)\bend\b", re.DOTALL | re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -140,6 +139,70 @@ def _from_blob(blob: Optional[bytes]) -> Optional[Tuple[bytes, bytes, Tuple[str,
     if not sep or obj_size <= 0 or mtl_size < 0 or len(body) != obj_size + mtl_size:
         return None
     return body[:obj_size], body[obj_size:], names
+
+
+def _mtl_text(names: Sequence[str]) -> str:
+    return "".join(
+        f"newmtl {mat}\nKa 1.0 1.0 1.0\nKd 1.0 1.0 1.0\nKs 0.1 0.1 0.1\nNs 32.0\n"
+        f"map_Kd {f'{mat}.png' if len(names) > 1 else 'texture.png'}\n\n" for mat in names)
+
+
+def _source_files(parts: Sequence[MeshPart]) -> List[str]:
+    """Все SMD по порядку, с бодигруппами: номер треугольника в OBJ ведёт к
+    треугольнику в них - по нему сборка делает часть своим материалом
+    (part_materials.SOURCES_PREFIX)"""
+    files = []
+    for p in parts:
+        # Призрак оригинала - ориентир подгонки, не часть модели: его
+        # файл в источники не идёт, иначе сборка искала бы его в моде
+        if p.material_prefix:
+            continue
+        home = os.path.dirname(os.path.abspath(p.smd_path))
+        for path in (p.smd_path, *p.extra_smd_paths):
+            if path != p.smd_path and not os.path.exists(path):
+                continue
+            # SMD чужой модели - пушка-носитель праздничного оружия:
+            # она в конце OBJ и в сборку этой модели не входит. Номера
+            # своих треугольников она не сдвигает, источником не числим
+            if os.path.dirname(os.path.abspath(path)) != home:
+                break
+            files.append(os.path.basename(path))
+    return files
+
+
+#: Оси Three.js из осей SMD: какой столбец и с каким знаком. Оружие и руки
+#: лежат Z вверх, персонажи ($upaxis Y) уже Y вверх, у них зеркалится Z, чтобы
+#: персонаж смотрел на зрителя. Превью частиц остаётся в осях Source
+_AXES = {"source": ((0, 1, 2), (1, 1, 1)),
+         "zup": ((0, 2, 1), (1, 1, -1)),
+         "yup": ((0, 1, 2), (1, 1, -1))}
+
+
+def _obj_blocks(mesh: Dict[str, smd_mesh.Triangles], axes: str) -> Iterator[str]:
+    """Вершины, развёртка, нормали и грани OBJ текстом"""
+    whole = smd_mesh.join(list(mesh.values()))
+    if axes == "yup":
+        # Отражение меняет обход граней: без обратного порядка вершин лицевые
+        # смотрели бы внутрь, и вьювер, отсекающий изнанку как игра,
+        # выворачивал бы тело. Номера треугольников те же
+        whole = whole.take(np.arange(len(whole.pos)).reshape(-1, 3)[:, ::-1].ravel())
+    order, signs = _AXES[axes]
+    # UV не переворачиваем: Three.js сам делает flipY
+    yield _rows("v %.6f %.6f %.6f\n", whole.pos[:, order] * signs) + "\n"
+    yield _rows("vt %.6f %.6f\n", whole.uv) + "\n"
+    yield _rows("vn %.6f %.6f %.6f\n", whole.nrm[:, order] * signs) + "\n"
+    first = 1
+    for mat, tris in mesh.items():
+        # Вершина, развёртка и нормаль под одним номером
+        numbers = np.arange(first, first + len(tris.pos)).repeat(3).reshape(-1, 9)
+        first += len(tris.pos)
+        yield f"g {mat}\nusemtl {mat}\n"
+        yield _rows("f %d/%d/%d %d/%d/%d %d/%d/%d\n", numbers) + "\n"
+
+
+def _rows(line: str, values: np.ndarray) -> str:
+    # Один большой формат втрое быстрее строки на вершину
+    return line * len(values) % tuple(values.ravel().tolist())
 
 
 class SmdToObjService:
@@ -271,152 +334,49 @@ class SmdToObjService:
         source_zup: bool = True,
         keep_source_axes: bool = False,
     ) -> Tuple[bool, List[str]]:
+        names = [os.path.basename(p.smd_path) for p in parts]
         try:
-            triangles_by_mat: Dict[str, List[List[dict]]] = {}
-            late_at: Dict[str, int] = {}
-            for part in parts:
-                part_tris, part_late = SmdToObjService._part_triangles(part)
-                for mat, tris in part_tris.items():
-                    if mat in triangles_by_mat:
-                        logger.warning(
-                            f"SMD→OBJ: материал '{mat}' есть у нескольких частей "
-                            f"сцены - они получат одну текстуру"
-                        )
-                    if mat in part_late and mat not in late_at:
-                        late_at[mat] = len(triangles_by_mat.get(mat, [])) + part_late[mat]
-                    triangles_by_mat.setdefault(mat, []).extend(tris)
-
-            if not triangles_by_mat:
-                logger.warning(
-                    f"SMD→OBJ: нет треугольников "
-                    f"({[os.path.basename(p.smd_path) for p in parts]})"
-                )
+            mesh, late_at = SmdToObjService._scene_mesh(parts)
+            if not mesh:
+                logger.warning(f"SMD→OBJ: нет треугольников ({names})")
                 return False, []
-
-            obj_dir  = os.path.dirname(obj_path)
-            obj_stem = os.path.splitext(os.path.basename(obj_path))[0]
-            mtl_name = f"{obj_stem}.mtl"
-            mtl_path = os.path.join(obj_dir, mtl_name)
-
-            mat_names = list(triangles_by_mat.keys())
-            multi     = len(mat_names) > 1
-
-            # MTL
+            mtl_path = os.path.splitext(obj_path)[0] + ".mtl"
             with open(mtl_path, "w", encoding="utf-8") as f:
-                for mat in mat_names:
-                    tex_file = f"{mat}.png" if multi else "texture.png"
-                    f.write(f"newmtl {mat}\n")
-                    f.write("Ka 1.0 1.0 1.0\n")
-                    f.write("Kd 1.0 1.0 1.0\n")
-                    f.write("Ks 0.1 0.1 0.1\n")
-                    f.write("Ns 32.0\n")
-                    f.write(f"map_Kd {tex_file}\n\n")
-
-            # OBJ
-            positions : List[Tuple[float, float, float]] = []
-            uvs       : List[Tuple[float, float]]        = []
-            normals   : List[Tuple[float, float, float]] = []
-            faces_by_mat: Dict[str, List[Tuple]] = {}
-
-            # Отражение (оси персонажей) меняет обход граней: без обратного
-            # порядка вершин лицевые смотрели бы внутрь, и вьювер, отсекающий
-            # изнанку как игра, выворачивал бы тело. Номера треугольников те же
-            mirrored = not keep_source_axes and not source_zup
-            for mat, triangles in triangles_by_mat.items():
-                faces: List[Tuple] = []
-                for tri in triangles:
-                    face_idx = []
-                    for vert in (tri[::-1] if mirrored else tri):
-                        v_i  = len(positions) + 1
-                        vt_i = len(uvs)       + 1
-                        vn_i = len(normals)   + 1
-
-                        x, y, z = vert["pos"]
-                        nx, ny, nz = vert["nrm"]
-                        if keep_source_axes:
-                            # Превью частиц: сцена уже в осях Source
-                            positions.append((x, y, z))
-                            normals.append((nx, ny, nz))
-                        elif source_zup:
-                            # Оружия/руки: Source Z-up -> Three.js Y-up: (x,y,z) -> (x, z, -y)
-                            positions.append((x, z, -y))
-                            normals.append((nx, nz, -ny))
-                        else:
-                            # Персонажи ($upaxis Y): SMD уже Y-up, только зеркалим Z
-                            # чтобы персонаж смотрел на зрителя: (x,y,z) -> (x, y, -z)
-                            positions.append((x, y, -z))
-                            normals.append((nx, ny, -nz))
-                        # UV: не флипаем - Three.js сам делает flipY
-                        uvs.append(vert["uv"])
-
-                        face_idx.extend([v_i, vt_i, vn_i])
-                    faces.append(tuple(face_idx))
-                faces_by_mat[mat] = faces
-
-            sources = ", ".join(os.path.basename(p.smd_path) for p in parts)
-            # Все SMD по порядку, с бодигруппами: номер треугольника в OBJ ведёт
-            # к треугольнику в них - по нему сборка делает часть своим
-            # материалом (part_materials.SOURCES_PREFIX)
-            from src.services.part_materials import SOURCES_PREFIX
-            files = []
-            for p in parts:
-                # Призрак оригинала - ориентир подгонки, не часть модели: его
-                # файл в источники не идёт, иначе сборка искала бы его в моде
-                if p.material_prefix:
-                    continue
-                home = os.path.dirname(os.path.abspath(p.smd_path))
-                for path in (p.smd_path, *p.extra_smd_paths):
-                    if path != p.smd_path and not os.path.exists(path):
-                        continue
-                    # SMD чужой модели - пушка-носитель праздничного оружия:
-                    # она в конце OBJ и в сборку этой модели не входит. Номера
-                    # своих треугольников она не сдвигает, источником не числим
-                    if os.path.dirname(os.path.abspath(path)) != home:
-                        break
-                    files.append(os.path.basename(path))
+                f.write(_mtl_text(list(mesh)))
             with open(obj_path, "w", encoding="utf-8") as f:
-                f.write(f"# Converted from {sources}\n")
-                f.write(f"{SOURCES_PREFIX} {'|'.join(files)}\n")
+                f.write(f"# Converted from {', '.join(names)}\n")
+                f.write(f"{SOURCES_PREFIX} {'|'.join(_source_files(parts))}\n")
                 if late_at:
                     f.write(f"{LATE_PREFIX} "
                             f"{'|'.join(f'{m}={n}' for m, n in late_at.items())}\n")
-                f.write(f"mtllib {mtl_name}\n\n")
-
-                for p in positions:
-                    f.write(f"v {p[0]:.6f} {p[1]:.6f} {p[2]:.6f}\n")
-                f.write("\n")
-
-                for uv in uvs:
-                    f.write(f"vt {uv[0]:.6f} {uv[1]:.6f}\n")
-                f.write("\n")
-
-                for n in normals:
-                    f.write(f"vn {n[0]:.6f} {n[1]:.6f} {n[2]:.6f}\n")
-                f.write("\n")
-
-                for mat, faces in faces_by_mat.items():
-                    f.write(f"g {mat}\n")
-                    f.write(f"usemtl {mat}\n")
-                    for face in faces:
-                        v1, t1, n1, v2, t2, n2, v3, t3, n3 = face
-                        f.write(
-                            f"f {v1}/{t1}/{n1} {v2}/{t2}/{n2} {v3}/{t3}/{n3}\n"
-                        )
-                    f.write("\n")
-
-            total = sum(len(v) for v in triangles_by_mat.values())
-            logger.info(
-                f"SMD→OBJ: {total} треугольников, "
-                f"{len(mat_names)} матер. → {os.path.basename(obj_path)}"
-            )
-            return True, mat_names
-
+                f.write(f"mtllib {os.path.basename(mtl_path)}\n\n")
+                axes = "source" if keep_source_axes else "zup" if source_zup else "yup"
+                for block in _obj_blocks(mesh, axes):
+                    f.write(block)
+            logger.info(f"SMD→OBJ: {sum(map(len, mesh.values()))} треугольников, "
+                        f"{len(mesh)} матер. → {os.path.basename(obj_path)}")
+            return True, list(mesh)
         except Exception as exc:
-            logger.error(
-                f"Ошибка SMD→OBJ "
-                f"({[os.path.basename(x.smd_path) for x in parts]}): {exc}",
-                exc_info=True)
+            logger.error(f"Ошибка SMD→OBJ ({names}): {exc}", exc_info=True)
             return False, []
+
+    @staticmethod
+    def _scene_mesh(parts: Sequence["MeshPart"]) -> Tuple[Dict[str, smd_mesh.Triangles], Dict[str, int]]:
+        """Все части сцены вместе и {материал: номер первого «позднего» треугольника}"""
+        meshes: List[Dict[str, smd_mesh.Triangles]] = []
+        sizes: Dict[str, int] = {}
+        late_at: Dict[str, int] = {}
+        for part in parts:
+            mesh, late = SmdToObjService._part_mesh(part)
+            for mat, tris in mesh.items():
+                if mat in sizes:
+                    logger.warning(f"SMD→OBJ: материал '{mat}' есть у нескольких частей "
+                                   f"сцены - они получат одну текстуру")
+                if mat in late:
+                    late_at.setdefault(mat, sizes.get(mat, 0) + late[mat])
+                sizes[mat] = sizes.get(mat, 0) + len(tris)
+            meshes.append(mesh)
+        return smd_mesh.merge(meshes), late_at
 
     # Внутренние методы
 
@@ -433,57 +393,39 @@ class SmdToObjService:
             if not path or not os.path.exists(path):
                 continue
             try:
-                with open(path, "r", encoding="utf-8", errors="replace") as f:
-                    content = f.read()
-                m = _RE_TRIANGLES.search(content)
-                if not m:
-                    continue
-                lines = [ln.strip() for ln in m.group(1).splitlines() if ln.strip()]
-                # Каждые 4 строки: имя материала, вершина, вершина, вершина
-                result.update(lines[i] for i in range(0, len(lines), 4))
+                result.update(smd_mesh.triangle_lines(path)[::4])
             except Exception as exc:
                 logger.debug(f"SMD: не прочитать материалы {path}: {exc}")
         return result
 
     @staticmethod
-    def _part_triangles(part: "MeshPart") -> Tuple[Dict[str, List[List[dict]]], Dict[str, int]]:
+    def _part_mesh(part: "MeshPart") -> Tuple[Dict[str, smd_mesh.Triangles], Dict[str, int]]:
         """Треугольники одной части сцены: меш + бодигруппы, уже в своей позе,
         и {материал: номер первого треугольника «поздних» деталей}"""
-        triangles_by_mat = SmdToObjService._parse_triangles_by_mat(part.smd_path)
-        late = {os.path.normcase(os.path.abspath(p)) for p in part.late_smd_paths}
-        late_from: Dict[str, int] = {}
-
+        late_paths = {os.path.normcase(os.path.abspath(p)) for p in part.late_smd_paths}
+        meshes = [smd_mesh.read(part.smd_path)]
+        sizes = {mat: len(tris) for mat, tris in meshes[0].items()}
+        late: Dict[str, int] = {}
         # Бодигруппы (доп. геометрия из отдельных SMD) делят скелет с основным
         # мешем, поэтому доливаются ДО применения позы
         for extra in part.extra_smd_paths:
             if not os.path.exists(extra):
                 logger.warning(f"SMD→OBJ: extra SMD не найден: {extra}")
                 continue
-            extra_tris = SmdToObjService._parse_triangles_by_mat(extra)
-            is_late = os.path.normcase(os.path.abspath(extra)) in late
-            for mat, tris in extra_tris.items():
-                if is_late and mat not in late_from:
-                    late_from[mat] = len(triangles_by_mat.get(mat, []))
-                triangles_by_mat.setdefault(mat, []).extend(tris)
-            logger.info(
-                f"SMD→OBJ: merged bodygroup '{os.path.basename(extra)}' "
-                f"({sum(len(v) for v in extra_tris.values())} треугольников)"
-            )
+            meshes.append(smd_mesh.read(extra))
+            is_late = os.path.normcase(os.path.abspath(extra)) in late_paths
+            for mat, tris in meshes[-1].items():
+                if is_late:
+                    late.setdefault(mat, sizes.get(mat, 0))
+                sizes[mat] = sizes.get(mat, 0) + len(tris)
 
-        SmdToObjService._apply_skinning(
-            triangles_by_mat, part.skinning, os.path.basename(part.smd_path)
-        )
-
+        mesh = smd_mesh.merge(meshes)
+        smd_mesh.pose(mesh, part.skinning, os.path.basename(part.smd_path))
         if part.include_mats is not None:
-            triangles_by_mat = {
-                k: v for k, v in triangles_by_mat.items() if k in part.include_mats
-            }
-        if part.material_prefix:
-            triangles_by_mat = {part.material_prefix + k: v
-                                for k, v in triangles_by_mat.items()}
-        late_from = {part.material_prefix + k: v for k, v in late_from.items()
-                     if part.material_prefix + k in triangles_by_mat}
-        return triangles_by_mat, late_from
+            mesh = {k: v for k, v in mesh.items() if k in part.include_mats}
+        prefix = part.material_prefix
+        return ({prefix + k: v for k, v in mesh.items()},
+                {prefix + k: v for k, v in late.items() if k in mesh})
 
     @staticmethod
     def _skinning(ref_smd: str, pose_smd: Optional[str],
@@ -510,128 +452,3 @@ class SmdToObjService:
         except Exception as exc:
             logger.debug(f"SMD→OBJ: поза не посчитана: {exc}")
             return None
-
-    @staticmethod
-    def _apply_skinning(triangles_by_mat: Dict[str, List[List[dict]]],
-                        mats: Optional[dict], label: str) -> bool:
-        """
-        Двигает вершины части по матрицам скиннинга (на месте)
-
-        Любая неудача - молчаливый отказ: меш остаётся в bind-позе, как было
-
-        Returns:
-            True, если поза применена
-        """
-        if not mats:
-            return False
-        from src.services import smd_pose
-
-        # Считаем в сторону, чтобы можно было отказаться: моделей в игре
-        # тысячи, все не проверить, и на незнакомой поза может разъехаться
-        verts = [v for triangles in triangles_by_mat.values()
-                 for tri in triangles for v in tri]
-        posed = [smd_pose.apply_to_vertex(
-                    mats, vert.get("links") or (), vert["pos"], vert["nrm"])
-                 for vert in verts]
-
-        if not smd_pose.looks_sane([v["pos"] for v in verts],
-                                   [p for p, _ in posed]):
-            logger.warning(
-                f"SMD→OBJ: поза {label} разъехалась - оставляем bind-позу")
-            return False
-
-        for vert, (pos, nrm) in zip(verts, posed):
-            vert["pos"], vert["nrm"] = pos, nrm
-        logger.info(
-            f"SMD→OBJ: поза {label} применена "
-            f"({len(verts)} вершин, {len(mats)} костей)"
-        )
-        return True
-
-    @staticmethod
-    def _parse_triangles_by_mat(smd_path: str) -> Dict[str, List[List[dict]]]:
-        """
-        Парсит секцию triangles SMD файла
-
-        Returns:
-            OrderedDict: {material_name: [triangles]} в порядке первого появления
-        """
-        with open(smd_path, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
-
-        m = _RE_TRIANGLES.search(content)
-        if not m:
-            return {}
-
-        lines = [ln.strip() for ln in m.group(1).splitlines() if ln.strip()]
-        result: Dict[str, List[List[dict]]] = {}
-        i = 0
-
-        while i < len(lines):
-            mat_name = lines[i]
-            i += 1
-
-            verts: List[dict] = []
-            for _ in range(3):
-                if i >= len(lines):
-                    break
-                vert = SmdToObjService._parse_vertex(lines[i])
-                if vert is not None:
-                    verts.append(vert)
-                i += 1
-
-            if len(verts) == 3:
-                if mat_name not in result:
-                    result[mat_name] = []
-                result[mat_name].append(verts)
-
-        logger.info(
-            f"SMD материалы ({os.path.basename(smd_path)}): {list(result.keys())}"
-        )
-        # UV диагностика
-        for mat, tris in result.items():
-            us = [v["uv"][0] for tri in tris for v in tri]
-            vs = [v["uv"][1] for tri in tris for v in tri]
-            if us and vs:
-                logger.info(
-                    f"  UV[{mat}]: U=[{min(us):.3f}..{max(us):.3f}]  "
-                    f"V=[{min(vs):.3f}..{max(vs):.3f}]"
-                )
-        return result
-
-    @staticmethod
-    def _parse_vertex(line: str) -> Optional[dict]:
-        """
-        Парсит строку вершины SMD
-
-        Формат: parent_bone  x y z  nx ny nz  u v  [кол-во кость вес …]
-
-        Привязка к костям нужна, чтобы перевести меш в позу из анимации
-        (см. smd_pose). Хвост со связями необязателен: без него вершина висит
-        целиком на parent_bone
-        """
-        parts = line.split()
-        if len(parts) < 9:
-            return None
-        try:
-            parent     = int(parts[0])
-            x,  y,  z  = float(parts[1]), float(parts[2]), float(parts[3])
-            nx, ny, nz = float(parts[4]), float(parts[5]), float(parts[6])
-            u,  v      = float(parts[7]), float(parts[8])
-        except (ValueError, IndexError):
-            return None
-
-        links: List[Tuple[int, float]] = []
-        try:
-            count = int(parts[9]) if len(parts) > 9 else 0
-            for i in range(count):
-                bone   = int(parts[10 + i * 2])
-                weight = float(parts[11 + i * 2])
-                if weight > 0.0:
-                    links.append((bone, weight))
-        except (ValueError, IndexError):
-            links = []
-        if not links:
-            links = [(parent, 1.0)]
-
-        return {"pos": (x, y, z), "nrm": (nx, ny, nz), "uv": (u, v), "links": links}

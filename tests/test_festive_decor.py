@@ -352,6 +352,15 @@ end
 """
 
 
+def corners(path: str) -> dict:
+    """{материал: [(точка, нормаль, связи)]} так, как их читает превью"""
+    from src.services import smd_mesh
+    return {name: [(tuple(p), tuple(n), [(b, w) for b, w in zip(bs, ws) if w])
+                   for p, n, bs, ws in zip(t.pos.tolist(), t.nrm.tolist(),
+                                           t.bones.tolist(), t.weights.tolist())]
+            for name, t in smd_mesh.read(path).items()}
+
+
 class DecorBendTests(unittest.TestCase):
     """Изгиб гирлянды: лампочки целиком, провод гнётся, порядок как у разбора"""
 
@@ -373,25 +382,21 @@ class DecorBendTests(unittest.TestCase):
 
     def test_order_matches_the_obj_parser(self):
         from src.services import festive_decor as fd
-        from src.services.smd_to_obj_service import SmdToObjService
         _lines, tris = fd._smd_triangles(SMD)
         ours = [pt for tri in tris for pt in tri[2]]
-        theirs = [tuple(v["pos"]) for tris_ in
-                  SmdToObjService._parse_triangles_by_mat(self.smd).values()
-                  for tri in tris_ for v in tri]
+        theirs = [pos for made in corners(self.smd).values() for pos, _n, _l in made]
         self.assertEqual(ours, theirs)
 
     def test_bend_moves_near_vertices_and_bulb_as_a_whole(self):
         from src.services import festive_decor as fd
-        from src.services.smd_to_obj_service import SmdToObjService
         out = str(Path(self._tmp.name) / "b.smd")
         fd.bend_smd(self.smd, out, [{"c": [10, 5, 0], "r": 3, "d": [0, 0, 2]}])
-        tris = SmdToObjService._parse_triangles_by_mat(out)
-        bulb = [v["pos"] for tri in tris["bulb"] for v in tri]
+        tris = corners(out)
+        bulb = [pos for pos, _n, _l in tris["bulb"]]
         shifts = {round(p[2] - z, 6) for p, z in zip(bulb, (0, 0, 0))}
         self.assertEqual(len(shifts), 1)             # целиком, не смята
         self.assertGreater(shifts.pop(), 0)
-        far = tris["wire"][1][1]["pos"]              # (30, 0, 0) - вне радиуса
+        far = tris["wire"][4][0]              # (30, 0, 0) - вне радиуса
         self.assertEqual(far, (30.0, 0.0, 0.0))
 
     def test_shaped_smd_without_edits_is_the_source(self):
@@ -403,7 +408,6 @@ class DecorBendTests(unittest.TestCase):
         # гнёт SMD в исходной позе. Поставленный обратно в позу результат
         # сборки обязан совпасть с тем, что видели в превью
         from src.services import festive_decor as fd, smd_pose
-        from src.services.smd_to_obj_service import SmdToObjService
         pose = {0: (0.0, -1.0, 0.0, 1.0,     # поворот на 90° вокруг Z и сдвиг
                     1.0, 0.0, 0.0, 2.0,
                     0.0, 0.0, 1.0, 0.0)}
@@ -411,14 +415,12 @@ class DecorBendTests(unittest.TestCase):
         out = str(Path(self._tmp.name) / "p.smd")
         fd.bend_smd(self.smd, out, bend, pose)
 
-        src = SmdToObjService._parse_triangles_by_mat(self.smd)
-        got = SmdToObjService._parse_triangles_by_mat(out)
-        seen = [list(smd_pose.apply_to_vertex(pose, v["links"], v["pos"], v["nrm"])[0])
-                for tris in src.values() for tri in tris for v in tri]
+        seen = [list(smd_pose.apply_to_vertex(pose, links, pos, nrm)[0])
+                for made in corners(self.smd).values() for pos, nrm, links in made]
         groups = [g for gs in fd.bend_groups(self.smd, "").values() for g in gs]
         fd.apply_bends(seen, groups, bend)
-        built = [smd_pose.apply_to_vertex(pose, v["links"], v["pos"], v["nrm"])[0]
-                 for tris in got.values() for tri in tris for v in tri]
+        built = [smd_pose.apply_to_vertex(pose, links, pos, nrm)[0]
+                 for made in corners(out).values() for pos, nrm, links in made]
         for a, b in zip(seen, built):
             for k in range(3):
                 self.assertAlmostEqual(a[k], b[k], places=4)

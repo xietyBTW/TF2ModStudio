@@ -1,47 +1,21 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from src.services.uv_layout_service import UVLayoutService
 
 
 class UVLayoutServiceTests(unittest.TestCase):
-    def test_parse_smd_uv_coordinates(self):
-        content = "\n".join([
-            "triangles",
-            "mat",
-            "0 1 2 3 0 0 1 0.1 0.2",
-            "0 1 2 3 0 0 1 0.3 0.4",
-            "0 1 2 3 0 0 1 0.5 0.6",
-            "end",
-        ])
+    def test_a_file_for_every_material(self):
+        rows = "0 1 2 3 0 0 1 0.1 0.2\n0 1 2 3 0 0 1 0.3 0.4\n0 1 2 3 0 0 1 0.5 0.6\n"
         with tempfile.TemporaryDirectory() as tmp:
             smd_path = Path(tmp) / "file.smd"
-            smd_path.write_text(content, encoding="utf-8")
-            coords = UVLayoutService.parse_smd_uv_coordinates(str(smd_path))
-            self.assertEqual(len(coords), 3)
-    
-    def test_parse_smd_uv_coordinates_missing_file(self):
-        with self.assertRaises(FileNotFoundError):
-            UVLayoutService.parse_smd_uv_coordinates("missing.smd")
-    
-    def test_parse_smd_uv_coordinates_with_comments(self):
-        content = "\n".join([
-            "triangles",
-            "// comment",
-            "",
-            "mat",
-            "0 1 2 3 0 0 1 0.1 0.2",
-            "0 1 2 3 0 0 1 0.3 0.4",
-            "0 1 2 3 0 0 1 0.5 0.6",
-            "end",
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            smd_path = Path(tmp) / "file.smd"
-            smd_path.write_text(content, encoding="utf-8")
-            coords = UVLayoutService.parse_smd_uv_coordinates(str(smd_path))
-            self.assertEqual(len(coords), 3)
+            smd_path.write_text(f"triangles\n// comment\n\nmat\n{rows}end_cap\n{rows}end\n",
+                                encoding="utf-8")
+            made = UVLayoutService.generate_uv_layout_from_smd(
+                str(smd_path), str(Path(tmp) / "uv.png"), image_size=(32, 32))
+            self.assertEqual([Path(p).name for p in made], ["uv__mat.png", "uv__end_cap.png"])
+            self.assertTrue(all(Path(p).exists() for p in made))
 
     def test_draw_uv_layout_and_generate(self):
         coords = [(0.1, 0.2, 0, 0, 0, 0, 0, 1), (0.3, 0.4, 0, 0, 0, 0, 0, 1), (0.5, 0.6, 0, 0, 0, 0, 0, 1)]
@@ -118,14 +92,8 @@ class UVLayoutServiceTests(unittest.TestCase):
             result = UVLayoutService.generate_uv_layout_from_smd(str(smd_path), str(output))
             self.assertFalse(result)
     
-    def test_generate_uv_layout_exception(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            smd_path = Path(tmp) / "file.smd"
-            smd_path.write_text("triangles\nend\n", encoding="utf-8")
-            output = Path(tmp) / "uv.png"
-            with patch.object(UVLayoutService, "parse_smd_uv_coordinates", side_effect=RuntimeError("boom")):
-                result = UVLayoutService.generate_uv_layout_from_smd(str(smd_path), str(output))
-            self.assertFalse(result)
+    def test_generate_uv_layout_without_the_file(self):
+        self.assertEqual(UVLayoutService.generate_uv_layout_from_smd("missing.smd", "uv.png"), [])
 
 
 if __name__ == "__main__":

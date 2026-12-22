@@ -32,8 +32,9 @@ from array import array
 from collections import OrderedDict
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from src.services import smd_pose, viewmodel_pose
-from src.services.smd_to_obj_service import SmdToObjService
+import numpy as np
+
+from src.services import smd_mesh, smd_pose, viewmodel_pose
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -540,15 +541,9 @@ def _turn_matrix(angle: float) -> list:
             0.0, sin, cos, 0.0]
 
 
-def _triangles(smds: Sequence[str]) -> Dict[str, list]:
+def _triangles(smds: Sequence[str]) -> Dict[str, smd_mesh.Triangles]:
     """Треугольники по материалам из нескольких SMD одной модели"""
-    merged: Dict[str, list] = {}
-    for path in smds:
-        if not path:
-            continue
-        for material, tris in SmdToObjService._parse_triangles_by_mat(path).items():
-            merged.setdefault(material, []).extend(tris)
-    return merged
+    return smd_mesh.merge([smd_mesh.read(path) for path in smds if path])
 
 
 def _arms_part(arms_ref_smd: str, bind: viewmodel_pose.Rig,
@@ -573,15 +568,8 @@ def _arms_part(arms_ref_smd: str, bind: viewmodel_pose.Rig,
         logger.warning(f"[anim] пустой меш рук: {_short(arms_ref_smd)}")
         return None
 
-    def links_of(vert: dict) -> List[Tuple[int, float]]:
-        out = []
-        for bone, weight in vert.get("links") or ():
-            slot = index_of.get(bind.names.get(bone, ""))
-            if slot is not None and weight > 0.0:
-                out.append((slot, float(weight)))
-        return out
-
-    return _pack(triangles, links_of, "arms")
+    slots = {bone: index_of[name] for bone, name in bind.names.items() if name in index_of}
+    return _pack(triangles, slots, "arms")
 
 
 def _weapon_part(weapon_ref_smd: str, bind: viewmodel_pose.Rig,
@@ -628,31 +616,15 @@ def _weapon_part(weapon_ref_smd: str, bind: viewmodel_pose.Rig,
         return None
     if not exact:
         # Геометрия переезжает в bind-позу руки - ровно как в статичной сцене
-        SmdToObjService._apply_skinning(triangles, mats, os.path.basename(weapon_ref_smd))
+        smd_mesh.pose(triangles, mats, os.path.basename(weapon_ref_smd))
 
-    def links_of(vert: dict) -> List[Tuple[int, float]]:
-        """Веса вершины, переведённые с костей оружия на кости руки
-
-        Не одна первая кость весом 1: бывают модели, где в руку садится
-        несколько костей и вершина принадлежит им долями. У Мутировавшего
-        молока таких вершин 8902 из 15906 (55%) на девяти костях: банка, молоко
-        и монстр внутри связаны мягко. Геометрия запекается по ВСЕМ весам, и
-        анимация одной костью рвала бы меш по швам
-
-        Несколько костей оружия могут вести одну и ту же кость руки (курок и
-        корпус оба едут за `weapon_bone`) - их доли складываются, иначе
-        последняя затирала бы предыдущие. Нормировку и отбор четырёх сильнейших
-        делает `_weights`
-        """
-        out: Dict[int, float] = {}
-        for bone, weight in vert.get("links") or ():
-            slot = index_of.get(drivers.get(bone) or ORIGIN_BONE)
-            if slot is None or weight <= 0.0:
-                continue
-            out[slot] = out.get(slot, 0.0) + float(weight)
-        return list(out.items())
-
-    part = _pack(triangles, links_of, "weapon")
+    # Веса переходят с костей оружия на кости руки все, а не одной первой:
+    # у Мутировавшего молока 8902 вершины из 15906 (55%) делят девять костей,
+    # и анимация одной костью рвала бы меш по швам
+    used = {bone for tris in triangles.values() for bone in np.unique(tris.bones).tolist()}
+    slots = {bone: index_of[name] for bone in used
+             if (name := drivers.get(bone) or ORIGIN_BONE) in index_of}
+    part = _pack(triangles, slots, "weapon")
     if exact:
         part["boneInverses"] = _prop_inverses(weapon_ref_smd, drivers, index_of, axes_x)
     return part
@@ -714,57 +686,55 @@ def _add_carrier(part: dict, carrier_smd: str, bind: viewmodel_pose.Rig,
     part["materials"].extend(prefix + m for m in carrier["materials"])
 
 
-def _pack(triangles: Dict[str, list], links_of, kind: str) -> dict:
-    """Треугольники по материалам -> плоские массивы и группы для Three.js"""
-    positions: List[float] = []
-    normals: List[float] = []
-    uvs: List[float] = []
-    skin_index: List[int] = []
-    skin_weight: List[float] = []
+def _pack(triangles: Dict[str, smd_mesh.Triangles], slots: Dict[int, int], kind: str) -> dict:
+    """Треугольники по материалам -> плоские массивы и группы для Three.js.
+    `slots` - {кость SMD: номер кости сцены}"""
+    whole = smd_mesh.join(list(triangles.values()))
     groups: List[dict] = []
-
+    start = 0
     for material, tris in triangles.items():
-        start = len(positions) // 3
-        for tri in tris:
-            for vert in tri:
-                positions.extend(round(float(v), POSITION_DIGITS)
-                                 for v in vert["pos"])
-                normals.extend(round(float(v), POSITION_DIGITS)
-                               for v in vert["nrm"])
-                uvs.extend(round(float(v), UV_DIGITS) for v in vert["uv"])
-                idx, weight = _weights(links_of(vert))
-                skin_index.extend(idx)
-                skin_weight.extend(weight)
-        count = len(positions) // 3 - start
-        if count:
-            groups.append({"material": material, "start": start, "count": count})
+        groups.append({"material": material, "start": start, "count": len(tris.pos)})
+        start += len(tris.pos)
+    index, weight = _weights(whole, slots)
 
+    def flat(values: np.ndarray, digits: int) -> list:
+        return np.round(values, digits).ravel().tolist()
     return {
         "kind": kind,
         "materials": [g["material"] for g in groups],
-        "positions": positions,
-        "normals": normals,
-        "uvs": uvs,
-        "skinIndex": skin_index,
-        "skinWeight": skin_weight,
+        "positions": flat(whole.pos, POSITION_DIGITS),
+        "normals": flat(whole.nrm, POSITION_DIGITS),
+        "uvs": flat(whole.uv, UV_DIGITS),
+        "skinIndex": index.ravel().tolist(),
+        "skinWeight": flat(weight, WEIGHT_DIGITS),
         "groups": groups,
     }
 
 
-def _weights(links: List[Tuple[int, float]]) -> Tuple[List[int], List[float]]:
+def _weights(tris: smd_mesh.Triangles, slots: Dict[int, int]) -> Tuple[np.ndarray, np.ndarray]:
     """До четырёх нормированных весов на вершину (формат Three.js - vec4)"""
-    strongest = sorted(links, key=lambda p: -p[1])[:MAX_WEIGHTS]
-    idx = [0, 0, 0, 0]
-    weight = [0.0, 0.0, 0.0, 0.0]
-    total = sum(w for _b, w in strongest)
-    if total <= 0.0:
-        # Вершина без весов осталась бы в начале координат - привязываем к
-        # первой кости целиком, это хотя бы не разбрасывает меш
-        return idx, [1.0, 0.0, 0.0, 0.0]
-    for n, (bone, w) in enumerate(strongest):
-        idx[n] = bone
-        weight[n] = round(w / total, WEIGHT_DIGITS)
-    return idx, weight
+    known = np.unique(tris.bones)
+    to = np.array([slots.get(bone, -1) for bone in known.tolist()])
+    index = to[np.searchsorted(known, tris.bones)]
+    weight = np.where(index >= 0, tris.weights, 0.0)
+    # Несколько костей оружия могут вести одну кость руки (курок и корпус оба
+    # едут за `weapon_bone`): их доли складываются
+    for k in range(1, index.shape[1]):
+        for first in range(k):
+            same = index[:, k] == index[:, first]
+            weight[same, first] += weight[same, k]
+            weight[same, k] = 0.0
+    strongest = np.argsort(-weight, axis=1, kind="stable")[:, :MAX_WEIGHTS]
+    index = np.take_along_axis(index, strongest, 1)
+    weight = np.take_along_axis(weight, strongest, 1)
+    lack = MAX_WEIGHTS - index.shape[1]
+    index, weight = (np.pad(a, ((0, 0), (0, lack))) for a in (index, weight))
+    index[weight <= 0] = 0
+    total = weight.sum(1, keepdims=True)
+    # Вершина без весов осталась бы в начале координат: привязываем к первой
+    # кости целиком, это хотя бы не разбрасывает меш
+    weight[total[:, 0] <= 0, 0] = 1.0
+    return index, weight / np.where(total > 0, total, 1.0)
 
 
 # Дорожки

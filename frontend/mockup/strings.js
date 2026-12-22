@@ -1999,7 +1999,6 @@ export const EN = {
   'кадр APNG не того размера': 'an APNG frame has the wrong size',
   'Изображение не найдено: {}': 'Image not found: {}',
   'Не удалось извлечь ни одного кадра из VTF': "Couldn't extract a single frame from the VTF",
-  'SMD файл не найден: {}': 'SMD file not found: {}',
   'Нет UV координат для отрисовки': 'No UV coordinates to draw',
   'Файл не найден: {}': 'File not found: {}',
   'Файл занят другим процессом: {}': 'The file is in use by another process: {}',

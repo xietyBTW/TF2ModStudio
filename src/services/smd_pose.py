@@ -22,7 +22,7 @@
 (ближайший другой - 0.78)
 
 Матрица здесь - 12 чисел (три строки по четыре), обратная считается как для
-жёсткого преобразования: Rᵀ и −Rᵀ·t. Numpy не нужен: вершин тысячи, не миллионы
+жёсткого преобразования: Rᵀ и −Rᵀ·t
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ import math
 import os
 import re
 from typing import Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
 
 from src.shared.logging_config import get_logger
 
@@ -316,19 +318,10 @@ def looks_sane(before: Sequence[Sequence[float]],
     цена ошибки - превью с геометрией во всю сцену. Отказ здесь возвращает
     bind-позу, то есть превью без позы
     """
-    if not before or not after or len(before) != len(after):
+    before, after = np.asarray(before, float), np.asarray(after, float)
+    if not len(before) or before.shape != after.shape or not np.isfinite(after).all():
         return False
-    if any(p != p or p in (float("inf"), float("-inf"))
-           for point in after for p in point):
-        return False                          # NaN/inf - точно не поза
-    return _extent(after) <= _extent(before) * MAX_POSE_GROWTH
-
-
-def _extent(points: Sequence[Sequence[float]]) -> float:
-    """Наибольшая сторона габаритного ящика"""
-    lo = [min(p[i] for p in points) for i in range(3)]
-    hi = [max(p[i] for p in points) for i in range(3)]
-    return max(hi[i] - lo[i] for i in range(3))
+    return bool(np.ptp(after, axis=0).max() <= np.ptp(before, axis=0).max() * MAX_POSE_GROWTH)
 
 
 def apply_to_vertex(mats: Dict[int, Mat], links: Sequence[Tuple[int, float]],

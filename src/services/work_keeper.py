@@ -59,7 +59,7 @@ def key_for(mode: str, item: str = '', mod_path: str = '') -> str:
 
 def save(session: PreviewSession, key: str,
          styles: Optional[Dict[int, dict]] = None,
-         item: Optional[dict] = None) -> bool:
+         item: Optional[dict] = None, mine: bool = True) -> bool:
     """
     Пишет правки предмета
 
@@ -70,21 +70,39 @@ def save(session: PreviewSession, key: str,
     (см. `work_store.save`). Правленый соседний стиль держит работу живой и
     без правок у показанного. ``item`` - чем опознаётся предмет: по имени
     папки шапку не найти
+
+    ``mine`` - продолжает ли сеанс то, что лежит на диске. Чужое ему
+    откладывается, а не затирается; ответ - то же самое после записи
     """
     if not key or not is_enabled():
         return False
     with work_store.lock:
         if session.has_user_edits() or styles:
-            return work_store.save(key, session.user_edits(), styles,
-                                   item) is not None
-        if work_store.has(key):
+            return _write(session, key, styles, item, mine) or mine
+        # Правку отменили до конца: прежняя работа возвращается на место
+        if mine and not work_store.bring_back(key):
             work_store.forget(key)
     return False
 
 
+def _write(session: PreviewSession, key: str, styles: Optional[Dict[int, dict]],
+           item: Optional[dict], mine: bool) -> bool:
+    if not mine and not work_store.set_aside(key):
+        return False
+    return work_store.save(key, session.user_edits(), styles, item) is not None
+
+
+def swap(session: PreviewSession, key: str, styles: Optional[Dict[int, dict]] = None,
+         item: Optional[dict] = None) -> bool:
+    """Правки сеанса меняются местами с отложенными. False - отложенных нет"""
+    with work_store.lock:
+        return (work_store.has_aside(key) and _write(session, key, styles, item, True)
+                and work_store.swap_aside(key))
+
+
 def keep(session: PreviewSession, key: str,
          styles: Optional[Dict[int, dict]] = None,
-         item: Optional[dict] = None) -> bool:
+         item: Optional[dict] = None, mine: bool = True) -> bool:
     """
     Сохраняет работу по просьбе человека - мимо выключателя автосохранения
 
@@ -95,7 +113,7 @@ def keep(session: PreviewSession, key: str,
     if not key or not (session.has_user_edits() or styles):
         return False
     with work_store.lock:
-        if work_store.save(key, session.user_edits(), styles, item) is None:
+        if not _write(session, key, styles, item, mine):
             return False
     logger.info(f"работа сохранена: {key}")
     return work_store.keep(key)

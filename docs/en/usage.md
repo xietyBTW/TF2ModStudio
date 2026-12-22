@@ -106,7 +106,7 @@ The left half of the working area lists the textures of the model, one card per 
 | Button | When it appears | What it does |
 |---|---|---|
 | **Save work** | The item has edits that aren't saved as a work yet. | Puts the work into the **Custom Mod** section, where you can reopen it later. |
-| **Restore edits** | The item has a draft from earlier, and nothing is changed yet in this session. | Brings the draft back. |
+| **Restore edits** | The item has a draft from earlier, and nothing is changed yet in this session. Or earlier edits are set aside under the new ones. | Brings the draft back, or swaps the new edits with the ones set aside. |
 | **Discard edits** / **Delete work** | The item has edits or a saved work. | Returns the item to its game look and deletes the draft or the work from disk. |
 | **Clothes** | First-person hands of a class. | Puts a character's cosmetics on the hands. See [Clothes on hands](special-items.md#clothes-on-hands). |
 | **On hands in first person** | A cosmetic that covers the hands. | Opens the hands of a class with this item on. |

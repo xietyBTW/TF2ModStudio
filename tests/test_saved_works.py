@@ -76,11 +76,11 @@ class ListSavedTests(unittest.TestCase):
             root = Path(tmp)
             self._folder(root, 'hat__demo', 1000.0)
             frame = mock.Mock()
-            frame.work_state.return_value = {'key': 'c_knife__c_knife'}
+            frame.works.state.return_value = {'key': 'c_knife__c_knife'}
             with mock.patch.object(work_store, 'WORK_DIR', root), \
                     mock.patch('src.app.session.session', return_value=frame):
                 self.assertIn('error', saved_works.save_work_shot('hat__demo', png))
-                frame.work_state.return_value = {'key': 'hat__demo'}
+                frame.works.state.return_value = {'key': 'hat__demo'}
                 self.assertIn('shot', saved_works.save_work_shot('hat__demo', png))
             self.assertTrue((root / 'hat__demo' / work_store.SHOT).is_file())
 
@@ -222,7 +222,7 @@ class ForgetDraftsTests(unittest.TestCase):
         self._work('scout_c_scattergun__c_scattergun')
         self._work('hat__demo', kept=True)
 
-        res = self._session().forget_drafts()
+        res = self._session().works.forget_drafts()
         self.assertEqual(res['removed'], 1)
         self.assertFalse(res['reset'])
         self.assertEqual(work_store.list_drafts(), [])
@@ -232,21 +232,21 @@ class ForgetDraftsTests(unittest.TestCase):
         self._work('a__a')
         self._work('b__b')
 
-        res = self._session().forget_drafts(['a__a'])
+        res = self._session().works.forget_drafts(['a__a'])
         self.assertEqual(res['removed'], 1)
         self.assertEqual([w['key'] for w in work_store.list_drafts()], ['b__b'])
 
     def test_a_saved_work_cannot_be_deleted_as_a_draft(self):
         """Список присылает страница - опечатка в нём не должна стоить работы"""
         self._work('hat__demo', kept=True)
-        res = self._session().forget_drafts(['hat__demo'])
+        res = self._session().works.forget_drafts(['hat__demo'])
         self.assertEqual(res['removed'], 0)
         self.assertTrue(work_store.has('hat__demo'))
 
     def test_empty_selection_deletes_nothing(self):
         """«Снял все отметки» - это не «удали всё»"""
         self._work('a__a')
-        self.assertEqual(self._session().forget_drafts([])['removed'], 0)
+        self.assertEqual(self._session().works.forget_drafts([])['removed'], 0)
         self.assertTrue(work_store.has('a__a'))
 
     def test_the_open_item_loses_its_edits_too(self):
@@ -256,7 +256,7 @@ class ForgetDraftsTests(unittest.TestCase):
         app = self._session(key)
         app.preview.textures.set_texture('mat', __file__)
 
-        res = app.forget_drafts()
+        res = app.works.forget_drafts()
         self.assertEqual(res['removed'], 1)
         self.assertTrue(res['reset'])
         self.assertFalse(app.preview.has_user_edits())
@@ -396,7 +396,7 @@ class CustomModelComesBackTests(unittest.TestCase):
         with mock.patch.object(work_keeper, 'restore',
                                side_effect=lambda s, key, asked: (
                                    s.apply_user_edits(self._work(True)) or True)):
-            res = self.session.restore_work()
+            res = self.session.works.restore()
         self.assertNotIn('error', res)
         p = self.session.preview
         self.assertEqual(p.custom_obj_path, self.obj)
@@ -410,7 +410,7 @@ class CustomModelComesBackTests(unittest.TestCase):
                                side_effect=lambda s, key, asked: (
                                    s.apply_user_edits(self._work(False)) or True)), \
                 mock.patch.object(self.session.states, 'main_part', return_value=None):
-            self.session.restore_work()
+            self.session.works.restore()
         self.session._on_model_ready.assert_called_once_with(self.obj, '')
         kw = self.session.controller.load_game_model.call_args.kwargs
         self.assertFalse(kw.get('geometry', True))
@@ -424,7 +424,7 @@ class CustomModelComesBackTests(unittest.TestCase):
                                    s.apply_user_edits(self._work(False)) or True)), \
                 mock.patch.object(self.session.states, 'main_part', return_value=main), \
                 mock.patch.object(self.session, '_autosave'):
-            self.session.restore_work()
+            self.session.works.restore()
         p = self.session.preview
         self.assertIsNone(p.custom_smd_path)
         self.assertEqual(p.part_models, {'c_scattergun': str(self.smd)})
@@ -433,7 +433,7 @@ class CustomModelComesBackTests(unittest.TestCase):
     def test_forget_takes_the_own_model_out_of_the_frame(self):
         self.session.preview.apply_user_edits(self._work(True))
         with mock.patch.object(work_keeper, 'forget'):
-            self.session.forget_work()
+            self.session.works.forget()
         self.assertIsNone(self.session.preview.custom_smd_path)
         # Игровая модель грузится заново - своя не остаётся в кадре
         self.session.controller.load_game_model.assert_called_once()

@@ -48,7 +48,7 @@ def test_sky_and_mod_leave_the_last_hat_behind(open_item, tmp_path):
     with patch.object(session, "tf2_paths", return_value={
             "root": "C:/tf2", "misc_vpk": "m", "textures_vpk": "t"}), \
             patch.object(session.skybox, "load"), patch.object(session.vpk_mod, "load"), \
-            patch.object(session, "_restore_work"):
+            patch.object(session.works, "load"):
         open_item(session, tmp_path)
 
     worker.cancel.assert_called_once_with()

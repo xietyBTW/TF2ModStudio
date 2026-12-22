@@ -22,6 +22,7 @@ import { openMaterialMaps } from './maps.js';
 import { openVmtEditor } from './vmt.js';
 import { refreshVmtMark } from './vmt-mark.js';
 import { applyView, markEditedStyles, cardTitle } from './preview.js';
+import { openWork } from './catalog-library.js';
 import { syncParts } from './parts.js';
 import { syncNormal } from './normals.js';
 import { shootCover, layFlat } from './cover-shot.js';
@@ -377,6 +378,17 @@ async function keepWork() {
 }
 
 async function restoreWork() {
+  if (workAside) {
+    const swapped = await api.swapWork();
+    if (swapped.error) { sayError(swapped.error); return; }
+    // Предмет тот же: подпись «сохранённая работа» черновику не подходит
+    const meta = document.querySelector('.title__meta');
+    const was = meta.textContent;
+    const opening = openWork(swapped.work);
+    meta.textContent = was;
+    await opening;
+    return;
+  }
   const res = await api.restoreWork();
   if (res.error) { sayError(res.error); return; }
   // applyView сам пересобирает альбом и через restoreBadges обновляет кнопки
@@ -388,6 +400,8 @@ async function restoreWork() {
 
 //: Работа предмета лежит в библиотеке: кнопка удаляет её, а не черновик
 let workKept = false;
+//: Под правками на экране отложены прежние: «Вернуть» меняет их местами
+let workAside = false;
 
 async function forgetWork() {
   // Правки стираются и с диска, шага отмены у этого нет - спрашиваем: рядом
@@ -412,7 +426,8 @@ function showWork(st) {
   // автосохранение и так пишет её дальше
   btn('keep').hidden = !(st.has_edits && !st.kept);
   // Вернуть можно только то, чего сейчас на предмете нет
-  btn('restore').hidden = !(st.has_saved && !st.has_edits);
+  workAside = Boolean(st.has_edits && st.has_aside);
+  btn('restore').hidden = !(workAside || (st.has_saved && !st.has_edits));
   btn('forget').hidden = !(st.has_saved || st.has_edits);
   btn('forget').textContent = st.kept ? 'Удалить работу' : 'Забыть правки';
   workKept = Boolean(st.kept);

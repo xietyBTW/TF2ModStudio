@@ -248,7 +248,7 @@ function whenSaved(stamp) {
  * шапке не открывалась вовсе. Мод из VPK - вообще не предмет каталога:
  * он грузится файлом, а правки к нему возвращаются следом.
  */
-async function openWork(work) {
+export async function openWork(work) {
   document.querySelector('.title__name').textContent = work.name;
   document.querySelector('.title__meta').textContent = 'сохранённая работа';
   closeCat();

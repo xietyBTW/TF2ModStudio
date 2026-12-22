@@ -247,6 +247,7 @@ export const EN = {
   'Работа сохранена - она в разделе «Кастомный мод»':
     'Work saved - it is in the “Custom mod” section',
   'Отложенные правки вернулись': 'The edits you set aside are back',
+  'Прежние правки предмета отложены, их вернёт кнопка «Вернуть правки»': 'Your earlier edits are set aside, the “Restore edits” button brings them back',
   'Правки удалены': 'Edits deleted',
 
   // Сборка

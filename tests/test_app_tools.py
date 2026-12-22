@@ -678,7 +678,7 @@ class HatStyleMemoryTests(unittest.TestCase):
             s = self._session(tmp)
             s._remember_hat_style(1)
             with patch.object(work_keeper, 'forget'):
-                s.forget_work()
+                s.works.forget()
             self.assertEqual(s._hat_styles, {})
 
     def test_nothing_to_add_means_no_extra_styles(self):

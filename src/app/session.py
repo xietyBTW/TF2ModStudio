@@ -36,6 +36,7 @@ from src.app.sounds_editor import SoundsEditor
 from src.app.texture_animation import TextureAnimations, model_gifs_on
 from src.data import hat_skins
 from src.app.tools_editor import ToolsEditor
+from src.app.works_editor import WorksEditor
 from src.app.preview_controller import (
     Preview3DController, SkinDetectController, SkyboxController,
     ViewmodelController, VpkModController,
@@ -174,6 +175,8 @@ class AppSession:
         self.decor = DecorEditor(self)
         #: Брелки на оружии (charms_editor)
         self.charms = CharmsEditor(self)
+        #: Работа над предметом на диске (works_editor)
+        self.works = WorksEditor(self)
         #: Косметика на руках от первого лица (arm_wear_editor)
         self.arms = ArmWearEditor(self)
         #: Модели показанной шапки: {класс: mdl}. Пусто у обычной шапки - у неё
@@ -531,7 +534,7 @@ class AppSession:
         # показывает предмет игровым
         self._mode = mode
         if restore:
-            self._restore_work()
+            self.works.load(asked=True)
         # Память стилей свежее диска: с неё вернулись минуту назад, а автосохранение
         # человек мог и выключить
         with self._lock:
@@ -661,7 +664,7 @@ class AppSession:
             self._forget_model()
         self._mode = mode
         if restore:
-            self._restore_work()
+            self.works.load(asked=True)
         self._edits_reset()
 
         logger.info(f"режим без модели: {mode}")
@@ -1046,7 +1049,7 @@ class AppSession:
             self.preview.reset_team_frames()
             self._forget_model()
         if restore:
-            self._restore_work()
+            self.works.load(asked=True)
         self._edits_reset()
         # Небеса лежат и в hl2/ - оттуда же и грани, иначе половина списка
         # показывалась бы пустой (см. TF2Paths.skybox_vpks)
@@ -1286,7 +1289,7 @@ class AppSession:
         self._mode = 'custom'
         # Мод опознаётся файлом в библиотеке - по нему и находится работа
         self.preview.forget_user_edits()
-        self._restore_work()
+        self.works.load()
         self._edits_reset()
         self.vpk_mod.load(path, paths['misc_vpk'], paths['textures_vpk'], lang=lang,
                           model=str(model or ''))
@@ -1378,7 +1381,6 @@ class AppSession:
         модели ничего не меняет, и Ctrl+Z по ней был бы холостым. Пока
         ``_edits_held`` - правки одного действия на нескольких карточках
         (War Paint) копятся в один шаг, его делает последний вызов"""
-        from src.services import work_keeper
         if step and not getattr(self, '_edits_held', False):
             self._edits_commit()
         elif not self.preview.has_user_edits():
@@ -1386,8 +1388,7 @@ class AppSession:
             # черновик (work_keeper.save), и сдвинутый ползунок на только что
             # открытом предмете стирал его работу, которую даже не вернули
             return
-        work_keeper.save(self.preview, self._work_key(),
-                         self._style_snapshots(), self._item_id())
+        self.works.autosave()
 
     # История правок предмета: Ctrl+Z / Ctrl+Y
 
@@ -1397,6 +1398,7 @@ class AppSession:
     def _edits_reset(self) -> None:
         """Точка отсчёта истории: предмет открыт (с работой или без)"""
         self.history.reset(self._edit_snapshot())
+        self.works.opened()
 
     def _edit_snapshot(self) -> Dict[str, Any]:
         """Снимок правок - то же, что уходит на диск, своей копией"""
@@ -1534,131 +1536,6 @@ class AppSession:
         """Снимки НЕактивных стилей шапки - в работу вместе с правками"""
         return {i: snap for i, snap in self._hat_styles.items()
                 if i != self._hat_style}
-
-    def _restore_work(self, asked: bool = False) -> bool:
-        """Возвращает сохранённые правки предмета"""
-        from src.services import work_keeper
-        with self._lock:
-            key = self._work_key()
-            restored = work_keeper.restore(self.preview, key, asked)
-            if kind_of(getattr(self, '_mode', '')).styles_are_models:
-                restored = self._restore_hat_styles(key, asked, restored) or restored
-        return restored
-
-    def _restore_hat_styles(self, key: str, asked: bool, restored: bool) -> bool:
-        """
-        Возвращает снимки стилей шапки из работы
-
-        Правки работы принадлежат стилю, на котором её оставили. Открыли шапку
-        на другом - они становятся его снимком, а показанному достаётся свой,
-        если был: иначе текстура стиля «без усов» легла бы на модель с усами
-        """
-        from src.services import work_keeper, work_store
-
-        snaps = work_keeper.styles(key, asked)
-        saved = work_store.item_of(key)
-        left = int(saved.get('style') or 0)
-        vmt = self.preview.vmt          # правки VMT - на всю шапку, не на стиль
-        if restored and left != self._hat_style:
-            models = (dict(saved.get('per_class') or {})
-                      or ({'': saved['model']} if saved.get('model') else {}))
-            snaps[left] = {'models': models, 'image_path': None,
-                           'edits': VmtEdits.without(self.preview.user_edits())}
-            self.preview.forget_user_edits()
-        mine = snaps.pop(self._hat_style, None)
-        if mine:
-            self.preview.apply_user_edits(mine.get('edits'))
-        self.preview.vmt = vmt.merged(self.preview.vmt)
-        self._hat_styles = snaps
-        return bool(mine or snaps)
-
-    def forget_work(self, lang: str = 'ru') -> Dict[str, Any]:
-        """Сбрасывает правки предмета - и в сеансе, и на диске"""
-        from src.services import work_keeper
-        with self._lock:
-            had_custom = bool(self.preview.custom_smd_path)
-            had_parts = bool(self.preview.part_models or self.preview.arm_wear)
-            was_decor = self.decor.shapes()
-            work_keeper.forget(self.preview, self._work_key())
-            # Стили шапки - тот же предмет: оставить их правки значило бы
-            # собрать в мод то, что человек только что попросил забыть
-            self._hat_styles = {}
-        # Своя модель - тоже правка: состояние её забыло, а в кадре она
-        # оставалась до перезагрузки предмета
-        if had_custom:
-            self.custom_model.drop_custom_model(lang)
-        elif had_parts:
-            self._reload_item(lang)        # свои модели состояний и основной части
-        self.decor.reshow(was_decor, lang)
-        self.charms.refresh()
-        return self.view_state()
-
-    def keep_work(self) -> Dict[str, Any]:
-        """Сохраняет работу над предметом в библиотеку - по просьбе человека"""
-        from src.services import work_keeper
-        with self._lock:
-            ok = work_keeper.keep(self.preview, self._work_key(),
-                                  self._style_snapshots(), self._item_id())
-        if not ok:
-            return {'error': 'Сохранять нечего: правок нет'}
-        return self.work_state()
-
-    def restore_work(self, lang: str = 'ru') -> Dict[str, Any]:
-        """Возвращает отложенную работу над открытым предметом"""
-        # Замок берёт сам `_restore_work` - он же зовётся при открытии предмета
-        was_decor = self.decor.shapes()
-        if not self._restore_work(asked=True):
-            return {'error': 'Сохранённых правок у этого предмета нет'}
-        # В работе была своя модель - в кадре должна стоять она, а не игровая
-        if not self.custom_model.restore(lang) and (self.preview.part_models or self.preview.arm_wear):
-            self._reload_item(lang)        # свои модели состояний и основной части
-        self.decor.reshow(was_decor, lang)
-        self.charms.refresh()
-        # Вместе с правками вернулись и снимки соседних стилей - пометить
-        return {**self.view_state(), 'edited_styles': sorted(self._hat_styles)}
-
-    def forget_drafts(self, keys: Optional[List[str]] = None) -> Dict[str, Any]:
-        """
-        Удаляет черновики автосохранения. Сохранённые работы не трогает
-
-        ``keys`` - что именно удалять; None означает «все черновики», а пустой
-        список - ничего: «снял все отметки» не должно означать «удали всё».
-        Ключ, за которым лежит СОХРАНЁННАЯ работа, отбрасывается: страница
-        присылает список, а удалить чужое по опечатке в нём нельзя
-
-        Черновик открытого сейчас предмета сбрасывается ещё и в сеансе -
-        иначе автосохранение перепишет его на следующей же правке
-        """
-        from src.services import work_store
-
-        drafts = [d['key'] for d in work_store.list_drafts()]
-        wanted = set(drafts) if keys is None else set(keys)
-        current = self._work_key()
-        removed, reset = 0, False
-        for key in drafts:
-            if key not in wanted:
-                continue
-            if key == current:
-                self.forget_work()
-                reset = True
-                removed += 1
-            elif work_store.forget(key):
-                removed += 1
-        logger.info(f"черновиков удалено: {removed}")
-        # `reset` - знак странице перечитать вид: правки открытого предмета
-        # ушли вместе с его черновиком
-        return {'removed': removed, 'reset': reset}
-
-    def work_state(self) -> Dict[str, Any]:
-        """Есть ли сейчас правки, лежит ли что-то на диске и как оно попало"""
-        from src.services import work_store
-        key = self._work_key()
-        return {'key': key, 'has_edits': self.preview.has_user_edits(),
-                'autosave': self._autosave_on(),
-                # Черновик автосохранения тоже «есть на диске»: его можно и
-                # вернуть, и забыть - просто в библиотеке его не показывают
-                'has_saved': bool(key) and work_store.holds_edits(key),
-                'kept': work_store.is_kept(key)}
 
     # Карточка материала. Карты и правка VMT - src/app/materials_editor.py
     # (self.materials)

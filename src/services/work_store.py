@@ -26,7 +26,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, Optional
 
-from src.shared.file_utils import write_json_atomic
+from src.shared.file_utils import replace_busy, write_json_atomic
 from src.shared.logging_config import get_logger
 from src.shared.paths import data_dir
 
@@ -366,8 +366,66 @@ def _save(key: str, edits: Dict[str, object], styles: Optional[Dict[int, dict]],
     if not write_json_atomic(target, payload):
         logger.warning(f"работа «{key}» не сохранена")
         return None
-    _sweep(files_dir, {'edits': owned, 'styles': payload.get('styles') or {}})
+    _sweep(files_dir, {'edits': owned, 'styles': payload.get('styles') or {}},
+           _aside_files(key))
     return target
+
+
+#: Прежняя работа предмета, поверх которой начали новую. Лежит в той же папке:
+#: пути к её файлам остаются верными
+ASIDE = 'aside.json'
+
+
+def set_aside(key: str) -> bool:
+    """Откладывает записанную работу. False - не вышло, и писать поверх нельзя"""
+    if not holds_edits(key):
+        return True
+    folder = work_dir() / key
+    try:
+        return write_json_atomic(folder / ASIDE, _read(folder / 'edits.json'))
+    except (OSError, ValueError) as exc:
+        logger.warning(f"работа «{key}» не отложена: {exc}")
+        return False
+
+
+def has_aside(key: str) -> bool:
+    return bool(key) and (work_dir() / key / ASIDE).is_file()
+
+
+def bring_back(key: str) -> bool:
+    """Отложенная работа снова записана как текущая. False - её нет"""
+    if not has_aside(key):
+        return False
+    folder = work_dir() / key
+    try:
+        replace_busy(folder / ASIDE, folder / 'edits.json')
+    except OSError as exc:
+        logger.warning(f"отложенная работа «{key}» не вернулась: {exc}")
+    # И при неудаче True: папку с ней удалять нельзя
+    return True
+
+
+def swap_aside(key: str) -> bool:
+    """Меняет записанную работу и отложенную местами"""
+    folder = work_dir() / key
+    try:
+        current, aside = _read(folder / 'edits.json'), _read(folder / ASIDE)
+    except (OSError, ValueError) as exc:
+        logger.warning(f"отложенная работа «{key}» не читается: {exc}")
+        return False
+    if not write_json_atomic(folder / 'edits.json', aside):
+        return False
+    return write_json_atomic(folder / ASIDE, current)
+
+
+def _aside_files(key: str) -> Iterable[str]:
+    """Файлы отложенной работы: уборка их не трогает"""
+    if not has_aside(key):
+        return ()
+    try:
+        return list(_strings(_read(work_dir() / key / ASIDE)))
+    except (OSError, ValueError):
+        return [str(p) for p in (work_dir() / key / 'files').iterdir()]
 
 
 def load(key: str) -> Optional[Dict[str, object]]:

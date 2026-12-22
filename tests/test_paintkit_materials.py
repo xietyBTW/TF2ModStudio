@@ -279,14 +279,13 @@ class UndoTests(unittest.TestCase):
         s.preview = PreviewSession()
         commits = []
         s._edits_commit = lambda: commits.append(1)
-        s._work_key, s._style_snapshots, s._item_id = (lambda: None,) * 3
-        from unittest.mock import patch
-        with patch('src.services.work_keeper.save'):
-            s._edits_held = True
-            s._autosave()
-            s._autosave()
-            s._edits_held = False
-            s._autosave()
+        from unittest.mock import Mock
+        s.works = Mock()
+        s._edits_held = True
+        s._autosave()
+        s._autosave()
+        s._edits_held = False
+        s._autosave()
         self.assertEqual(commits, [1])
 
 

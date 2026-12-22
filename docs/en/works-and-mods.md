@@ -10,10 +10,12 @@ While **Settings → Keep a draft of edits** is on (it is by default), every edi
 
 A draft belongs to the item, and it's not a mod or a work yet. When you open the same item from the catalog later, it opens with its game look, and the **Restore edits** button under the album offers the draft back.
 
-> [!IMPORTANT]
-> Each item has one place for its edits. If you open an item from the catalog and start editing without pressing **Restore edits**, the new edits replace the old draft, and the same happens to a saved work of that item. To continue earlier work, open it from **Custom Mod** or press **Restore edits** first.
+If you open an item from the catalog and start editing without pressing **Restore edits**, the earlier draft isn't lost: the app sets it aside and says so at the bottom. The **Restore edits** button stays under the album and swaps the two: the earlier edits come back on screen, and the new ones are set aside. Press it again to swap them back. A saved work behaves the same way.
 
-**Discard edits** throws away both the current edits and the draft on disk, and returns the item to its game look.
+> [!NOTE]
+> An item has one set of edits set aside. If you start from a clean item a third time, the latest edits are set aside and the very first ones are replaced.
+
+**Discard edits** throws away the current edits, the draft on disk and the edits set aside, and returns the item to its game look.
 
 Drafts take disk space, mostly for copies of your images. **Settings → Delete drafts…** lists them with their sizes. Everything is ticked by default; untick what you want to keep and press **Delete**. Saved works aren't in that list and aren't affected.
 

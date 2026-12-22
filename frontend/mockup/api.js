@@ -301,6 +301,7 @@ export const workState    = () => call('work_state');
 export const keepWork     = () => call('keep_work');
 export const saveWorkShot = (key, png) => call('save_work_shot', { key, png });
 export const restoreWork  = () => call('restore_work');
+export const swapWork     = () => call('swap_work');
 export const forgetWork   = () => call('forget_work');
 export const deleteWork   = (key) => call('delete_work', { key });
 // Черновики: их не видно в библиотеке, поэтому убираются отдельно, из настроек

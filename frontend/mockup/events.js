@@ -99,6 +99,10 @@ api.subscribe((ev) => {
       refreshView();
       break;
 
+    case 'work_aside':
+      notifyApp('Прежние правки предмета отложены, их вернёт кнопка «Вернуть правки»');
+      break;
+
     // Гирлянда поверх оружия - своим слоем вьювера, мимо альбома
     case 'festive_decor':
       showDecor(ev);

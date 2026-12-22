@@ -22,7 +22,10 @@ def works(lang: str = '') -> List[dict]:
     """
     from src.services import work_store
 
-    lang = _lang(lang)
+    return _cards(work_store.list_saved(), _lang(lang))
+
+
+def _cards(rows: List[dict], lang: str) -> List[dict]:
     return [{
         **row,
         'type': 'work',
@@ -32,7 +35,7 @@ def works(lang: str = '') -> List[dict]:
         'icon': row['item_icon'] or row['item_key'] or row['work_item'],
         # Открывается как обычный предмет, только с восстановлением
         'mode': row['work_mode'],
-    } for row in _named(work_store.list_saved(), lang)]
+    } for row in _named(rows, lang)]
 
 
 def _named(rows: List[dict], lang: str) -> List[dict]:
@@ -129,7 +132,7 @@ def drafts(lang: str = '') -> List[dict]:
 def forget_drafts(keys: Optional[List[str]] = None) -> Dict[str, object]:
     """Удаляет черновики (пустой список - все). Сохранённые работы не трогает"""
     from src.app.session import session
-    return session().forget_drafts(keys)
+    return session().works.forget_drafts(keys)
 
 
 def _work_title(mode: str, item: str, lang: str) -> str:
@@ -162,14 +165,14 @@ def _work_title(mode: str, item: str, lang: str) -> str:
 def work_state() -> Dict[str, object]:
     """Есть ли у предмета правки и сохраняются ли они молча"""
     from src.app.session import session
-    return session().work_state()
+    return session().works.state()
 
 
 @endpoint
 def keep_work() -> Dict[str, object]:
     """Сохраняет работу над предметом в библиотеку - по нажатию, не молча"""
     from src.app.session import session
-    return session().keep_work()
+    return session().works.keep()
 
 
 @endpoint
@@ -185,7 +188,7 @@ def save_work_shot(key: str = '', png: str = '') -> Dict[str, object]:
     from src.app.session import session
     from src.services import work_store
 
-    if not key or key != session().work_state().get('key'):
+    if not key or key != session().works.state().get('key'):
         return {'error': 'В кадре уже другой предмет'}
     try:
         data = base64.b64decode(png, validate=True)
@@ -201,7 +204,21 @@ def save_work_shot(key: str = '', png: str = '') -> Dict[str, object]:
 def restore_work(lang: str = '') -> Dict[str, object]:
     """Возвращает отложенную работу над открытым сейчас предметом"""
     from src.app.session import session
-    return session().restore_work(lang=_lang(lang))
+    return session().works.restore(lang=_lang(lang))
+
+
+@endpoint
+def swap_work(lang: str = '') -> Dict[str, object]:
+    """Меняет правки на экране с отложенными. `work` - карточка работы, как в
+    `works`: страница открывает её заново"""
+    from src.app.session import session
+    from src.services import work_store
+
+    res = session().works.swap()
+    if 'error' in res:
+        return res
+    row = {'key': res['key'], 'item': work_store.item_of(res['key'])}
+    return {'work': _cards([row], _lang(lang))[0]}
 
 
 @endpoint
@@ -223,7 +240,7 @@ def delete_work(key: str = '') -> Dict[str, object]:
 def forget_work(lang: str = '') -> Dict[str, object]:
     """Сбрасывает правки предмета - и в сеансе, и на диске"""
     from src.app.session import session
-    return session().forget_work(lang=_lang(lang))
+    return session().works.forget(lang=_lang(lang))
 
 
 @endpoint

@@ -30,13 +30,16 @@ def _parent(i):
     c, s = math.cos(a), math.sin(a)
     m = np.eye(4)
     m[:3, :3] = [[1, 0, 0], [0, c, -s], [0, s, c]]
-    m[:3, 3] = [3 * math.sin(2 * math.pi * 0.7 * t), 0, 0]
+    m[:3, 3] = [25 * math.sin(2 * math.pi * 0.7 * t), 0, 0]
     # Ось кости +Z вниз: брелок висит
     return m @ np.diag([1.0, -1.0, -1.0, 1.0])
 
 
+LOOSE = {"liveliness": 1.0, "settle": 0.1}
+
+
 def _links():
-    return hangers.plan("chain", 4.0, 0.6)
+    return hangers.plan("chain", 4.0, 0.6, **LOOSE)
 
 
 def _python_trace():
@@ -147,7 +150,7 @@ def test_charm_layer_swings_like_the_bare_step():
     from src.services.charms import model, pose, rig as rig_mod, viewer
     from src.services.charms.build import Prepared
 
-    charm = model.Charm(anchor=(0.0, 0.0, 0.0), hanger="chain", length=4.0, size=0.6)
+    charm = model.Charm(anchor=(0.0, 0.0, 0.0), hanger="chain", length=4.0, size=0.6, **LOOSE)
     built = rig_mod.build([charm], [rig_mod.Mount("weapon_bone", pose.hang_rotation(pose.WORLD_DOWN))])
     ready = Prepared([], {0: ("weapon_bone", -1)}, {0: np.eye(4)}, built,
                      [rig_mod.Mount("weapon_bone", pose.hang_rotation(pose.WORLD_DOWN))])
@@ -182,3 +185,46 @@ console.log(JSON.stringify(out));
     bare = np.array(_python_trace())
     assert layer.shape == bare.shape
     assert np.max(np.abs(layer - bare)) < 1e-5
+
+
+def test_drift_is_the_same_as_a_moving_weapon():
+    """Пробежка сдвигает кончики назад вместо сцены вперёд. Разницы быть не
+    должно: в игре едет сам игрок"""
+    from src.services.charms import model, pose, rig as rig_mod, viewer
+    from src.services.charms.build import Prepared
+
+    mount = rig_mod.Mount("weapon_bone", pose.hang_rotation(pose.WORLD_DOWN))
+    built = rig_mod.build([model.Charm(anchor=(0.0, 0.0, 0.0), length=3.0, size=0.6)], [mount])
+    data = viewer.scene(Prepared([], {0: ("weapon_bone", -1)}, {0: np.eye(4)}, built, [mount]))
+    script = f"""
+import * as THREE from {THREE_JS.as_uri()!r};
+import {{ buildCharms, mountCharms, stepCharms }} from {CHARMS_JS.as_uri()!r};
+import {{ createRunner, LAP }} from {(CHARMS_JS.parent / "viewer_charm_run.js").as_uri()!r};
+const data = {json.dumps(data)};
+function lap(moving, dt = {DT}) {{
+  const scene = new THREE.Scene(), anchor = new THREE.Object3D(), runner = createRunner();
+  scene.add(anchor);
+  const built = buildCharms(THREE, data, () => new THREE.MeshBasicMaterial());
+  built.gravity.set(0, 0, -1);
+  mountCharms(THREE, built, () => ({{ object: anchor, ref: new THREE.Matrix4() }}), scene);
+  const out = [];
+  for (let t = 0; t < LAP; t += dt) {{
+    const by = new THREE.Vector3(...runner.step(dt));
+    if (moving) anchor.position.add(by);
+    stepCharms(THREE, built, dt, null, moving ? null : by);
+    const e = built.bones[built.bones.length - 1].matrixWorld.elements;
+    out.push([e[8], e[9], e[10]]);
+  }}
+  return out;
+}}
+console.log(JSON.stringify([lap(false), lap(true), lap(false, 1 / 165)]));
+"""
+    proc = subprocess.run(["node", "--input-type=module"], input=script,
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    still, moving, fast = (np.array(v) for v in json.loads(proc.stdout.strip().splitlines()[-1]))
+    assert np.max(np.abs(still - moving)) < 1e-4
+    assert 15 < np.max(np.degrees(np.arccos(np.clip(-still[:, 2], -1, 1)))) < 90
+    # Р РѕРІРЅС‹Р№ Р±РµРі РЅР° 165 Рє/СЃ: Р±СЂРµР»РѕРє РѕС‚РєРёРЅСѓС‚ Рё РЅРµ РґСЂРѕР¶РёС‚
+    even = np.degrees(np.arccos(-fast[int(1.3 * 165):int(1.55 * 165), 2]))
+    assert np.max(np.abs(np.diff(even))) < 0.2

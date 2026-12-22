@@ -131,3 +131,56 @@ def test_kind_character_never_breaks_stability():
                           spring=spring, drag=drag, pace=pace)
         dt = physics.WORST_DT
         assert (j.omega * dt) ** 2 + 2 * j.damping * dt <= physics.STABILITY_BUDGET + 1e-9
+
+
+def _run(j, fps, seconds=2.0):
+    """Брелок у бегущего игрока: отклонение от низа и скачок за кадр, градусы"""
+    dt, forward, up, left = 1 / fps, [0, 0, -1], [0, 1, 0], [1, 0, 0]
+    base, tip, vel, speed, f = 0.0, [0.0, 0.0, -j.length], [0.0] * 3, 0.0, forward
+    tilts, jumps = [], []
+    for i in range(int(seconds * fps)):
+        # Разгон до бега за десятую секунды, во второй половине - резко назад
+        wish = physics.RUN_SPEED * (1 if i < seconds * fps / 2 else -1)
+        speed += max(-3000 * dt, min(3000 * dt, wish - speed))
+        base += speed * dt
+        goal = [base, 0.0, -j.length]
+        err = _sub(goal, tip)
+        acc = [0.0, 0.0, -j.tip_mass]
+        for axis in (left, up):
+            acc = _add(acc, _mul(axis, j.stiffness * _dot(axis, err) - j.damping * _dot(axis, vel)))
+        vel = _add(vel, _mul(acc, dt))
+        tip = _add(tip, _mul(vel, dt))
+        was, f = f, _norm(_sub(tip, [base, 0.0, 0.0]))
+        tip = _add([base, 0.0, 0.0], _mul(f, j.length))
+        vel = _sub(vel, _mul(f, _dot(vel, f)))
+        tilts.append(_angle_from(forward, f))
+        jumps.append(_angle_from(was, f))
+    return tilts, jumps
+
+
+@pytest.mark.parametrize("fps", [30, 60, 144, 300])
+@pytest.mark.parametrize("reach", [0.2, 0.45, 1.6, 4.0])
+def test_running_tilts_the_charm_and_does_not_slam_it(reach, fps):
+    """Кончик в мировых осях: с настоящей длиной подвеска скакала через
+    предел угла на 40-80 градусов за кадр"""
+    j = physics.solve(reach, weight=0.9, liveliness=0.6, settle=0.5)
+    tilts, jumps = _run(j, fps)
+    steady = tilts[int(0.9 * fps)]
+    assert 8 < steady < 30
+    assert max(tilts) < 80
+    # Быстрее 1000 градусов в секунду глаз видит уже не качание, а рывок
+    assert max(jumps) * fps < 1000
+
+
+def test_livelier_charm_leans_more_when_running():
+    leans = [_run(physics.solve(1.0, liveliness=v), 144)[0][130] for v in (0.0, 0.5, 1.0)]
+    assert leans == sorted(leans) and leans[-1] > leans[0] * 2
+
+
+def test_carried_length_keeps_the_swing_frequency():
+    for reach in (0.3, 1.0, 6.0):
+        j = physics.solve(reach, weight=1.0, settle=0.3)
+        assert j.length > reach
+        real = physics.GRAVITY * physics.knobs(1.0, 0.4, 0.3)[1] ** 2 / reach
+        if not j.slowed:
+            assert j.tip_mass / j.length == pytest.approx(real)

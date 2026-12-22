@@ -719,6 +719,8 @@ export const EN = {
   'Висят на оружии и качаются, как в игре': 'They hang on the weapon and swing like in the game',
   'Добавить брелок': 'Add a charm',
   'Встряхнуть': 'Shake',
+  'Бег': 'Run',
+  'Как брелок ведёт себя на бегу': 'How the charm behaves when you run',
   'Повесить на оружие брелки: они качаются, как в игре': 'Hang charms on the weapon: they swing like in the game',
   '{} см': '{} cm',
   'Щёлкните по модели, куда переставить брелок. Esc - отмена': 'Click the model where the charm should go. Esc - cancel',

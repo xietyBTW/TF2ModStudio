@@ -37,8 +37,9 @@ const cm = (v) => t('{} см').replace('{}', (v * CM).toFixed(1));
 const percent = (v) => String(Math.round(v * 100));
 //: Как показывать число ручки
 const SHOW = { length: cm, size: cm, weight: percent, liveliness: percent, settle: percent, detail: String };
-//: Качание одной кнопкой. Подобрано прогоном анимаций куная и обреза от
-//: первого лица: после удара цепь замирает через 0,1-0,2, 0,4-0,6 и 1-1,2 с
+//: Качание одной кнопкой. Подобрано прогоном анимаций ножа и обреза и бегом
+//: игрока: после удара цепь замирает сразу, через 0,2-0,35 и через 1-1,5 с,
+//: а при резком развороте на бегу отлетает на 30, 55 и 90 градусов
 const SWING = {
   calm: { weight: 0.8, liveliness: 0.4, settle: 0.9, swing: 0.2 },
   normal: { weight: 0.9, liveliness: 0.6, settle: 0.5, swing: 0.5 },
@@ -60,6 +61,7 @@ let scene = null;            // последний собранный Rig, с п
 let chosen = {};             // поля подвески для нового брелка
 let tool = 'translate';      // инструмент гизмо на подвеске
 let near = false;            // камера стоит у брелка
+let running = false;         // в кадре «бегут»
 let flyTo = null;            // приблизить этот брелок, когда приедет его сцена
 
 /** Брелки из события - во вьювер и в панель. Пусто - брелков нет */
@@ -73,6 +75,7 @@ export function showCharms(ev) {
 /** Щелчки и броски по кадру: точка крепления, выбор брелка, картинка */
 export function bindCharmsViewer(w) {
   near = false;
+  if (w.runCharms) w.runCharms(running);
   // Гизмо отпустили: подвеска встаёт туда же и в сборке
   w.onCharmPendant = (index, fields) => apply(api.updateCharm(index, fields));
   w.onCharmPoint = (point) => {
@@ -145,7 +148,17 @@ function syncGizmo() {
     b.classList.toggle('is-active', b.dataset.tool === tool);
   });
   $('charms-reset').hidden = !on || isPlain(c);
-  $('charms-shake').hidden = !on;
+  $('charms-shake').hidden = $('charms-run').hidden = !on;
+  if (!on) run(false);
+}
+
+/** Пробежка: на бегу игра качает брелок сильнее, чем любая анимация */
+function run(on) {
+  if (on === running) return;
+  running = on;
+  $('charms-run').classList.toggle('is-active', on);
+  $('charms-run').setAttribute('aria-pressed', String(on));
+  withViewer((w) => w.runCharms && w.runCharms(on));
 }
 
 /** Подвеска ровно под подвесом: сбрасывать нечего */
@@ -411,6 +424,7 @@ dock.addEventListener('click', (e) => {
 $('charms-reset').addEventListener('click', () => update({ offset: [0, 0, 0], rot: [0, 0, 0, 1] }));
 $('charms-move').addEventListener('click', () => setPicking(picking === 'move' ? null : 'move'));
 $('charms-shake').addEventListener('click', () => withViewer((w) => w.shakeCharm && w.shakeCharm(sel)));
+$('charms-run').addEventListener('click', () => run(!running));
 $('charms-pick-back').addEventListener('click', () => pick(null));
 
 /** Клавиши панели: Esc отменяет выбор, G/R/S - инструмент. true - нажатие наше.

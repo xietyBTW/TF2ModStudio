@@ -31,11 +31,11 @@ def test_chain_bones_hold_whole_links():
 
 
 def test_top_link_reaches_the_mass_center_below():
-    # Шарнир двигает всё ниже: его маятник длиннее звена, у нижнего - короче всех
-    links = hangers.plan("chain", 6.0, 0.5)
-    reach = [link.jiggle.length for link in links]
-    assert reach == sorted(reach, reverse=True)
-    assert reach[0] > links[0].length
+    # Шарнир двигает всё ниже: верхний качается медленно, у нижнего звена
+    # маятник короче всех
+    links = hangers.plan("chain", 6.0, 0.5, liveliness=0.0, settle=0.3)
+    pace = [link.jiggle.omega for link in links]
+    assert pace == sorted(pace) and pace[0] < pace[-1]
 
 
 @pytest.mark.parametrize("size", [0.2, 0.45, 1.6, 3.0])
@@ -66,8 +66,8 @@ def test_each_kind_moves_its_own_way():
 
 
 def test_pendant_dangles_on_its_own_bone():
-    ring = hangers.plan("ring", 1.2, 0.6)
-    assert [link.length for link in ring] == [1.2, 0.0]
-    assert [link.jiggle.length for link in ring] == pytest.approx([1.8, 0.6])
+    ring = hangers.plan("ring", 4.0, 1.6, liveliness=0.0, settle=0.3)
+    assert [link.length for link in ring] == [4.0, 0.0]
+    assert ring[0].jiggle.omega < ring[1].jiggle.omega
     # Без подвеса болтаться нечему: держится верхом
     assert [link.length for link in hangers.plan("none", 5.0, 0.6)] == [0.0]

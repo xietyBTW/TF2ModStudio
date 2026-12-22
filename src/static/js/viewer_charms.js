@@ -16,13 +16,14 @@ import { stepBone } from './viewer_jiggle.js';
 import { createCharmGhost } from './viewer_charm_ghost.js';
 import { createCharmGizmo } from './viewer_charm_gizmo.js';
 import { createCharmFrame } from './viewer_charm_frame.js';
+import { createRunner } from './viewer_charm_run.js';
 
 const LONG_STEP = 1 / 30;
 const PAUSE = 0.5;
 
 const SETTLED = 1e-3;     // скорость кончика, ниже которой кадр не просим
-// Скорость толчка «Встряхнуть», юнитов Source в секунду: как резкий взмах оружием
-const KICK = 90;
+// Толчок «Встряхнуть», радиан в секунду: брелок отлетает градусов на 60
+const KICK = 25;
 
 // data     - scene() из Python
 // material - (имя, {finish, color}) -> THREE.Material
@@ -141,8 +142,9 @@ export function disposeCharms(built) {
 // Шаг всех костей по порядку (родитель раньше ребёнка). built.gravity -
 // единичный вектор вниз в мировых осях. frame - мировая матрица осей модели:
 // с ней корень берёт свой низ покоя (spec.down), и звенья брелка за ним.
-// Возвращает true, пока брелки качаются
-export function stepCharms(THREE, built, dt, frame = null) {
+// drift - на сколько игрок сместился за шаг, в мировых осях: сцена стоит на
+// месте, поэтому от него отстают кончики. Возвращает true, пока брелки качаются
+export function stepCharms(THREE, built, dt, frame = null, drift = null) {
   if (!built) return false;
   const goal = new THREE.Matrix4(), world = new THREE.Matrix4(), inv = new THREE.Matrix4();
   const e = goal.elements;
@@ -160,6 +162,9 @@ export function stepCharms(THREE, built, dt, frame = null) {
     goal.multiplyMatrices(bone.parent.matrixWorld, bone.userData.rest);
     const scale = Math.hypot(e[8], e[9], e[10]);
     const axis = (c) => [e[c] / scale, e[c + 1] / scale, e[c + 2] / scale];
+    if (drift && built.states[i]) {
+      built.states[i].tip = built.states[i].tip.map((v, k) => v - drift.getComponent(k));
+    }
     const r = stepBone(built.states[i],
                        { base: [e[12], e[13], e[14]], left: axis(0), up: axis(4), fwd: axis(8) },
                        spec.joint, dt, g, scale);
@@ -216,6 +221,8 @@ export function createCharmLayer(THREE, env) {
   let frame = null;           // оси Source под обычной моделью
   let picking = false;
   let mountedOn;              // модель, на которой висят сейчас
+  let runner = null;          // пробежка игрока, null - стоит
+  const drift = new THREE.Vector3(), below = new THREE.Vector3(), axes = new THREE.Matrix4();
 
   const refOf = (name) => {
     const anchors = (built && built.data.anchors) || {};
@@ -278,6 +285,22 @@ export function createCharmLayer(THREE, env) {
     gizmo.refresh();
   }
 
+  const axesOnly = (m) => axes.copy(m).setPosition(0, 0, 0);
+
+  // Смещение бегущего игрока за шаг в мировых осях сцены. В руках оси глаза
+  // известны, у модели в кадре «вперёд» - любое направление поперёк низа
+  function strideOf(dt) {
+    const [fwd, side, up] = runner.step(dt);
+    const skinned = env.skinned();
+    if (!frame) return skinned && drift.set(fwd, side, up).applyMatrix4(axesOnly(skinned.group.matrixWorld));
+    const down = below.copy(built.gravity);
+    const ahead = new THREE.Vector3(1, 0, 0).applyMatrix4(axesOnly(frame.matrixWorld));
+    const scale = ahead.length();
+    ahead.addScaledVector(down, -ahead.dot(down)).normalize();
+    const left = new THREE.Vector3().crossVectors(ahead, down);
+    return drift.set(0, 0, 0).addScaledVector(ahead, fwd * scale)
+      .addScaledVector(left, side * scale).addScaledVector(down, -up * scale);
+  }
   // Меши лежат в корне сцены: модель ушла - прячем, пока не повесят на новую
   function attached() {
     if (!built) return false;
@@ -319,8 +342,11 @@ export function createCharmLayer(THREE, env) {
       // слабом компьютере дробит длинный кадр, а после паузы начинает с покоя
       const parts = dt > PAUSE ? 1 : Math.max(1, Math.ceil(dt / LONG_STEP));
       let moving = false;
-      for (let i = 0; i < parts; i++) moving = stepCharms(THREE, built, dt / parts, frame && frame.matrixWorld);
-      return moving || ghostMoving;
+      for (let i = 0; i < parts; i++) {
+        moving = stepCharms(THREE, built, dt / parts, frame && frame.matrixWorld,
+                            runner && strideOf(dt / parts));
+      }
+      return moving || ghostMoving || Boolean(runner);
     },
     debug() {
       if (!built) return { ghost: ghost.debug(), gizmo: gizmo.debug() };
@@ -345,8 +371,14 @@ export function createCharmLayer(THREE, env) {
         const state = built.states[i];
         if (!state || !spec.name.startsWith(prefix)) return;
         const scale = column.setFromMatrixColumn(built.bones[i].matrixWorld, 2).length();
-        state.vel = state.vel.map((v, k) => v + dir.getComponent(k) * KICK * scale);
+        const speed = KICK * spec.joint.length * scale;
+        state.vel = state.vel.map((v, k) => v + dir.getComponent(k) * speed);
       });
+    },
+    // Игрок бегает по кругу: разгон, остановка, стрейфы, прыжок
+    run(on) {
+      runner = on ? createRunner() : null;
+      if (env.requestRender) env.requestRender();
     },
     // Режим выбора точки: щелчок по обычной модели - точка в осях Source
     pick(on) {
@@ -390,6 +422,7 @@ export function createCharmLayer(THREE, env) {
     Object.assign(env.win, { setCharms: (data) => layer.set(data),
                              setCharmPick: (on) => layer.pick(on),
                              shakeCharm: (index) => layer.shake(index),
+                             runCharms: (on) => layer.run(on),
                              setCharmGhost: (data) => ghost.set(data),
                              setCharmEdit: (index, mode) => layer.edit(index, mode),
                              focusCharm: (index) => (index >= 0 ? view.focus(index) : view.leave()),

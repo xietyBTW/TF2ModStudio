@@ -19,7 +19,7 @@ import os
 import re
 import struct
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, List, Sequence, Tuple
+from typing import Callable, Dict, Iterator, List, Sequence, Tuple
 
 from src.shared.logging_config import get_logger
 
@@ -89,6 +89,50 @@ def materials(mdl: bytes) -> Tuple[List[str], List[str]]:
     cds = [_cstr(mdl, struct.unpack_from('<i', mdl, cd_index + i * 4)[0]).replace(chr(92), '/')
            for i in range(num_cd)]
     return names, cds
+
+
+def order_folders(names: Sequence[str], cds: Sequence[str], folders: Sequence[str],
+                  exists: Callable[[str], bool]) -> List[str]:
+    """
+    `folders` в порядке, при котором каждый материал находится там же, где
+    в игре. `exists` - есть ли в игре VMT с таким путём от `materials`
+
+    Имя с папкой (`models/weapons/c_items/c_arrow`) Crowbar разбирает, и папка
+    уходит в начало списка. У лука «Ночной вор» и праздничного арбалета там же
+    лежит прежняя версия их главного материала, и бралась она
+    """
+    order = list(folders)
+    for name in reversed(names):                # спорят материалы - прав первый
+        real = next((p for p in (_plain(f'{cd}/{name}') for cd in cds) if exists(p)), '')
+        home, _, stem = real.rpartition('/')
+        if home not in order:
+            continue
+        first = next((d for d in order if exists(f'{d}/{stem}')), home)
+        if first != home:
+            order.remove(home)
+            order.insert(order.index(first), home)
+    return order
+
+
+def order_cdmaterials(qc_path: str, mdl: bytes, exists: Callable[[str], bool]) -> None:
+    """Переставляет строки `$cdmaterials` в QC, см. order_folders"""
+    with open(qc_path, encoding='utf-8', errors='surrogateescape', newline='') as f:
+        lines = f.readlines()
+    at = [i for i, line in enumerate(lines) if line.lower().startswith('$cdmaterials')]
+    own = {i: _plain(lines[i].partition('"')[2].rpartition('"')[0]) for i in at}
+    names, cds = materials(mdl)
+    order = order_folders(names, cds, [d for d in dict.fromkeys(own.values()) if d], exists)
+    ordered = sorted(at, key=lambda i: order.index(own[i]) if own[i] else len(order))
+    if ordered == at:
+        return
+    for i, line in zip(at, [lines[i] for i in ordered]):
+        lines[i] = line
+    with open(qc_path, 'w', encoding='utf-8', errors='surrogateescape', newline='') as f:
+        f.writelines(lines)
+
+
+def _plain(path: str) -> str:
+    return re.sub('/+', '/', path.replace(chr(92), '/')).strip('/ ').lower()
 
 
 def skins(mdl: bytes, names: Sequence[str]) -> Tuple[Tuple[str, ...], ...]:

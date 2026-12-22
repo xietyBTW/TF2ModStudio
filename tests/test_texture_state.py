@@ -38,6 +38,23 @@ class TeamPriorityTests(unittest.TestCase):
         self.assertEqual(team_priority(Team.BLU), [Team.BLU, Team.RED])
 
 
+class MiscCardTests(TextureStateBase):
+    def test_zombie_skin_keeps_its_own_picture(self):
+        """Зомби-скин тела стоит в строке стиля, а картинку ему кладут на его
+        же карточку «Прочего». Сборка смотрела только в стиль и брала игровой"""
+        s = self.state
+        s.skin_info = {"rows": [["red", "head"], ["blue", "head"], ["zombie", "head_z"]],
+                       "styles": [("Zombie", 2)]}
+        s.material_names, s.blu_name_map = ["red", "head"], {"red": "blue"}
+        for team in (Team.RED, Team.BLU):
+            s.textures[team] = {"zombie": self.png("z")}
+        self.assertEqual(s.uploaded_for_mat("zombie"), self.png("z"))
+        self.assertIsNone(s.uploaded_for_mat("head_z"))
+        # Картинка, положенная в сам стиль, важнее
+        s.skin_overrides[2] = {"red": self.png("style")}
+        self.assertEqual(s.uploaded_for_mat("zombie"), self.png("style"))
+
+
 class NeutralityTests(TextureStateBase):
     def test_no_team_data_is_neutral(self):
         self.assertTrue(self.state.is_neutral("sniper_lens"))

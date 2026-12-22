@@ -134,22 +134,22 @@ def render_panel_extras(extras: dict, fixed_handled, ctx, slots, _eff) -> None:
     # Собираем уже созданные имена (extra_materials + BLU)
     _processed = {_f.stem for _f in slots.vtf_output_path.glob("*.vtf")}
 
-    # Своя текстура австралия: VMT - игровой VMT золота, а не главного,
-    # иначе пропадают кубмапа и блеск. Кладём его заранее: рендер ниже
-    # VMT не перезаписывает, а $basetexture уже смотрит на наш VTF.
-    # Правленый в редакторе VMT важнее - его рендер возьмёт сам
+    # Игровой VMT материала кладём заранее: рендер ниже VMT не перезаписывает,
+    # а от главного золото теряло блеск. Правленый в редакторе важнее, его
+    # рендер возьмёт сам
     for _pet_name in extras:
-        if not qc_skin_parser.is_australium(_pet_name or ''):
+        _v_vmt = slots.vmt((_pet_name or '').lower())   # как у рендера ниже
+        if _v_vmt.exists() or game_source.edited_vmt((_pet_name or '').lower()):
             continue
-        if game_source.edited_vmt(_pet_name.lower()):
-            continue
-        _v_vmt = slots.vmt(_pet_name.lower())   # как у рендера ниже
         _orig = game_source.find_vmt_or_red(_pet_name, ctx, slots)
-        if _orig and not _v_vmt.exists():
-            copy_file_safe(_orig, _v_vmt)
-            VMTService.update_vmt_basetexture_path(
-                str(_v_vmt), slots.patched_cdmaterials_path, _pet_name.lower())
-            logger.info(f"Вариант '{_pet_name}': игровой VMT со своей текстурой")
+        if not _orig:
+            continue
+        if game_source.is_eye_vmt(_orig):
+            game_source.write_eye_vmt(
+                _v_vmt, _orig, slots.patched_cdmaterials_path, _pet_name.lower())
+        else:
+            game_source.write_material_vmt(
+                _v_vmt, Path(_orig), slots.patched_cdmaterials_path, _pet_name.lower())
 
     # Каждый panel-extra независим (своё имя -> свои файлы, без callback и
     # без чтения игрового VPK) -> рендерим параллельно. Скип-логику и

@@ -4,15 +4,26 @@ materials/models/player/spy/, без декомпиляции и компиля�
 """
 
 import os
+from pathlib import Path
 
 from src.data.player_characters import SPY_DISGUISE_MASKS
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
 from src.shared.file_utils import ensure_directory_exists, copy_file_safe
 from src.shared.logging_config import get_logger
 from .packaging_service import PackagingService
+from .texture_build.game_source import extract_original_vmt, put_edited_vmt, write_material_vmt
 from .texture_service import TextureService
+from .tf2_paths import TF2Paths
 
 logger = get_logger(__name__)
+
+
+def _game_vmt(name: str, folder: str, ctx, tf2_root_dir: str) -> Path:
+    """Игровой VMT маски: без него маска не блестит и видна в невидимости"""
+    _, misc_vpk, _ = TF2Paths.resolve(tf2_root_dir)
+    found = extract_original_vmt(folder, name, TF2Paths.resolve_textures_vpk(tf2_root_dir),
+                                 misc_vpk, ctx.decompile_dir)
+    return Path(found or ctx.decompile_dir / f"{name}.vmt")
 
 
 def build_spy_masks_vpk(
@@ -63,7 +74,6 @@ def build_spy_masks_vpk(
                 # Мод пишет маски по игровому пути: без файла игра и так
                 # берёт свою, копия была бы тем же файлом под тем же именем
                 logger.info(f"Маска из игры, в мод не кладём: {vtf_name}")
-                continue
             elif mask_img and str(mask_img).lower().endswith('.vtf'):
                 # В карточку маски загрузили готовый VTF - копируем как есть
                 copy_file_safe(mask_img, mask_vtf_path)
@@ -82,20 +92,12 @@ def build_spy_masks_vpk(
             else:
                 # Пользователь пропустил - не включаем
                 logger.debug(f"Маска пропущена: {vtf_name}")
-                continue
 
-            # VMT - простой VertexLitGeneric по оригинальному пути
-            if mask_vtf_path.exists():
-                vmt_content = (
-                    '"VertexLitGeneric"\n'
-                    '{\n'
-                    f'\t"$basetexture" "{spy_cdmat}/{vtf_name}"\n'
-                    '}\n'
-                )
-                with open(mask_vmt_path, 'w', encoding='utf-8') as f:
-                    f.write(vmt_content)
-                logger.info(f"Создан VMT маски: {vtf_name}.vmt")
-                any_created = True
+            game_vmt = _game_vmt(vtf_name, spy_cdmat, ctx, tf2_root_dir)
+            edited = put_edited_vmt(vtf_name, mask_vmt_path, game_vmt, spy_cdmat)
+            if mask_vtf_path.exists() and not edited:
+                write_material_vmt(mask_vmt_path, game_vmt, spy_cdmat, vtf_name)
+            any_created = any_created or mask_vmt_path.exists()
 
         if not any_created:
             ctx.cleanup(on_error=True, keep_on_error=keep_temp_on_error, debug_mode=debug_mode)

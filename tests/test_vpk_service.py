@@ -1562,6 +1562,26 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
         self.assertNotIn("scripts/screens/pda_spy_invis_pocket.res", self.tree)
         self.assertNotIn("info.vdf", self.tree)
 
+    def test_watch_mirror_goes_to_the_watch_folder(self):
+        # Первым в модели стоит материал рук из другой папки. Зеркало по ней
+        # игра не читала, и мод на часы ничего не менял
+        P = "src.services.vpk_service."
+        homes = {"spy_hands_red": "models/player/spy", "ttg_watch": "models/weapons/c_items"}
+        with tempfile.TemporaryDirectory() as tmp:
+            ok, msg, _ = self._run_build(
+                Path(tmp), mode="spy_v_ttg_watch_spy", weapon_key="v_ttg_watch_spy",
+                cdmat="models/weapons/c_items", patched_cdmat="console/models/weapons/c_items",
+                tg={"red_row": ["spy_hands_red", "ttg_watch"], "blu_row": [], "blu_is_team": False,
+                    "main_texture": "spy_hands_red", "extra_materials": [],
+                    "all_rows": [["spy_hands_red", "ttg_watch"]]},
+                extra_patches={
+                    P + "ModelBuildService.extract_texturegroup_filename": {"return_value": "spy_hands_red"},
+                    P + "VPKService._texture_home": {"side_effect": lambda _paths, name, _vpk: homes[name]}})
+        self.assertTrue(ok, msg)
+        self.assertEqual([p for p in self.tree if p.endswith(".vmt")], [
+            "materials/console/models/weapons/c_items/ttg_watch.vmt",
+            "materials/models/weapons/c_items/ttg_watch.vmt"])
+
     def test_snapshot_pocket_watch_hud_inserts(self):
         # Вставки циферблата по фиксированному пути: одна и та же картинка в
         # двух слотах конвертируется один раз, VMT рядом с VTF
@@ -1761,16 +1781,17 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
             return b'"VertexLitGeneric"\r\n{\r\n' + bump + b'}\r\n'
         main = vmt("c_scattergun_normal")
         expected = {
-            "c_lens": (main, self.VTF), "c_scattergun": (main, self.VTF),
+            # Дополнительные пишутся со своего игрового VMT, а не с главного:
+            # рельеф главного к ним не относится
+            "c_lens": (vmt(), self.VTF), "c_scattergun": (main, self.VTF),
             "c_scattergun_blue": (vmt("c_scattergun_blue_normal"), self.VTF),
-            "c_scattergun_more": (main, self.VTF), "c_scattergun_more2": (main, self.VTF),
+            "c_scattergun_more": (vmt(), self.VTF), "c_scattergun_more2": (vmt(), self.VTF),
             "c_scattergun_scope": (vmt(), game),
             "c_scattergun_normal": (None, self.VTF), "c_scattergun_blue_normal": (None, self.VTF),
-            # Своей нормали у дополнительных нет - ссылка остаётся той, что была
             "c_scattergun_scope_blue": (vmt(), game),
-            "c_scattergun_shell": (main, self.VTF),
-            "c_scattergun_shell_blue": (main, self.VTF),
-            "c_scattergun_strap": (main, self.VTF),
+            "c_scattergun_shell": (vmt(), self.VTF),
+            "c_scattergun_shell_blue": (vmt(), self.VTF),
+            "c_scattergun_strap": (vmt(), self.VTF),
         }
         self.assertEqual(self.tree, {
             f"{d}{name}.{ext}": data for name, pair in expected.items()
@@ -1907,13 +1928,11 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
                 base, mode=SPY_MASK_MODE_KEY, weapon_key="spy",
                 extra_texture_callback=lambda name, wk: answers.get(name))
             self.assertEqual((ok, msg), (True, str(base / "out.vpk")))
-        vmt = lambda n: ('"VertexLitGeneric"\n{\n\t"$basetexture" '  # noqa: E731
-                         f'"models/player/spy/{n}"\n}}\n').replace("\n", "\r\n").encode()
         d = "materials/models/player/spy/"
         # Маска «из игры» лежала бы по своему же игровому пути - её в моде нет
         self.assertEqual(self.tree, {
-            d + "mask_pyro.vmt": vmt("mask_pyro"), d + "mask_pyro.vtf": b"VTF\x00pyro",
-            d + "mask_scout.vmt": vmt("mask_scout"), d + "mask_scout.vtf": self.VTF,
+            d + "mask_pyro.vmt": self.VMT, d + "mask_pyro.vtf": b"VTF\x00pyro",
+            d + "mask_scout.vmt": self.VMT, d + "mask_scout.vtf": self.VTF,
         })
 
         with tempfile.TemporaryDirectory() as tmp:

@@ -37,6 +37,7 @@ def test_spy_mask_uses_its_card_settings(tmp_path, monkeypatch):
                         staticmethod(lambda img, png, size: seen.setdefault(Path(png).stem, [size])))
     monkeypatch.setattr(smb.TextureService, "create_vtf",
                         staticmethod(lambda png, out, fmt, flags, opts: seen[Path(png).stem].append(fmt)))
+    monkeypatch.setattr(smb, "_game_vmt", lambda name, *a: tmp_path / f"{name}_game.vmt")
     monkeypatch.setattr(smb.PackagingService, "create_vpk_file",
                         staticmethod(lambda *a, **k: "mod.vpk"))
     img = tmp_path / "mask.png"

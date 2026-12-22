@@ -226,6 +226,14 @@ def find_original_vmt(name, ctx, slots):
     return None
 
 
+def own_look(name, ctx, slots) -> Path:
+    """VMT, с которого писать материал со своей картинкой: его игровой, как и
+    показывает превью. Стекло остаётся прозрачным, огонёк огнемёта светится.
+    Нет такого в игре (своя модель) - главный"""
+    found = find_vmt_or_red(name, ctx, slots)
+    return Path(found) if found else slots.vmt_path
+
+
 def game_texture(name, ctx, slots) -> Optional[str]:
     """$basetexture родного VMT материала, если такая текстура есть в игре
     (путь без materials/ и .vtf), иначе None"""

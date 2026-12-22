@@ -220,6 +220,8 @@ class BuildEditor:
         eyes = {e.lower() for e in p.eye_materials}
         misc = [m for m in p.misc_materials
                 if m.lower() not in eyes or p.textures.uploaded_for_mat(m)]
+        blue = p.textures.blu_name_map
+        misc += [blue[m] for m in misc if blue.get(m) and blue[m] not in misc]
         # Своя модель собирает свою таблицу стилей (_own_style_data)
         styles = (style_build.materials_to_ask(p)
                   if style_build.applies(getattr(self._host, '_mode', '')) else [])

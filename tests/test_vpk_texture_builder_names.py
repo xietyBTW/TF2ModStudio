@@ -22,6 +22,7 @@ class _Slots:
         self.vtf_output_path = Path(folder)
         self.vmt_path = Path(folder) / "material_001.vmt"
         self.patched_cdmaterials_path = "console/x"
+        self.original_cdmaterials_paths = []
 
     def vmt(self, name):
         return self.vtf_output_path / f"{name}.vmt"

@@ -254,11 +254,8 @@ class PreviewTextureState:
         переключении команды
 
         Материал, который САМ есть в маппинге, судим по его паре: стал собой -
-        значит общий. Это не крючкотворство: у многоматериальных шапок
-        (hwn2022_alcoholic_automaton) BLU-имя одной колонки одновременно
-        является обычным материалом другой - линза там всегда синяя и по
-        команде не меняется, а по правилу «имя есть среди значений» карточка
-        считалась бы командной и пропадала при переключении
+        значит общий. У шапки hwn2022_alcoholic_automaton BLU-имя одной
+        колонки - обычный материал другой, линза там синяя у обеих команд
 
         Имя, которое встречается ТОЛЬКО как значение (medic_hands_blue у рук),
         нейтральным по-прежнему не считается: это чисто синий материал
@@ -716,7 +713,9 @@ class PreviewTextureState:
             return self.own_at(self.australium_mat_name, 0, side)
         slot = self.build_slot(mat)
         if slot and (slot[1] or self.blu_name_map or mat.lower() in self.blu_twins):
-            return self.own_at(*slot)
+            # Зомби-скин тела стоит в строке стиля, а карточка у него своя
+            misc = slot[1] and name_in(self.material_names, mat) not in self.material_names
+            return self.own_at(*slot) or (self.own_at(mat, 0, Team.RED) if misc else None)
         # Своя картинка под самим именем. То же одностороннее правило, что и
         # в показе (own_at): синяя на красный скин не уходит
         own = self.own_at(mat, 0, Team.RED)

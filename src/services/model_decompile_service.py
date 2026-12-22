@@ -26,10 +26,11 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional, Sequence
 
-from src.services import decompile_cache, mdl_anims
+from src.services import decompile_cache, mdl_anims, mdl_mesh
 from src.services.model_build_service import ModelBuildService
 from src.services.tf2_paths import TF2Paths
 from src.services.tf2_vpk_extract_service import TF2VPKExtractService
+from src.services.vpk_cache import open_vpk_cached
 from src.shared.logging_config import get_logger
 from src.shared.game_paths import game_path
 
@@ -245,6 +246,15 @@ def _read_animations(mdl_file: str, target_dir: str) -> bool:
         return False
 
 
+def _order_folders(qc_path: str, mdl_file: str, misc_vpk_path: str) -> None:
+    try:
+        pak = open_vpk_cached(misc_vpk_path)
+        with open(mdl_file, "rb") as f:
+            mdl_mesh.order_cdmaterials(qc_path, f.read(), lambda path: f"materials/{path}.vmt" in pak)
+    except Exception as exc:                          # noqa: BLE001
+        logger.warning(f"[decomp] порядок папок материалов не проверен: {exc}")
+
+
 def _extract_and_decompile(
     weapon_key: str,
     misc_vpk_path: str,
@@ -277,7 +287,8 @@ def _extract_and_decompile(
         if not (weapon_key.startswith(SCENE_KEY) and _read_animations(mdl_file, decomp_dir)):
             progress(Stage.DECOMPILING)
             logger.info(f"[decomp] Crowbar: {os.path.basename(mdl_file)} → {decomp_dir}")
-            ModelBuildService.decompile(mdl_file, decomp_dir, crowbar)
+            qc_path = ModelBuildService.decompile(mdl_file, decomp_dir, crowbar)
+            _order_folders(qc_path, mdl_file, misc_vpk_path)
 
         # Разбор подменённой модели (прелоадер) без оригинала в кэш не идёт:
         # ключ кэша - время каталога VPK, а прелоадер и проверка файлов в

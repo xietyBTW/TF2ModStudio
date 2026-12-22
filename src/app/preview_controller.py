@@ -185,13 +185,15 @@ class Preview3DController:
         s.textures.active_team = Team.RED
         if texture_path:
             s.textures.red_frames = [texture_path]
-            # Одноматериальная модель: multi_material для неё не придёт вовсе,
-            # и без этой записи состояние не знало бы ни одного материала -
-            # показывать было бы нечего. Ключ служебный (SINGLE_TEX_KEY), в
-            # сборку он не попадает
-            if not s.textures.material_names:
-                from src.domain.preview.texture_state import SINGLE_TEX_KEY
-                s.textures.material_names = [SINGLE_TEX_KEY]
+        # Одноматериальная модель: multi_material для неё не придёт вовсе,
+        # и без этой записи состояние не знало бы ни одного материала -
+        # показывать было бы нечего. Ключ служебный (SINGLE_TEX_KEY), в
+        # сборку он не попадает. Текстура энергошара лежит в архивах Half-Life 2,
+        # картинки к ней нет, а карточка нужна всё равно
+        if not s.textures.material_names:
+            from src.domain.preview.texture_state import SINGLE_TEX_KEY
+            s.textures.material_names = [SINGLE_TEX_KEY]
+            if texture_path:
                 s.textures.vpk_red_tex_map = {SINGLE_TEX_KEY: texture_path}
         if not geometry:
             # Геометрия пользовательская - оригинальную не показываем и в
@@ -353,6 +355,11 @@ class Preview3DController:
         # поэтому обновляется независимо от текстур
         if name_map:
             s.textures.blu_name_map = dict(name_map)
+            # Синяя пара карточки «Прочего» (руки хэви) - её же синяя сторона.
+            # Второй карточкой она стояла рядом, и картинка с неё терялась
+            pairs = {name_map[m].lower() for m in s.misc_materials
+                     if m in name_map and name_map[m].lower() != m.lower()}
+            s.misc_materials = [m for m in s.misc_materials if m.lower() not in pairs]
         if tex_map:
             s.textures.vpk_blu_tex_map = dict(tex_map)
         logger.debug(

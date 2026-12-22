@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.services import vmt_parse
-from src.services.texture_build import game_source
+from src.services.texture_build import blu_rows, game_source
 from src.services.vpk_texture_builder import VpkTextureBuilder
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
 
@@ -64,6 +64,19 @@ class BluGameTextureTests(unittest.TestCase):
     def test_other_texture_keeps_the_old_copy(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(build(d, "models/x/c_gun"), ("console/models/x/c_gun_blue", True))
+
+
+class BluSourceTests(unittest.TestCase):
+    def test_without_red_vmt_blue_takes_its_own(self):
+        """Второй материал рук со своей картинкой: красный VMT к этому времени
+        не записан, и синий выходил из одной строки $basetexture"""
+        with tempfile.TemporaryDirectory() as d:
+            slots, own = _Slots(d), Path(d) / "game" / "hands_blue.vmt"
+            red = slots.vmt("hands_red")
+            with patch.object(game_source, "find_original_vmt", return_value=str(own)):
+                self.assertEqual(blu_rows._own_look("hands_blue", red, None, slots), own)
+                red.write_text(MAIN_VMT)
+                self.assertEqual(blu_rows._own_look("hands_blue", red, None, slots), red)
 
 
 class BluOwnEditTests(unittest.TestCase):

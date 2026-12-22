@@ -44,9 +44,7 @@ def build_extra_material_textures(
         # Спрашиваем пользователя - нужна ли отдельная текстура для этого материала
         img = extra_texture_callback(
             name, weapon_key, len(extra_materials) - asked - 1) if extra_texture_callback else None
-        # Родной VMT материала: у «из игры» из него берётся $basetexture,
-        # у служебного (убер/зомби) - ещё и шейдер с $alphatest/прокси,
-        # которых в главном VMT нет
+        # Родной VMT материала: из него берутся и $basetexture, и шейдер
         orig_vmt = game_source.find_original_vmt(name, ctx, slots)
         editable = is_editable_material(name)
         # Частота анимации VMT: своей картинки, иначе главной
@@ -77,10 +75,7 @@ def build_extra_material_textures(
             game_source.write_eye_vmt(
                 slots.vmt(name), orig_vmt, slots.patched_cdmaterials_path, name)
             continue
-        # VMT для дополнительного материала: у обычных (гильза, прицел) -
-        # по образцу главного, у служебных из «Прочего» - родной, иначе
-        # зомби-кожа потеряет $alphatest и дыры зальются текстурой
-        base = Path(orig_vmt) if (orig_vmt and not editable) else slots.vmt_path
+        base = game_source.own_look(name, ctx, slots)
         game_source.write_material_vmt(slots.vmt(name), base, slots.patched_cdmaterials_path, name)
         game_source.apply_edited_vmt(name, slots.vmt(name), orig_vmt, slots, True, strip_paints)
         if fps:
@@ -303,7 +298,8 @@ def write_shoulder_iso_materials(shoulder_iso, ctx, slots, tex) -> None:
                     )
                     continue
             game_source.write_material_vmt(
-                _sh_vmt, slots.vmt_path, slots.patched_cdmaterials_path, _new_name)
+                _sh_vmt, game_source.own_look(_orig_name, ctx, slots),
+                slots.patched_cdmaterials_path, _new_name)
             logger.info(f"[SHOULDER ISO] записан материал плеч: {_new_name}")
         except Exception as _e:
             logger.error(f"[SHOULDER ISO] ошибка записи {_new_name}: {_e}", exc_info=True)

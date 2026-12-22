@@ -825,11 +825,13 @@ class VMTService:
         """Создает шаблон для специальных режимов (critHIT и т.д., используют UnlitGeneric шейдер)"""
         if mode == "critHIT":
             # Анимированная crit-текстура: AnimatedTexture-прокси листает кадры
-            # ($frame) со скоростью 33 к/с
+            # ($frame) со скоростью 33 к/с. $vertexalpha - чтобы надпись
+            # таяла, как в игре, а $vertexcolor нет: он красит её в зелёный
             return '''"UnlitGeneric"
 {
 \t"$baseTexture" "effects\\crit"
 \t"$translucent" 1
+\t"$vertexalpha" 1
 \t"Proxies"
 \t{
 \t\t"AnimatedTexture"

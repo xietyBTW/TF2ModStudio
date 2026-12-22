@@ -124,6 +124,21 @@ class TF2VpkExtractServiceTests(unittest.TestCase):
                         str(vpk_path), "models/player/items/all_class", "ETF2L_medal", str(base / "out"))
                     self.assertEqual(Path(result).read_bytes(), b"vmt")
 
+    def test_extract_vmt_file_takes_the_material_not_the_folder(self):
+        """В папке v_bat рядом лежат v_bat.vmt и v_wooden_bat.vmt: бита
+        собиралась с чужим блеском, а стекло жучка теряло прозрачность"""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            vpk_path = base / "tf2_misc_dir.vpk"
+            vpk_path.write_bytes(b"data")
+            files = {"materials/models/weapons/v_bat/v_bat.vmt": b"folder",
+                     "materials/models/weapons/v_bat/v_wooden_bat.vmt": b"own"}
+            with patch.object(tf2_module, "VPK_AVAILABLE", True):
+                with patch.object(tf2_module.vpk, "open", return_value=FakeVPK(files)):
+                    result = TF2VPKExtractService.extract_vmt_file(
+                        str(vpk_path), "\\models\\weapons\\v_bat\\", "v_wooden_bat", str(base / "out"))
+                    self.assertEqual(Path(result).read_bytes(), b"own")
+
     def test_extract_vmt_file_no_materials_prefix(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

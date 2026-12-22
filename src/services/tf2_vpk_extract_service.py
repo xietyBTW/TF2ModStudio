@@ -237,7 +237,7 @@ class TF2VPKExtractService:
         Args:
             dir_vpk_path: Путь к tf2_misc_dir.vpk (или tf2_textures_dir.vpk)
             cdmaterials_path: Путь из $cdmaterials в QC файле
-            weapon_key: Ключ оружия (например, c_shogun_kunai или v_machete)
+            weapon_key: Имя материала (например, c_shogun_kunai или v_machete)
             out_dir: Директория для извлечения
             
         Returns:
@@ -253,30 +253,12 @@ class TF2VPKExtractService:
         
         os.makedirs(out_dir, exist_ok=True)
         
-        # Нормализуем путь из $cdmaterials (заменяем обратные слеши на прямые)
-        normalized_cdmaterials = cdmaterials_path.replace("\\", "/").strip()
+        # Слеш бывает и в начале: у праздничного щита так терялся главный VMT, и
+        # в мод шёл шаблон из одной строки
+        normalized_cdmaterials = cdmaterials_path.replace("\\", "/").strip().strip("/")
         
-        # Если путь заканчивается на слеш, убираем его
-        if normalized_cdmaterials.endswith("/"):
-            normalized_cdmaterials = normalized_cdmaterials[:-1]
-        
-        # Определяем имя VMT файла
-        # Если путь заканчивается на c_models или c_models/, то используем weapon_key
-        # Если путь заканчивается на v_weapon, то используем последний элемент пути
-        vmt_filename = None
-        if normalized_cdmaterials.endswith("c_models") or normalized_cdmaterials.endswith("c_models/"):
-            vmt_filename = f"{weapon_key}.vmt"
-        else:
-            # Извлекаем последний элемент пути (например, v_machete)
-            path_parts = normalized_cdmaterials.split("/")
-            if path_parts:
-                last_part = path_parts[-1]
-                if last_part.startswith("v_"):
-                    vmt_filename = f"{last_part}.vmt"
-                else:
-                    # Fallback: используем weapon_key
-                    vmt_filename = f"{weapon_key}.vmt"
-        
+        vmt_filename = f"{weapon_key}.vmt"
+
         # Строим полный путь к VMT файлу в VPK
         # Сначала пробуем путь как есть (может уже содержать materials/)
         vmt_rel_path = f"{normalized_cdmaterials}/{vmt_filename}" if normalized_cdmaterials else vmt_filename

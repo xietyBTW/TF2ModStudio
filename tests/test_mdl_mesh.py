@@ -101,5 +101,33 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(mdl_mesh.smd_triangle_count(smd), 1)
 
 
+class MaterialFolderOrder(unittest.TestCase):
+    """У лука «Ночной вор» два VMT: свой у мастерской и прежний в c_items, где
+    лежит и стрела. Crowbar ставил c_items первой, и брался прежний"""
+
+    def _order(self, names, cds, lines, game):
+        with TemporaryDirectory() as tmp:
+            qc = os.path.join(tmp, 'a.qc')
+            text = '$modelname "a.mdl"\n' + ''.join(f'$cdmaterials "{d}"\n' for d in lines) + '$surfaceprop "x"\n'
+            open(qc, 'w', encoding='utf-8').write(text)
+            with mock.patch.object(mdl_mesh, 'materials', return_value=(names, cds)):
+                mdl_mesh.order_cdmaterials(qc, b'', set(game).__contains__)
+            after = open(qc, encoding='utf-8').read()
+            self.assertEqual(sorted(after.splitlines()), sorted(text.splitlines()))
+            return [line.split('"')[1] for line in after.splitlines() if line.startswith('$cd')]
+
+    def test_main_material_wins_over_the_old_copy(self):
+        self.assertEqual(
+            self._order(['ws/bow/bow', 'c_items/arrow'], [''], ['c_items', 'ws\\bow', ''],
+                        ['ws/bow/bow', 'c_items/bow', 'c_items/arrow']),
+            ['ws\\bow', 'c_items', ''])
+
+    def test_no_conflict_leaves_crowbar_order(self):
+        self.assertEqual(
+            self._order(['ws/bow/bow', 'c_items/arrow'], [''], ['c_items', 'ws\\bow', ''],
+                        ['ws/bow/bow', 'c_items/arrow']),
+            ['c_items', 'ws\\bow', ''])
+
+
 if __name__ == '__main__':
     unittest.main()

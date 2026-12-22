@@ -116,6 +116,10 @@ class ReadyTests(unittest.TestCase):
         c._session.textures.red_frames = ["kept.png"]
         c._on_ready("m.obj", "", "mode")
         self.assertEqual(c._session.textures.red_frames, ["kept.png"])
+        # Карточка есть и без игровой картинки: на энергошар нечего показать,
+        # но свою текстуру ему положить можно
+        self.assertEqual(c._session.textures.material_names, ["__single__"])
+        self.assertEqual(c._session.textures.vpk_red_tex_map, {})
 
 
 class AnimatedTests(unittest.TestCase):
@@ -160,6 +164,13 @@ class BluTests(unittest.TestCase):
         c._on_blu_multi_material(({}, {"hands": "hands_blue"}))
         self.assertEqual(c._session.textures.blu_name_map, {"hands": "hands_blue"})
         self.assertEqual(c._session.textures.vpk_blu_tex_map, {})
+
+
+    def test_blue_pair_of_a_misc_card_is_not_a_second_card(self):
+        c = _controller()
+        c._session.misc_materials = ["hands_red", "hands_blue", "zombie_red", "zombie_blue"]
+        c._on_blu_multi_material(({}, {"body_red": "body_blue", "hands_red": "hands_blue"}))
+        self.assertEqual(c._session.misc_materials, ["hands_red", "zombie_red", "zombie_blue"])
 
 
 class AustraliumTests(unittest.TestCase):

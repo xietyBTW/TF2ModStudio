@@ -21,6 +21,7 @@ from .tf2_paths import TF2Paths
 from .debug_service import DebugService
 from .smd_service import SMDService
 from src.data.weapons import SPECIAL_MODES
+from src.data.weapon_quirks import MATERIAL_ONLY_WEAPON_KEYS
 from src.data.translations import tr
 from src.data.item_kinds import kind_of
 from src.shared.logging_config import get_logger
@@ -587,6 +588,11 @@ class VPKService:
                 r.replace_keep_materials, r.custom_qc_text, src.original_cdmaterials_path,
                 bypass_prefix=bypass_prefix, misc_materials=r.misc_materials or [],
             )
+            # У часов первым в QC стоит материал рук, и папка до плана - его
+            if plan.game_vmt_name != src.texture_filename:
+                src.original_cdmaterials_path = VPKService._texture_home(
+                    src.original_cdmaterials_paths, plan.game_vmt_name, tools.tf2_misc_vpk,
+                ) or src.original_cdmaterials_path
 
             # Стадия 5: куда писать материалы (путь обхода sv_pure)
             error, out = VPKService._stage_material_output(
@@ -624,8 +630,9 @@ class VPKService:
             )
             # Руки не трогаем: их таблица - материалы тела класса, у них
             # своя запись (плечи, зеркала по игровому пути). Своя таблица
-            # своей модели игровых VMT не имеет
-            if not (kind_of(r.mode).is_hands or plan.has_skins or r.replace_keep_materials):
+            # своей модели игровых VMT не имеет, а часам без модели они ни к чему
+            if not (kind_of(r.mode).is_hands or plan.has_skins or r.replace_keep_materials
+                    or weapon_key in MATERIAL_ONLY_WEAPON_KEYS):
                 kept = VpkModelPipeline.keep_untouched_materials(
                     qc_path, src.original_cdmaterials_paths, out.vtf_output_path,
                     tf2_textures_vpk, tools.tf2_misc_vpk,
@@ -1023,8 +1030,7 @@ class VPKService:
         # его показывает родная игровая модель (viewmodel), а скин и карты
         # находятся через зеркальный VMT по оригинальному пути, который
         # ссылается на console-VTF. Папку console при этом ОСТАВЛЯЕМ
-        from src.data.weapon_quirks import MATERIAL_ONLY_WEAPON_KEYS as _MAT_ONLY
-        if weapon_key in _MAT_ONLY:
+        if weapon_key in MATERIAL_ONLY_WEAPON_KEYS:
             logger.info(f"[{weapon_key}] Material-only: модель в мод не включается (console сохраняется)")
         else:
             ModelService.copy_compiled_models_to_vpkroot(ctx, qc_path)

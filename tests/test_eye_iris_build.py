@@ -75,10 +75,14 @@ class AskTests(unittest.TestCase):
         preview = SimpleNamespace(
             misc_materials=["scout_red_invun", "eyeball_l", "eyeball_r"],
             eye_materials=["eyeball_l", "eyeball_r"], own_styles=False,
-            textures=SimpleNamespace(uploaded_for_mat=uploads.get, table=None))
+            textures=SimpleNamespace(uploaded_for_mat=uploads.get, table=None, blu_name_map={}))
         editor = BuildEditor.__new__(BuildEditor)
         editor._host = SimpleNamespace(preview=preview)
         self.assertEqual(editor._misc_to_ask(), ["scout_red_invun", "eyeball_r"])
+        # Синяя пара своей карточки не имеет, но картинка с неё нужна сборке
+        preview.textures.blu_name_map = {"scout_red_invun": "scout_blue_invun", "scout_red": "scout_blue"}
+        self.assertEqual(editor._misc_to_ask(),
+                         ["scout_red_invun", "eyeball_r", "scout_blue_invun"])
 
 
 if __name__ == "__main__":

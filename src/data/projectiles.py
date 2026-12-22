@@ -30,14 +30,14 @@ PROJECTILES: Dict[str, dict] = {
         "ru": "Граната", "en": "Grenade",
         "mdl_path": "models/weapons/w_models/w_grenade_grenadelauncher.mdl",
     },
-    "w_grenade_pipebomb": {
-        "ru": "Пайп-бомба", "en": "Pipebomb",
-        "mdl_path": "models/weapons/w_models/w_grenade_pipebomb.mdl",
-    },
     "w_stickybomb": {
         "ru": "Липучка", "en": "Stickybomb",
         "mdl_path": "models/weapons/w_models/w_stickybomb.mdl",
     },
+    # Моделей w_grenade_pipebomb и w_stickybomb3 тут нет намеренно: код игры и
+    # items_game их не называют, мод на них ничего не меняет. У первой в игре
+    # нет и материала
+    #
     # `w_stickybomb_defender` здесь БЫЛ, и это ошибка: снаряда с таким именем
     # не существует. Это старая мировая модель САМОГО «Шотландского
     # сопротивления» - пара к `v_stickybomb_defender` с общей текстурой,
@@ -91,10 +91,6 @@ PROJECTILES: Dict[str, dict] = {
     "w_stickybomb2": {
         "ru": "Липучка (вариант 2)", "en": "Stickybomb (variant 2)",
         "mdl_path": "models/weapons/w_models/w_stickybomb2.mdl",
-    },
-    "w_stickybomb3": {
-        "ru": "Липучка (вариант 3)", "en": "Stickybomb (variant 3)",
-        "mdl_path": "models/weapons/w_models/w_stickybomb3.mdl",
     },
     "w_stickybomb_d": {
         "ru": "Липучка (вариант D)", "en": "Stickybomb (variant D)",

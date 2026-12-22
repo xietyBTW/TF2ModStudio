@@ -16,11 +16,14 @@ import { closeCat } from './layout.js';
 import { setMode } from './controls.js';
 import { startHatWork, startPreview } from './preview.js';
 import { clearCovers } from './catalog-cover.js';
-import { els, sel, showCount } from './catalog.js';
+import { els, sel, showCount, reloadSeq } from './catalog.js';
+
+//: Номер последней перерисовки: импорт и удаление просят её подряд
+let turn = 0;
 
 // Импорт ZIP или папки пополнил библиотеку - перерисовать, если она открыта
 document.addEventListener('mods:changed', () => {
-  if (sel.category === 'custom') showModLibrary();
+  showModLibrary();
 });
 
 /**
@@ -59,6 +62,12 @@ export function bindLibraryDrop() {
  * не в ряду кнопок под моделью.
  */
 export async function showModLibrary() {
+  // Зовут и после удаления или импорта, когда человек мог уже уйти
+  if (sel.section !== 'weapons' || sel.category !== 'custom') return;
+  const mine = ++turn;
+  const asked = reloadSeq;
+  const [mods, works] = await Promise.all([api.modLibrary(), api.works()]);
+  if (mine !== turn || asked !== reloadSeq) return;
   clearCovers(els.grid);
   els.note.hidden = false;
   els.note.textContent = 'Свои работы и моды из VPK. Предмет из списка оружия '
@@ -81,7 +90,6 @@ export async function showModLibrary() {
   });
   els.grid.append(add);
 
-  const mods = await api.modLibrary();
   for (const mod of mods) {
     const card = document.createElement('button');
     card.className = 'pick pick--mod';
@@ -103,7 +111,9 @@ export async function showModLibrary() {
       // «убрать» здесь не трогает то, что человек когда-то выбрал на диске
       const yes = await ask({
         title: 'Убрать мод из библиотеки',
-        text: `${mod.name}\nУдалится копия в библиотеке. Исходный файл, который вы открывали, останется на месте.`,
+        text: mod.kept_work
+          ? `${mod.name}\nУдалится копия в библиотеке и сохранённая работа поверх этого мода. Вернуть работу будет нельзя. Исходный файл, который вы открывали, останется на месте.`
+          : `${mod.name}\nУдалится копия в библиотеке. Исходный файл, который вы открывали, останется на месте.`,
         ok: 'Убрать',
       });
       if (!yes) return;
@@ -117,15 +127,16 @@ export async function showModLibrary() {
     showModCover(card, mod);
   }
 
-  const rule = document.createElement('div');
-  rule.className = 'catalog__rule';
-  rule.textContent = 'Мои работы';
-  els.grid.append(rule);
-  const works = await showWorks();
-  if (!works) rule.remove();
+  if (works.length) {
+    const rule = document.createElement('div');
+    rule.className = 'catalog__rule';
+    rule.textContent = 'Мои работы';
+    els.grid.append(rule);
+    showWorks(works);
+  }
   // Счётчик строится мимо fillGrid, обновить его надо самим: иначе тут
   // висит число от прошлой категории
-  showCount(works + mods.length);
+  showCount(works.length + mods.length);
 }
 
 /**
@@ -182,10 +193,7 @@ function coverImg(src, fallback = null) {
  * показывает игру, а свой обрез открывается отсюда, иначе к игровому было бы
  * не вернуться.
  */
-async function showWorks() {
-  const list = await api.works();
-  if (!list.length) return 0;
-
+function showWorks(list) {
   for (const work of list) {
     const card = document.createElement('button');
     card.className = 'pick pick--work';
@@ -220,7 +228,6 @@ async function showWorks() {
     card.append(drop);
     els.grid.append(card);
   }
-  return list.length;
 }
 
 /** Когда сохранено - словами: точное время тут ничего не решает */

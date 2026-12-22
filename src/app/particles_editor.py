@@ -825,16 +825,14 @@ class ParticlesEditor:
         название шапки или оружия), группа по пути модели, дубли по одному и
         тому же MDL схлопнуты
         """
-        from src.services.model_attachments import (
-            list_decompiled_models_meta, reference_smd_for_qc,
-        )
+        from src.services.model_attachments import list_decompiled_models_meta
 
         names = self._model_names(lang)
         seen: Dict[str, dict] = {}
         for m in list_decompiled_models_meta():
             # Без reference-SMD меш не собрать: в кэше лежат и папки одних
             # анимаций (__anims_*), предлагать их значит предлагать ошибку
-            if not reference_smd_for_qc(m['qc']):
+            if not m['smd']:
                 continue
             mdl = (m['mdl'] or m['label']).lower()
             group, label = self._model_group_and_name(mdl, m['label'], names, lang)

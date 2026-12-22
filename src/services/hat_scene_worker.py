@@ -143,6 +143,7 @@ class HatScenePreviewWorker(BaseWorker):
                                        'tf2_class': cls})
 
             self.progress.emit(self._p['hat'])
+            self._unpack_ahead(cls, weapon)
             hat_mdl = self.hat_models[cls]
             # Ключ - путь модели, как у превью шапки: распакованное там
             # берётся отсюда же, без второго Crowbar. У оружия - его ключ
@@ -222,6 +223,14 @@ class HatScenePreviewWorker(BaseWorker):
             reader.close()
 
     # Шаги
+
+    def _unpack_ahead(self, cls: str, weapon) -> None:
+        """Тело и оружие распаковываются, пока готовится шапка"""
+        stem = CLASS_MODEL_STEM[cls]
+        models = [(f'__player_{cls}', [f'models/player/{stem}.mdl'])]
+        if weapon and weapon.model:
+            models.append((f'__stock_{cls}_{weapon.slot}', [weapon.model]))
+        mds.prefetch(self.misc_vpk_path, models, self.isInterruptionRequested)
 
     def _class_parts(self, hat_dir: str, hat_ref: str, cls: str) -> list:
         """Часть предмета по классу носящего (эмблема на значке)

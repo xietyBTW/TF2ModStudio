@@ -120,6 +120,9 @@ def _warm(host: "AppSession", root: str) -> None:
         lambda: item_skin_styles(root),
         decompile_cache.warm_index,
         lambda: stock_loadout.loadout('scout', root),
+        # Списки War Paint обычно приходят с диска, и сам разбор рецептов
+        # остаётся на первое открытие панели. Здесь он уже никому не мешает
+        lambda: paintkit_defs.load(root),
         # Таблица «текстура -> модели» для модов без модели. Из кэша
         # мгновенно, с нуля 2,6 с, а с холодного HDD до полутора минут:
         # строится с уступками странице (foreground)

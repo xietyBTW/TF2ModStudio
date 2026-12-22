@@ -29,7 +29,7 @@ import { forgetHatClass, hatModels, showHatClasses, showHatStyles, markEditedSty
 import { showMaterials, setCardTitles } from './preview-frames.js';
 import { showBodygroups, decorFittable, showFestive, forgetDecor, showSkins, showStyleBar }
   from './preview-variants.js';
-import { resetView, forgetSpecialScene, applySpecialTexture, showModSky, showSkybox }
+import { resetView, takeFrame, forgetSpecialScene, applySpecialTexture, showModSky, showSkybox }
   from './preview-scenes.js';
 
 // Области превью - свои модули: шапки (preview-hats), карточки альбома
@@ -57,13 +57,16 @@ export { resetView, fpAction, applyFpClip, fpClipArrived, reloadSceneIfFp, showF
 
 //: Запросы состояния идут пачками (materials, blu_materials, australium
 //: приходят подряд) - склеиваем их в один, иначе альбом перерисуется трижды
-export let viewTimer = null;
+let viewTimer = null;
 
 export function refreshView() {
   clearTimeout(viewTimer);
-  viewTimer = setTimeout(async () => {
-    applyView(await api.viewState());
+  const mine = setTimeout(async () => {
+    const st = await api.viewState();
+    // Предмет ушёл или следом уже просят свежее состояние
+    if (mine === viewTimer) applyView(st);
   }, 80);
+  viewTimer = mine;
 }
 
 /**
@@ -74,6 +77,8 @@ export function refreshView() {
  * - над чужим каталогом, с чужими карточками.
  */
 export function clearPreview() {
+  clearTimeout(viewTimer);
+  viewTimer = null;
   forgetDecor();          // гирлянда прошлого предмета, если ещё качается, не нужна
   setCardTitles({});      // подписи прошлого мода к новому предмету не относятся
   forgetSpecialScene();   // и спец-сцена: у обычной модели её нет
@@ -181,7 +186,11 @@ export let lastModel = null;
 
 export async function showModel(ev) {
   const w = viewer();
-  if (!w) { stage.frame.addEventListener('load', () => showModel(ev), { once: true }); return; }
+  const isCurrent = takeFrame();
+  if (!w) {
+    stage.frame.addEventListener('load', () => { if (isCurrent()) showModel(ev); }, { once: true });
+    return;
+  }
   // Мод из одних текстур, чьей модели нет и в игре: правят его в альбоме.
   // Текстуры моделей, которых игра не рисует, - мод от старой версии предмета
   if (!ev.obj) {
@@ -197,6 +206,7 @@ export async function showModel(ev) {
 
   try {
     const obj = await (await fetch(api.fileUrl(ev.obj))).text();
+    if (!isCurrent()) return;
     const b = ev.bounds || { cx: 0, cy: 0, cz: 0, scale: 1 };
     w.loadModelFromContent(obj, ev.texture ? api.texUrl(ev.texture, ev.stamps) : '',
                            b.cx, b.cy, b.cz, b.scale, 0, ev.pose || null);
@@ -208,7 +218,7 @@ export async function showModel(ev) {
     // бы в пустоту и модель осталась серой. Повторяем после загрузки
     refreshView();
   } catch (err) {
-    sayError(`Не удалось показать модель: ${err.message}`);
+    if (isCurrent()) sayError(`Не удалось показать модель: ${err.message}`);
   }
 }
 

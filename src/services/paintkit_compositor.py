@@ -25,8 +25,11 @@ RGBA uint8
 
 from __future__ import annotations
 
+import copy
 import math
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -223,16 +226,29 @@ def linear_to_srgb(x: np.ndarray) -> np.ndarray:
     return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
 
 
+#: Линейное значение каждого из 256 уровней канала: таблица вместо степени
+#: для каждого текселя, числа те же
+_LINEAR = srgb_to_linear(np.arange(256, dtype=np.float32) / np.float32(255.0))
+
+#: Результат считается полосами строк: numpy отпускает GIL, а небольшая
+#: полоса ещё и целиком лежит в кэше процессора
+_STRIP = 64
+_pool = ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 1)),
+                           thread_name_prefix='paintkit')
+
+
 class _Texture:
     """Текстура с пирамидой уровней (как mip-карты у видеокарты)"""
 
     def __init__(self, rgba: np.ndarray, srgb: bool, max_size: int):
         img = rgba.astype(np.float32) / 255.0
+        whole = max(img.shape[:2]) <= max_size
         while max(img.shape[:2]) > max_size and min(img.shape[:2]) >= 2:
             # Цвет усредняем, данные (маску групп) прореживаем
             img = _half(img) if srgb else img[::2, ::2]
         if srgb:
-            img[..., :3] = srgb_to_linear(img[..., :3])
+            img[..., :3] = (_LINEAR[rgba[..., :3]] if whole
+                            else srgb_to_linear(img[..., :3]))
         self.levels = [img]
         while min(self.levels[-1].shape[:2]) >= 2:
             self.levels.append(_half(self.levels[-1]))
@@ -314,15 +330,26 @@ class PaintkitCompositor:
         n = self.size
         grid = (np.arange(n, dtype=np.float64) + 0.5) / n
         self._u, self._v = np.meshgrid(grid, grid)
+        self._rows = slice(0, n)
+        self._loading = threading.Lock()
 
     # Точка входа
 
     def compose(self, recipe: dict, seed: int = 0) -> np.ndarray:
         """RGBA uint8 (sRGB, альфа - маска блеска, как у игры)"""
-        seeds = _Seeds(int(seed))
-        root = self._eval(recipe, seeds)
-        linear = self._sample(root)
-        out = linear.copy()
+        rows = [slice(y, min(y + _STRIP, self.size)) for y in range(0, self.size, _STRIP)]
+        if len(rows) == 1:
+            return self._compose_rows(recipe, seed, rows[0])
+        return np.concatenate(list(_pool.map(
+            lambda part: self._compose_rows(recipe, seed, part), rows)))
+
+    def _compose_rows(self, recipe: dict, seed: int, rows: slice) -> np.ndarray:
+        """Полоса результата. Случайные числа каждая полоса читает заново с
+        того же сида, поэтому узор у всех один"""
+        part = copy.copy(self)
+        part._rows, part._u, part._v = rows, self._u[rows], self._v[rows]
+        root = part._eval(recipe, _Seeds(int(seed)))
+        out = part._sample(root).copy()
         out[..., :3] = linear_to_srgb(out[..., :3])
         return np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
 
@@ -331,6 +358,10 @@ class PaintkitCompositor:
     def _texture(self, path: str, srgb: bool = True, report: bool = True) -> Optional[_Texture]:
         """Текстура рецепта; report=False - отсутствие нормально (необязательный spec)"""
         key = (path, srgb)
+        with self._loading:
+            return self._load(key, path, srgb, report)
+
+    def _load(self, key, path: str, srgb: bool, report: bool) -> Optional[_Texture]:
         if key not in self._textures:
             rgba = self.loader(path, raw=not srgb) if path else None
             if rgba is None:
@@ -346,24 +377,22 @@ class PaintkitCompositor:
         """Вход на сетке результата: выборка по UV-матрице и уровни"""
         t = inp.transform
         if inp.image is not None:
-            img = inp.image
-            if not t.is_identity_uv():
-                img = self._resample(img, t)
+            img = inp.image       # UV-поля у готового слоя игра не использует
         elif inp.texture is not None:
             tex = inp.texture
             base = tex.levels[0]
             footprint = abs(t.scale) * max(base.shape[:2]) / self.size
             img = self._resample(tex.level_for(footprint), t)
         else:
-            img = np.ones((self.size, self.size, 4), np.float32)
+            img = np.ones(self._u.shape + (4,), np.float32)
         return adjust_levels(img, t.black, t.white, t.gamma)
 
     def _resample(self, img: np.ndarray, t: Transform) -> np.ndarray:
+        if img.shape[0] == self.size and img.shape[1] == self.size and t.is_identity_uv():
+            return img[self._rows]
         m = t.matrix()
         u = m[0, 0] * self._u + m[0, 1] * self._v + m[0, 2]
         v = m[1, 0] * self._u + m[1, 1] * self._v + m[1, 2]
-        if img.shape[0] == self.size and img.shape[1] == self.size and t.is_identity_uv():
-            return img
         return _bilinear(img, u, v, wrap=True)
 
     # Вычисление узлов (порядок чтения случайных чисел - как в игре)
@@ -400,31 +429,30 @@ class PaintkitCompositor:
         return _Input(Transform(black, white, gamma), image=self._combine(kind, children))
 
     def _combine(self, kind: str, children: List[_Input]) -> np.ndarray:
-        n = self.size
+        shape = self._u.shape + (4,)
         layers = [self._sample(c) for c in children]
         if kind == 'combine_lerp':
             if len(layers) < 3:
                 logger.warning(f'[paintkit] lerp с {len(layers)} входами')
-                return np.ones((n, n, 4), np.float32)
+                return np.ones(shape, np.float32)
             a, b, sel = layers[0], layers[1], layers[2][..., :1]
             out = a + (b - a) * sel
         elif kind == 'combine_add':
-            out = np.zeros((n, n, 4), np.float32)
+            out = np.zeros(shape, np.float32)
             for layer in layers:
                 out = out + layer
         else:
-            out = np.ones((n, n, 4), np.float32)
+            out = np.ones(shape, np.float32)
             for layer in layers:
                 out = out * layer
         # Промежуточный слой в игре - 8-битная текстура: всё за [0, 1] срезается
         return np.clip(out, 0.0, 1.0).astype(np.float32)
 
     def _select(self, node: dict) -> np.ndarray:
-        n = self.size
         wanted = {round(v / 16.0) for v in (_atoi(s) for s in node.get('select') or []) if v}
         tex = self._texture((node.get('fields') or {}).get('groups', ''), srgb=False)
         if not wanted or tex is None:
-            return np.zeros((n, n, 4), np.float32)
+            return np.zeros(self._u.shape + (4,), np.float32)
         # Ближайший тексель: билинейная выборка на шве двух групп дала бы
         # третью (48 и 80 -> 64)
         raw = tex.levels[0]
@@ -454,7 +482,7 @@ class PaintkitCompositor:
         seeds.advance()
         children = [self._eval(child, seeds) for child in node.get('nodes') or []]
         base = self._sample(children[0]) if children else np.ones(
-            (self.size, self.size, 4), np.float32)
+            self._u.shape + (4,), np.float32)
         out = self._apply_sticker(base, chosen, fields)
         return _Input(Transform(black, white, gamma), image=out)
 

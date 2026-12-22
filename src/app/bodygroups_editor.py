@@ -250,7 +250,10 @@ class BodygroupsEditor:
         призрак игрового состояния). Иначе - числами
         """
         h = self._host
-        if h.preview.custom_smd_path:
+        # Подгонка есть только у своих моделей. Без них QC не ищем: этот вызов
+        # стоит перед стартом воркера превью, и с холодного диска поиск держал
+        # первую модель десятки секунд
+        if h.preview.custom_smd_path or not h.preview.part_models:
             return None
         groups = self.groups()
         for g in groups:

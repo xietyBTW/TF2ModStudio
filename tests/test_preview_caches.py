@@ -2,7 +2,6 @@
 
 import os
 import time
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.data import paintkit_defs
@@ -55,8 +54,11 @@ def test_same_vtf_is_decoded_once(tmp_path):
     assert open(a, "rb").read() == open(b, "rb").read()
 
 
-def test_paintkit_list_is_rebuilt_only_for_new_defs():
-    first, second = SimpleNamespace(), SimpleNamespace()
+def test_paintkit_list_is_rebuilt_only_for_new_defs(tmp_path):
+    vpd = tmp_path / "tf" / "scripts" / "protodefs" / "proto_defs.vpd"
+    vpd.parent.mkdir(parents=True)
+    vpd.write_bytes(b"1")
+    root = str(tmp_path)
     built = []
 
     def build(root, lang):
@@ -64,10 +66,10 @@ def test_paintkit_list_is_rebuilt_only_for_new_defs():
         return [{"id": len(built)}]
 
     paintkit_defs._LISTS.clear()
-    with patch.object(paintkit_defs, "load", side_effect=[first, first, second]):
-        a = paintkit_defs._remembered("t", "root", "en", build)
-        b = paintkit_defs._remembered("t", "root", "en", build)
-        c = paintkit_defs._remembered("t", "root", "en", build)
+    a = paintkit_defs._remembered("t", root, "en", build)
+    b = paintkit_defs._remembered("t", root, "en", build)
+    vpd.write_bytes(b"22")
+    c = paintkit_defs._remembered("t", root, "en", build)
     paintkit_defs._LISTS.clear()
     assert a == b == [{"id": 1}] and c == [{"id": 2}]
     assert len(built) == 2

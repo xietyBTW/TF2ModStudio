@@ -250,7 +250,9 @@ export async function openItem(item) {
 //: Номер последнего запроса списка. Ответы приходят по сети и могут обогнать
 //: друг друга: быстро щёлкнув по фильтрам, легко получить список от прошлого
 //: выбора. Рисуем только тот ответ, который всё ещё актуален
-let reloadSeq = 0;
+export let reloadSeq = 0;
+//: Номер перехода по разделам и категориям, по той же причине
+let navTurn = 0;
 
 export async function reload() {
   const seq = ++reloadSeq;
@@ -391,10 +393,16 @@ export async function pickSection(name) {
     return false;
   }
 
+  const mine = ++navTurn;
+  // Список прошлого раздела, ещё не приехавший или ждущий паузы в наборе
+  reloadSeq += 1;
+  clearTimeout(searchTimer);
   const было = sel.section;
   sel.section = ['hats', 'particles', 'sounds'].includes(name)
     ? name : 'weapons';
   root.dataset.section = sel.section;
+  document.querySelectorAll('.chrome__nav .underlined')
+          .forEach((b) => b.classList.toggle('is-active', b.dataset.section === sel.section));
   if (было !== sel.section) {
     freshenStage();
     // Запрос - про прошлый каталог: имя шапки над оружием давало «ничего не найдено»
@@ -408,10 +416,12 @@ export async function pickSection(name) {
   // Звуки - раздел без предмета: ни модели, ни текстур, ни каталога. Стол он
   // занимает целиком, поэтому остальную настройку разделов не проходит
   const { openSounds, closeSounds } = await import('./sounds.js');
+  if (mine !== navTurn) return;
   if (sel.section === 'sounds') {
     if (было !== 'sounds') {
       leaveScene();
       await api.stopPreview();
+      if (mine !== navTurn) return;
       clearPreview();
       say('');
     }
@@ -426,6 +436,7 @@ export async function pickSection(name) {
   if (было !== sel.section) {
     leaveScene();
     await api.stopPreview();
+    if (mine !== navTurn) return;
     clearPreview();
     say('');
   }
@@ -480,6 +491,7 @@ export async function pickSection(name) {
     // поиск) или один файл (дерево систем). Смешивать их на экране нельзя:
     // выпадашка файла над фильтром источников читалась как две навигации
     await fillPcfFiles();
+    if (mine !== navTurn) return;
     clearCovers(els.grid);
     plist.innerHTML = '';
     pnote.hidden = false;
@@ -496,12 +508,16 @@ export async function pickSection(name) {
     sel.cls = null;
     sel.region = null;
     sel.collection = null;
-    fillFilters(els.fClass, await api.classes(), null, pickClass);
+    const classes = await api.classes();
+    if (mine !== navTurn) return;
+    fillFilters(els.fClass, classes, null, pickClass);
     els.fClass.hidden = false;
     await fillHatFilters();
+    if (mine !== navTurn) return;
     // Категория, а не предмет: подменять и извлекать есть что, только если
     // модель уже в кадре (каталог можно листать поверх показанного предмета)
     await setMode('hat', '', Boolean(lastModel));
+    if (mine !== navTurn) return;
     await reload();
     return;
   }
@@ -514,6 +530,7 @@ export async function pickSection(name) {
   }
   sel.category = 'weapon';
   await fillCategories();
+  if (mine !== navTurn) return;
   await pickCategory('weapon');
 }
 
@@ -524,6 +541,8 @@ async function showParticleHome() {
 }
 
 export async function pickCategory(key) {
+  const mine = ++navTurn;
+  reloadSeq += 1;
   sel.category = key;
   sel.cls = null;
   sel.type = null;
@@ -534,15 +553,20 @@ export async function pickCategory(key) {
   els.fClass.hidden = !wantClass;
   els.fType.hidden = !wantType;
 
-  if (wantClass) fillFilters(els.fClass, await api.classes(), null, pickClass);
+  const classes = wantClass ? await api.classes() : [];
+  const types = wantType ? await api.weaponTypes(null) : [];
+  const mode = await api.modeFor(key);
+  if (mine !== navTurn) return;
+  if (wantClass) fillFilters(els.fClass, classes, null, pickClass);
   else els.fClass.querySelectorAll('.underlined').forEach((b) => b.remove());
 
   // Тип работает и без класса: «Ближний бой» по всем классам - нормальный
   // запрос, требовать сперва выбрать класс незачем
-  if (wantType) fillFilters(els.fType, await api.weaponTypes(null), null, pickType);
+  if (wantType) fillFilters(els.fType, types, null, pickType);
   else els.fType.querySelectorAll('.underlined').forEach((b) => b.remove());
 
-  await setMode(await api.modeFor(key), '', Boolean(lastModel));   // см. выше
+  await setMode(mode, '', Boolean(lastModel));   // см. выше
+  if (mine !== navTurn) return;
   await reload();
 }
 
@@ -554,8 +578,9 @@ export async function pickCategory(key) {
  * приложения - то же, что видит панель шапок в окне.
  */
 export async function fillHatFilters() {
+  const filters = await api.hatFilters();
   els.fHat.querySelectorAll('.underlined').forEach((b) => b.remove());
-  for (const f of await api.hatFilters()) {
+  for (const f of filters) {
     const b = document.createElement('button');
     // Тот же вид, что у «Класс» и «Куда»: залитые плашки в прибитой узкой
     // колонке не помещались в строку и рвались столбиком
@@ -585,13 +610,17 @@ export async function fillHatFilters() {
 
 export async function pickClass(key) {
   sel.cls = key;
-  fillFilters(els.fClass, await api.classes(), key, pickClass);
+  const mine = navTurn;
+  const classes = await api.classes();
+  if (mine !== navTurn) return;
+  fillFilters(els.fClass, classes, key, pickClass);
 
   if (sel.category === 'weapon') {
     // Набор типов сужается классом: у скаута нет часов. Выбранный тип
     // сохраняем, если он у нового класса есть, иначе снимаем - иначе список
     // молча оказался бы пустым
     const types = await api.weaponTypes(key);
+    if (mine !== navTurn) return;
     if (sel.type && !types.some((t) => t.key === sel.type)) sel.type = null;
     fillFilters(els.fType, types, sel.type, pickType);
   }
@@ -600,7 +629,10 @@ export async function pickClass(key) {
 
 export async function pickType(key) {
   sel.type = key;
-  fillFilters(els.fType, await api.weaponTypes(sel.cls), key, pickType);
+  const mine = navTurn;
+  const types = await api.weaponTypes(sel.cls);
+  if (mine !== navTurn) return;
+  fillFilters(els.fType, types, key, pickType);
   await reload();
 }
 
@@ -675,14 +707,12 @@ export async function boot() {
 export async function goSection(name) {
   if (sel.section === name) return;
   await pickSection(name);
-  document.querySelectorAll('.chrome__nav .underlined')
-          .forEach((b) => b.classList.toggle('is-active', b.dataset.section === name));
 }
 
 // Разделы в шапке: «Оружие», «Шапки» и «Частицы» - разные источники каталога.
 // «Диагностика» раздела не занимает (открывает отчёт), поэтому подсветку
 // двигаем только если раздел действительно сменился
-document.querySelector('.chrome__nav').addEventListener('click', async (e) => {
+document.querySelector('.chrome__nav').addEventListener('click', (e) => {
   const btn = e.target.closest('.underlined');
   if (!btn) return;
   // Щелчок по разделу, где уже стоишь, - не уход из него: настройка раздела
@@ -690,8 +720,5 @@ document.querySelector('.chrome__nav').addEventListener('click', async (e) => {
   // остался бы в кадре
   if (btn.dataset.section === sel.section) return;
   // Ключ из data-section, а не подпись: подпись переводится
-  if (await pickSection(btn.dataset.section) === false) return;
-  document.querySelectorAll('.chrome__nav .underlined')
-          .forEach((b) => b.classList.remove('is-active'));
-  btn.classList.add('is-active');
+  pickSection(btn.dataset.section);
 });

@@ -186,8 +186,16 @@ def _icon_index(tf2_root: str) -> Dict[str, str]:
     идёт по defindex, и стоковое оружие стоит раньше скинов и промо-копий"""
     from src.data.items_game_kv import ItemsGame
 
+    from src.services import game_data_cache
+
     items = get_items_game_path(tf2_root)
-    game = ItemsGame.load(items) if items else None
+    if not items:
+        return {}
+    return game_data_cache.remembered('weapon_icons', [items],
+                                      lambda: _build_icon_index(ItemsGame.load(items)))
+
+
+def _build_icon_index(game) -> Dict[str, str]:
     if game is None:
         return {}
     idx: Dict[str, str] = {}

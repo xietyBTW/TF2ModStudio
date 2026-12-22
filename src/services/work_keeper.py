@@ -73,11 +73,12 @@ def save(session: PreviewSession, key: str,
     """
     if not key or not is_enabled():
         return False
-    if session.has_user_edits() or styles:
-        return work_store.save(key, session.user_edits(), styles,
-                               item) is not None
-    if work_store.has(key):
-        work_store.forget(key)
+    with work_store.lock:
+        if session.has_user_edits() or styles:
+            return work_store.save(key, session.user_edits(), styles,
+                                   item) is not None
+        if work_store.has(key):
+            work_store.forget(key)
     return False
 
 
@@ -93,8 +94,9 @@ def keep(session: PreviewSession, key: str,
     """
     if not key or not (session.has_user_edits() or styles):
         return False
-    if work_store.save(key, session.user_edits(), styles, item) is None:
-        return False
+    with work_store.lock:
+        if work_store.save(key, session.user_edits(), styles, item) is None:
+            return False
     logger.info(f"работа сохранена: {key}")
     return work_store.keep(key)
 

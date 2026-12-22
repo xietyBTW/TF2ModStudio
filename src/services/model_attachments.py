@@ -329,43 +329,60 @@ def list_decompiled_models() -> List[Tuple[str, str]]:
     return out
 
 
-def list_decompiled_models_meta() -> List[Dict[str, str]]:
-    """Все записи кэша декомпиляции: {label, qc, mdl (путь модели в игре)}
+#: Памятка списка моделей кэша: {папка записи: {stamp, smd, mdl}}. Лежит в
+#: самом кэше и уходит вместе с ним
+_MODELS_MEMO = "_models.json"
+
+
+def list_decompiled_models_meta() -> List[Dict[str, Optional[str]]]:
+    """Все записи кэша декомпиляции: {label, qc, mdl (путь модели в игре),
+    smd (reference-SMD или None - в записи одни анимации)}
 
     Своей распаковки VPK здесь нет намеренно: Crowbar долгий, а модели
     попадают в кэш при обычной работе на вкладках оружия и шапок. Одна и та
     же модель может лежать в кэше дважды (разведчик как `__player_scout` и
     как `models/player/scout.mdl`) - различать их наверху по `mdl`
-    """
-    from src.services.decompile_cache import get_cache_dir
 
-    cache = get_cache_dir()
-    out: List[Dict[str, str]] = []
-    if not cache.is_dir():
-        return out
-    for entry in cache.iterdir():
-        if not entry.is_dir():
+    Меш и путь модели запоминаются: ради них читаются QC и SMD каждой записи,
+    и с холодного HDD список собирался 27 с. Запись под тем же именем
+    пересобирают только с новой версией кэша, поэтому памятка сверяется с ней
+    """
+    from src.services import decompile_cache
+    from src.shared.file_utils import write_json_atomic
+
+    memo_path = decompile_cache.get_cache_dir() / _MODELS_MEMO
+    memo = _read_memo(memo_path)
+    fresh: Dict[str, dict] = {}
+    out: List[Dict[str, Optional[str]]] = []
+    for entry, meta in decompile_cache.entries():
+        qc_name = meta.get("qc_filename")
+        if not qc_name:
             continue
-        meta_file = entry / "_cache_meta.json"
-        qc_name = None
-        label = entry.name
-        mdl = ""
-        if meta_file.is_file():
-            try:
-                meta = json.loads(meta_file.read_text(encoding="utf-8"))
-                qc_name = meta.get("qc_filename")
-                label = meta.get("weapon_key") or label
-                mdl = meta.get("mdl_rel_path") or ""
-            except Exception:
-                pass
-        qc = entry / qc_name if qc_name else next(iter(entry.glob("*.qc")), None)
-        if qc is None or not Path(qc).is_file():
-            continue
-        if not mdl:
-            # Старые записи кэша без меты: путь модели знает сам QC
-            mdl = _modelname_from_qc(Path(qc))
-        out.append({"label": label, "qc": str(qc), "mdl": mdl.replace("\\", "/")})
+        qc = entry / qc_name
+        stamp = [meta.get("version"), meta.get("vpk_mtime")]
+        known = memo.get(entry.name)
+        if not (isinstance(known, dict) and known.get("stamp") == stamp):
+            if not qc.is_file():
+                continue
+            smd = _reference_smd(qc)
+            known = {"stamp": stamp, "smd": smd.name if smd else None,
+                     # Записи без пути модели: его знает сам QC
+                     "mdl": meta.get("mdl_rel_path") or _modelname_from_qc(qc)}
+        fresh[entry.name] = known
+        out.append({"label": meta.get("weapon_key") or entry.name, "qc": str(qc),
+                    "mdl": str(known.get("mdl") or "").replace("\\", "/"),
+                    "smd": str(entry / known["smd"]) if known.get("smd") else None})
+    if fresh != memo and not write_json_atomic(memo_path, fresh):
+        logger.debug("Памятка списка моделей кэша не сохранена")
     return out
+
+
+def _read_memo(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _modelname_from_qc(qc_path: Path) -> str:

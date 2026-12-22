@@ -47,6 +47,7 @@ logger = get_logger(__name__)
 #: общий поворот корня укладывал бы такую сцену набок
 _UPAXIS = re.compile(r'^\s*\$upaxis\s+(\w+)', re.M | re.I)
 
+
 def qc_text(directory: str) -> str:
     """Текст QC из папки декомпиляции (первый файл) или пусто"""
     names = [n for n in sorted(os.listdir(directory or '.')) if n.endswith('.qc')]
@@ -258,6 +259,7 @@ class TauntPreviewWorker(BaseWorker):
             prop_mdl, scene_stem = uses.get(tf2_class, (self.prop_mdl, ''))
 
             self.progress.emit(self._p['prop'])
+            self._unpack_ahead(tf2_class)
             prop_dir = self._decompile(f'__prop_{self.prop_key}_{tf2_class}',
                                        prop_mdl)
             if prop_dir is None:
@@ -320,6 +322,14 @@ class TauntPreviewWorker(BaseWorker):
             reader.close()
 
     # Шаги
+
+    def _unpack_ahead(self, tf2_class: str) -> None:
+        """Тело распаковывается, пока готовится реквизит"""
+        stem = CLASS_MODEL_STEM.get(tf2_class, '')
+        if stem:
+            mds.prefetch(self.misc_vpk_path,
+                         [(f'__player_{tf2_class}', [f'models/player/{stem}.mdl'])],
+                         self.isInterruptionRequested)
 
     def _compose(self, player_ref, prop_ref: str, prop_dir: str, sequence,
                  tf2_class: str, scene_stem: str, weapon_ref: str = '',

@@ -292,6 +292,22 @@ class ModLibraryTests(unittest.TestCase):
     def test_unknown_name_is_an_error_not_a_crash(self):
         self.assertIn('error', api.remove_mod('нет-такого.vpk'))
 
+    def test_removed_mod_takes_its_work_along(self):
+        """Иначе правки достались бы следующему моду с тем же именем файла"""
+        with patch.object(work_store, 'WORK_DIR', Path(self._tmp.name) / 'work'):
+            for name in ('пушка.vpk', 'weapon.vpk'):
+                mod_library_service.add(self._vpk(name))
+                work_store.save(work_keeper.key_for('custom', mod_path=name),
+                                {'texture_maps': {'': {'rimlight': {'enabled': True}}}})
+            gone, kept = (work_keeper.key_for('custom', mod_path=n)
+                          for n in ('пушка.vpk', 'weapon.vpk'))
+            work_store.keep(kept)
+            self.assertEqual({m['name']: m['kept_work'] for m in api.mod_library()},
+                             {'пушка.vpk': False, 'weapon.vpk': True})
+            api.remove_mod('пушка.vpk')
+            self.assertFalse(work_store.has(gone))
+            self.assertTrue(work_store.has(kept))
+
 
 class ModIconTests(unittest.TestCase):
     """Обложки модов: кэш на диске, а не пересборка на каждый показ"""

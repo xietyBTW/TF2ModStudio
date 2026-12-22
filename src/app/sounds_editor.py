@@ -289,17 +289,36 @@ class SoundsEditor:
         return self._sound_rows(self._sound_lang or 'en')
 
     def _sound_rows(self, lang: str = 'ru') -> List[Dict[str, Any]]:
-        """Каталог звуков как словари. Считается один раз на язык"""
-
-        from src.data import sound_catalog
-        from src.data.hats_parser import parse_localization
+        """Каталог звуков как словари. Считается один раз на язык, а между
+        запусками лежит на диске (game_data_cache)"""
         from src.data.weapon_model_index import get_items_game_path
+        from src.services import game_data_cache, game_integrity
 
         if getattr(self, '_sound_lang', None) == lang:
             return self._sound_cache
         paths = self._host.tf2_paths()
         if 'error' in paths:
             return []
+        resource = os.path.join(paths['tf_dir'], 'resource')
+        rows = game_data_cache.remembered(
+            'sounds',
+            [*self.sound_vpks(paths['tf_dir']), paths['misc_vpk'], paths['textures_vpk'],
+             get_items_game_path(paths['root']),
+             os.path.join(resource, 'tf_russian.txt'),
+             os.path.join(resource, 'tf_english.txt')],
+            lambda: self._build_sound_rows(paths, lang), (lang,),
+            # Скрипт переписан прелоадером, а оригинала нет: такой каталог
+            # пережил бы проверку файлов игры в Steam
+            keep=lambda: not game_integrity.is_modified('scripts'))
+        self._sound_lang, self._sound_cache = lang, rows
+        self._sound_typos = None
+        return rows
+
+    def _build_sound_rows(self, paths: Dict[str, str], lang: str) -> List[Dict[str, Any]]:
+        from src.data import sound_catalog
+        from src.data.hats_parser import parse_localization
+        from src.data.weapon_model_index import get_items_game_path
+
         # Сам звук лежит в своём VPK: скрипты в общем, файлы в `tf2_sound_*`.
         # Без него не нашлись бы «ничьи» файлы - те, чью связку с событием
         # Valve держит в зашифрованных `tf_weapon_*.ctx`
@@ -402,13 +421,13 @@ class SoundsEditor:
             # чем случайное вхождение в путь файла (см. `_score`).
             # `labels` - те же слова, но как их пишут люди: из них
             # собирается словарь для опечаток
-            row['labels'] = tuple(dict.fromkeys(
+            row['labels'] = list(dict.fromkeys(
                 t.strip().lower() for t in (
                     title, *items, *items_en, *aliases, named,
                     *(who_names.get(w, '') for w in who), row['group_name'],
                     entry.group)
                 if t.strip()))
-            row['terms'] = tuple(dict.fromkeys(
+            row['terms'] = list(dict.fromkeys(
                 _plain(t) for t in (
                     title, *items, *items_en, *aliases, named, stem,
                     *(who_names.get(w, '') for w in who),
@@ -435,8 +454,6 @@ class SoundsEditor:
             row['shared'] = shared
             row['shared_count'] = len({n for names in shared.values()
                                        for n in names})
-        self._sound_lang, self._sound_cache = lang, rows
-        self._sound_typos = None
         return rows
 
     def _subject_index(self, loc: Dict[str, str], lang: str,

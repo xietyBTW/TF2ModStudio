@@ -516,17 +516,7 @@ class AppSession:
             # модель, пока новая ещё грузится. У скайбокса и спрея модели нет
             # вовсе, и там он висел бы до конца сеанса
             self._obj_path = ''
-        self.vpk_mod.stop()
-        self._vpk_mod_path = None
-        self._bodygroups = {}          # состояние - свойство показанной модели
-        self._after_model = []         # ждали модель прошлого предмета
-        self.decor.forget()           # и гирлянда: у нового предмета своя
-        # Собранные сцены принадлежали ПРОШЛОМУ предмету: и вид от первого
-        # лица, и насмешка. Не погасив их, мы получили бы кадр чужого
-        # предмета поверх нового - воркер досчитает и пришлёт свою сцену
-        self.viewmodel.stop()
-        self.taunt.stop()
-        self.death.stop()
+        self._leave_item()
 
         # Правки возвращаем ДО запуска воркера: они лягут на карточки, как
         # только приедут материалы, и человек не увидит пустой альбом там, где
@@ -610,10 +600,10 @@ class AppSession:
             if index == self._hat_style:
                 continue
             edits = snap.get('edits') or {}
-            textures = edits.get('textures') or {}
-            rows = edits.get('skin_overrides') or {}
+            textures, rows, maps = (edits.get(name) or {} for name in
+                                    ('textures', 'skin_overrides', 'texture_maps'))
             if not (snap.get('image_path') or edits.get('custom_smd_path')
-                    or any(textures.values()) or any(rows.values())):
+                    or any(textures.values()) or any(rows.values()) or any(maps.values())):
                 continue
             models = snap.get('models') or {}
             picked = [m for c, m in models.items() if str(c).lower() in wanted]
@@ -628,6 +618,7 @@ class AppSession:
                 'blu_like_red': list(edits.get('blu_like_red') or ()),
                 # Свои настройки VTF карточек этого стиля (шестерёнка)
                 'texture_overrides': dict(edits.get('texture_overrides') or {}),
+                'texture_maps': maps,
                 # Материалы частей черновик не переносит - сборка скажет об этом
                 'part_materials': bool(edits.get('part_materials')),
             })
@@ -648,9 +639,7 @@ class AppSession:
         """
         from src.domain.preview.texture_state import SINGLE_TEX_KEY
 
-        self.controller.stop()
-        self.viewmodel.stop()
-        self.skins.stop()
+        self._leave_item()
         with self._lock:
             self.preview.begin_item(mode, mode)
             self.preview.begin_game_model()
@@ -664,7 +653,6 @@ class AppSession:
                 if self._game_texture(mode) else {})
             self._forget_model()
         self._mode = mode
-        self._vpk_mod_path = None
         if restore:
             self._restore_work()
         self._edits_reset()
@@ -694,9 +682,6 @@ class AppSession:
         paths = self.tf2_paths()
         if 'error' in paths:
             return
-        self.controller.stop()
-        self.viewmodel.stop()
-        self.taunt.stop()
         self.death.load_death(mode, paths['misc_vpk'], paths['textures_vpk'],
                               lang=lang)
 
@@ -1034,13 +1019,14 @@ class AppSession:
 
         from src.data.skyboxes import SKY_ALL_MAPS_KEY, SKY_PREVIEW_DEFAULT, SKYBOX_MODE
 
+        self._leave_item()
+        self._forget_hat()
         self._mode = SKYBOX_MODE
         # Какое небо перекрывать - знает сборка: без имени мод собрался бы
         # пустым (см. validate_skybox_request). «Все карты» - ключ, а не
         # небо: сборка развернёт его в полный список, а превью показывает
         # одно стоковое небо - своего у пункта нет
         self._sky_name = sky_name
-        self._hat_key, self._vpk_mod_path = '', None
         with self._lock:
             self.preview.mode.enter(_skybox_mode())
             # Небо - предмет: у другого неба свои грани и панорама, и работа
@@ -1283,12 +1269,8 @@ class AppSession:
         if why:
             return {'error': why}
 
-        self.controller.stop()
-        # Сцена прошлого предмета («На персонаже», руки) прислала бы кадр уже
-        # поверх нового мода
-        self.taunt.stop()
-        self.viewmodel.stop()
-        self.decor.forget()
+        self._leave_item()
+        self._forget_hat()
         self._vpk_mod_path = path
         # Показанный мод - это и есть предмет: приложение так же переключает
         # категорию на «Кастомный мод» и ставит режим 'custom'
@@ -2184,15 +2166,25 @@ class AppSession:
         return self.view_state()
 
     def stop_preview(self) -> Dict[str, Any]:
-        self.controller.stop()
-        # И сцены предмета: вид от первого лица, собиравшийся в миг ухода,
-        # иначе приехал бы уже в чужой раздел
-        self.viewmodel.stop()
-        self.taunt.stop()
-        self.death.stop()
-        # Уход от предмета: досчитанная гирлянда легла бы на чужой кадр
+        """Гасит всё, что собиралось для показанного предмета: досчитанное
+        позже легло бы на чужой кадр"""
+        for work in (self.controller, self.skins, self.vpk_mod, self.skybox,
+                     self.viewmodel, self.taunt, self.death):
+            work.stop()
         self.decor.forget()
         return {'stopped': True}
+
+    def _leave_item(self) -> None:
+        """Уход к другому предмету, общий для всех путей открытия"""
+        self.stop_preview()
+        self._vpk_mod_path = None
+        self._bodygroups = {}          # состояние - свойство показанной модели
+        self._after_model = []         # ждали модель прошлого предмета
+
+    def _forget_hat(self) -> None:
+        """Открыли не шапку: её стили и модели записались бы в чужую работу"""
+        self._remember_hat_style(None)
+        self._hat_models, self._hat_id = {}, ''
 
     # Гирлянда поверх оружия
 

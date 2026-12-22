@@ -36,40 +36,27 @@ _load_lock = threading.Lock()
 MAX_PREFAB_DEPTH = 8
 
 
+#: До ближайшей скобки вне строк и комментариев. Повторы без возврата (*+):
+#: на незакрытой строке поиск сразу кончается, а не перебирает варианты
+_TO_BRACE = re.compile(
+    r'''(?:[^{}"/]++|"[^"\\]*+(?:\\.[^"\\]*+)*+"|//[^\n]*+|/)*+([{}])''', re.DOTALL)
+
+
 def skip_to_close_brace(content: str, pos: int) -> int:
     """
     Начиная с pos (на символе '{'), возвращает позицию ПОСЛЕ закрывающей '}'.
     Корректно обрабатывает вложенные блоки, строки в кавычках и комментарии
     """
     depth = 0
-    i = pos
-    n = len(content)
-    while i < n:
-        c = content[i]
-        if c == '"':
-            i += 1
-            while i < n:
-                if content[i] == '\\':
-                    i += 2
-                    continue
-                if content[i] == '"':
-                    i += 1
-                    break
-                i += 1
-        elif c == '{':
+    while match := _TO_BRACE.match(content, pos):
+        pos = match.end()
+        if match.group(1) == '{':
             depth += 1
-            i += 1
-        elif c == '}':
-            depth -= 1
-            i += 1
-            if depth == 0:
-                return i
-        elif c == '/' and i + 1 < n and content[i + 1] == '/':
-            nl = content.find('\n', i)
-            i = nl + 1 if nl != -1 else n
-        else:
-            i += 1
-    return i
+            continue
+        depth -= 1
+        if depth == 0:
+            return pos
+    return len(content)
 
 
 def flat_value(block: str, key: str) -> Optional[str]:

@@ -299,3 +299,22 @@ def test_unskinned_mesh_under_bone_rides_that_bone(tmp_path):
     assert mesh.skin[:, 0].tolist() == [1.0, 1.0, 1.0] and mesh.skin[:, 4].tolist() == [1.0, 1.0, 1.0]
     # Без скина трансформ узла применяется: сдвиг (50,0,0) -> после осей (−50, …)
     assert mesh.triangles("c_pistol")[0][0][:3].tolist() == [-50.0, 0.0, 0.0]
+
+
+def test_recomputed_normals_smooth_gentle_edges_and_keep_sharp_ones():
+    def tri(*points):
+        return [[*p, 0, 0, 0, 0, 0] for p in points]
+    # Два треугольника с общим ребром: сгиб 20 градусов и сгиб 90
+    for angle, joined in ((20, True), (90, False)):
+        a = math.radians(angle)
+        far = (0, -math.cos(a), math.sin(a))
+        corners = np.array(tri((0, 0, 0), (1, 0, 0), (0, 1, 0))
+                           + tri((1, 0, 0), (0, 0, 0), far), np.float32)
+        out = mis._recompute_normals(corners)
+        flat = np.array([[0, 0, 1], np.cross(np.array((-1, 0, 0)),
+                                             np.array(far) - (1, 0, 0))], float)
+        flat[1] /= np.linalg.norm(flat[1])
+        both = flat.sum(axis=0) / np.linalg.norm(flat.sum(axis=0))
+        shared = both if joined else flat[0]
+        assert np.allclose(out[0], shared, atol=1e-5)      # угол на общем ребре
+        assert np.allclose(out[2], flat[0], atol=1e-5)     # угол только своей грани

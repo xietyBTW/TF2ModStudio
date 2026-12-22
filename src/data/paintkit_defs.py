@@ -25,6 +25,7 @@ import functools
 import os
 import re
 import struct
+import threading
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -457,21 +458,28 @@ def by_parts(defs: PaintKitDefs, kit: PaintKit) -> bool:
     return header.name not in _UV_BOUND_TEMPLATES and 'weapon_groups' in header.variables
 
 
-#: Готовые списки War Paint: {(вид, игра, язык): (разбор, список)}. Страница
-#: спрашивает их на каждый выбор оружия, а собирать заново - 0,2 с разбора
-#: заголовков и тысячи stat на файлы локализации. Разбор сменился (игра
-#: обновилась) - список собирается заново
-_LISTS: Dict[tuple, Tuple['PaintKitDefs', List[dict]]] = {}
+#: Готовые списки War Paint: {(вид, игра, язык): (отпечаток файлов, список)}.
+#: Страница спрашивает их на каждый выбор оружия, а собирать заново - секунда
+#: разбора рецептов. Файлы игры сменились - список собирается заново
+_LISTS: Dict[tuple, Tuple[list, List[dict]]] = {}
 
 
 def _remembered(kind: str, tf2_root: str, lang: str, build) -> List[dict]:
-    defs = load(tf2_root)
-    if defs is None:
+    from src.services import game_data_cache
+
+    vpd = vpd_path(tf2_root)
+    if not os.path.isfile(vpd):
         return []
+    resource = os.path.join(tf2_root, 'tf', 'resource')
+    files = [vpd, os.path.join(tf2_root, 'tf', 'scripts', 'items', 'items_game.txt'),
+             os.path.join(resource, 'tf_proto_obj_defs_russian.txt'),
+             os.path.join(resource, 'tf_proto_obj_defs_english.txt')]
+    now = game_data_cache.stamp(files)
     key = (kind, tf2_root, lang)
     got = _LISTS.get(key)
-    if got is None or got[0] is not defs:
-        got = _LISTS[key] = (defs, build(tf2_root, lang))
+    if got is None or got[0] != now:
+        got = _LISTS[key] = (now, game_data_cache.remembered(
+            'paintkits', files, lambda: build(tf2_root, lang), (kind, lang)))
     return list(got[1])
 
 
@@ -684,6 +692,8 @@ def find_item(defs: PaintKitDefs, kit_id: int, item_def: int) -> Tuple[Optional[
 # Загрузка
 
 _CACHE: Dict[Tuple[str, int], PaintKitDefs] = {}
+#: Прогрев и страница могут попросить разбор разом
+_load_lock = threading.Lock()
 
 
 def vpd_path(tf2_root: str) -> str:
@@ -697,12 +707,13 @@ def load(tf2_root: str) -> Optional[PaintKitDefs]:
         key = (path, os.stat(path).st_mtime_ns)
     except OSError:
         return None
-    defs = _CACHE.get(key)
-    if defs is None:
-        with open(path, 'rb') as f:
-            defs = PaintKitDefs(f.read())
-        _CACHE.clear()
-        _CACHE[key] = defs
-        logger.info(f'[paintkit] {len(defs.kits)} War Paint, '
-                    f'{len(defs.item_defs)} описаний пушек')
-    return defs
+    with _load_lock:
+        defs = _CACHE.get(key)
+        if defs is None:
+            with open(path, 'rb') as f:
+                defs = PaintKitDefs(f.read())
+            _CACHE.clear()
+            _CACHE[key] = defs
+            logger.info(f'[paintkit] {len(defs.kits)} War Paint, '
+                        f'{len(defs.item_defs)} описаний пушек')
+        return defs

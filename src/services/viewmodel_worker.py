@@ -330,6 +330,8 @@ class ViewmodelPreviewWorker(BaseWorker):
             (f"__arms_{tf2_class}", [viewmodel_anims.arms_mdl(tf2_class)]),
             (f"__anims_{tf2_class}", [viewmodel_anims.animations_mdl(tf2_class)]),
         )
+        mds.prefetch(self.misc_vpk_path, [w for w in wanted[:2] if w[1] and w[1][0]],
+                     self.isInterruptionRequested)
         dirs = []
         for cache_key, candidates in wanted:
             if self.isInterruptionRequested():

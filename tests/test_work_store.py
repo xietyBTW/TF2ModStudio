@@ -8,7 +8,9 @@
 """
 
 import json
+import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -118,6 +120,20 @@ class WorkStoreTests(unittest.TestCase):
         # Короткий ключ остаётся прежним: старые работы никуда не переезжают
         self.assertEqual(work_store.key_for('scout_c_scattergun', 'c_scattergun'),
                          'scout_c_scattergun__c_scattergun')
+
+    def test_non_latin_names_do_not_collide(self):
+        names = ['пушка.vpk', 'ракета.vpk', 'Скаттерган.vpk', 'мой мод 1.vpk', 'твой мод 1.vpk']
+        self.assertEqual(len({work_store.key_for('custom', n) for n in names}), len(names))
+        # Регистр Windows не различает: это один файл
+        self.assertEqual(work_store.key_for('custom', 'Пушка.vpk'),
+                         work_store.key_for('custom', 'пушка.vpk'))
+
+    def test_work_saved_under_the_old_key_stays_with_its_mod(self):
+        """Прежние версии клали все русские имена одной длины в `custom___.vpk`"""
+        work_store.save('custom___.vpk', {'textures': {'red': {'m': self._texture()}}},
+                        item={'mode': 'custom', 'mod': 'D:/mods/Пушка.vpk'})
+        self.assertEqual(work_store.key_for('custom', 'пушка.vpk'), 'custom___.vpk')
+        self.assertNotEqual(work_store.key_for('custom', 'ракета.vpk'), 'custom___.vpk')
 
     def test_referenced_files_are_copied_next_to_the_work(self):
         """Текстура пришла через браузер и лежит во временной папке системы:
@@ -350,6 +366,56 @@ class KeeperRulesTests(unittest.TestCase):
         with patch.object(work_keeper, 'is_enabled', lambda: False):
             self.assertFalse(work_keeper.save(session, key))
             self.assertFalse(work_keeper.restore(PreviewSession(), key))
+
+
+class ConcurrentSaveTests(unittest.TestCase):
+    """Автосохранения приходят из разных потоков сервера"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        patcher = patch.object(work_store, 'WORK_DIR', self.root / 'work')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_parallel_saves_neither_fail_nor_lose_files(self):
+        problems = []
+
+        def run(worker: int) -> None:
+            try:
+                for turn in range(15):
+                    image = self.root / f'{worker}_{turn}.png'
+                    image.write_bytes(b'x' * (worker * 700 + turn))
+                    edits = {'textures': {'red': {'mat': str(image)}},
+                             'custom_qc_text': 'q' * ((worker * 7 + turn) % 9 * 3000)}
+                    if work_store.save('item', edits) is None:
+                        problems.append('not saved')
+                    if not work_store.load('item')['textures']['red']:
+                        problems.append('file lost')
+            except Exception as exc:
+                problems.append(repr(exc))
+
+        threads = [threading.Thread(target=run, args=(i,)) for i in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(problems, [])
+        self.assertEqual([p.name for p in (self.root / 'work' / 'item').glob('*.tmp')], [])
+
+    def test_busy_file_is_retried(self):
+        real, calls = os.replace, []
+
+        def busy(src, dst):
+            calls.append(dst)
+            if len(calls) < 3:
+                raise PermissionError(5, 'busy')
+            real(src, dst)
+
+        with patch('src.shared.file_utils.os.replace', busy):
+            self.assertIsNotNone(work_store.save('item', {'custom_qc_text': 'a'}))
+        self.assertEqual(work_store.load('item')['custom_qc_text'], 'a')
 
 
 if __name__ == '__main__':

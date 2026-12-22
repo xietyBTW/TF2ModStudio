@@ -21,11 +21,12 @@ import os
 import shutil
 import tempfile
 import threading
+import uuid
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional, Sequence
 
-from src.services import decompile_cache
+from src.services import decompile_cache, mdl_anims
 from src.services.model_build_service import ModelBuildService
 from src.services.tf2_paths import TF2Paths
 from src.services.tf2_vpk_extract_service import TF2VPKExtractService
@@ -128,16 +129,23 @@ def ensure_decompiled(
     # Одна распаковка на модель. Превью и поиск стилей открывают её разом -
     # было два Crowbar на одну модель одновременно, второй ждёт первого и
     # берёт готовое. Та же модель под другим ключом (модель класса у тела,
-    # у насмешки и у шапки «На модели») копируется, а не распаковывается
+    # у насмешки и у шапки «На модели») второй раз не распаковывается
     lock = _model_lock(misc_vpk_path, found_rel)
+    waiting = False
     while not lock.acquire(timeout=0.25):
         if stop():
             return None
+        if not waiting:
+            waiting = True
+            progress(Stage.DECOMPILING)     # её уже распаковывает другой поток
     try:
         hit = decompile_cache.get_cached_decompile(weapon_key, misc_vpk_path, found_rel)
         if hit:
             return Decompiled(directory=hit, mdl_rel=found_rel, cached=True)
         same = decompile_cache.find_same_model(misc_vpk_path, found_rel)
+        if same and weapon_key.startswith(SCENE_KEY):
+            decompile_cache.touch(same)
+            return Decompiled(directory=same, mdl_rel=found_rel, cached=True)
         copied = (decompile_cache.save_to_cache(weapon_key, misc_vpk_path, found_rel, same)
                   if same else None)
         if copied:
@@ -174,6 +182,34 @@ def decompile_into(
             shutil.rmtree(found.directory, ignore_errors=True)
 
 
+def prefetch(misc_vpk_path: str, models: Sequence[tuple],
+             cancelled: Optional[Callable[[], bool]] = None) -> None:
+    """
+    Распаковывает модели сцены одновременно: ``models`` - [(ключ, [пути MDL])]
+
+    Не ждёт и об ошибках молчит: сцена следом зовёт `ensure_decompiled` по
+    порядку, как раньше, и либо застаёт готовое, либо ждёт замок своей модели.
+    Crowbar почти весь однопоточный, три модели разом вдвое быстрее, чем подряд
+    """
+    def one(key: str, candidates: Sequence[str]) -> None:
+        try:
+            got = ensure_decompiled(key, misc_vpk_path, candidates, cancelled=cancelled)
+        except Exception as exc:                              # noqa: BLE001
+            logger.debug(f"[decomp] заранее не вышло, {key}: {exc}")
+            return
+        if got is not None and not got.cached:
+            shutil.rmtree(got.directory, ignore_errors=True)
+
+    for key, candidates in models:
+        threading.Thread(target=one, args=(key, candidates), daemon=True,
+                         name=f"decomp-{key}").start()
+
+
+#: Начало ключей, под которыми модели берут сцены (тело класса, реквизит,
+#: анимации). По ним запись никто не ищет (find_cached_qc_for_weapon), поэтому
+#: своя копия модели им не нужна
+SCENE_KEY = "__"
+
 #: {(VPK, модель): замок} - см. ensure_decompiled
 _MODEL_LOCKS: dict = {}
 _MODEL_LOCKS_GUARD = threading.Lock()
@@ -193,6 +229,20 @@ def _first_existing(
     """Первый кандидат, который есть в VPK. None - ни одного (или отмена)"""
     from src.services.model_locator import first_existing
     return first_existing(misc_vpk_path, candidates, stop)[0]
+
+
+def _read_animations(mdl_file: str, target_dir: str) -> bool:
+    """Папка модели анимаций без Crowbar. False - это другая модель или
+    прочитать её не вышло"""
+    if not mdl_file.endswith("_animations.mdl"):
+        return False
+    try:
+        with open(mdl_file, "rb") as f:
+            mdl_anims.write_folder(f.read(), os.path.basename(mdl_file)[:-4], target_dir)
+        return True
+    except mdl_anims.Unsupported as exc:
+        logger.warning(f"[decomp] {os.path.basename(mdl_file)} читает Crowbar: {exc}")
+        return False
 
 
 def _extract_and_decompile(
@@ -221,17 +271,21 @@ def _extract_and_decompile(
         if stop():
             return None
 
-        progress(Stage.DECOMPILING)
-        decomp_dir = tempfile.mkdtemp(prefix="tf2sg_decomp_")
-        logger.info(f"[decomp] Crowbar: {os.path.basename(mdl_file)} → {decomp_dir}")
-        ModelBuildService.decompile(mdl_file, decomp_dir, crowbar)
+        # Не mkdtemp: он закрывает папку правами, и они уехали бы в кэш
+        decomp_dir = os.path.join(tempfile.gettempdir(), f"tf2sg_decomp_{uuid.uuid4().hex}")
+        os.mkdir(decomp_dir)
+        if not (weapon_key.startswith(SCENE_KEY) and _read_animations(mdl_file, decomp_dir)):
+            progress(Stage.DECOMPILING)
+            logger.info(f"[decomp] Crowbar: {os.path.basename(mdl_file)} → {decomp_dir}")
+            ModelBuildService.decompile(mdl_file, decomp_dir, crowbar)
 
         # Разбор подменённой модели (прелоадер) без оригинала в кэш не идёт:
         # ключ кэша - время каталога VPK, а прелоадер и проверка файлов в
         # Steam меняют только архивы, и подмена жила бы в кэше вечно
         from src.services import game_integrity
         cached_dir = None if game_integrity.is_modified(mdl_rel[:-4]) else (
-            decompile_cache.save_to_cache(weapon_key, misc_vpk_path, mdl_rel, decomp_dir))
+            decompile_cache.save_to_cache(weapon_key, misc_vpk_path, mdl_rel, decomp_dir,
+                                          move=True))
         return Decompiled(
             directory=cached_dir or decomp_dir,
             mdl_rel=mdl_rel,

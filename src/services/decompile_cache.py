@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
+from src.shared.file_utils import write_json_atomic
 from src.shared.logging_config import get_logger
 from src.shared.paths import data_dir
 from src.shared.game_paths import game_path
@@ -28,6 +29,8 @@ logger = get_logger(__name__)
 
 _CACHE_DIR = data_dir() / "cache" / "decompiled"
 _META_FILENAME = "_cache_meta.json"
+#: Опись: метаданные всех записей одним файлом в корне кэша (см. _scan)
+_LIST_FILENAME = "_index.json"
 _CACHE_VERSION = 5  # v3: vpk_mtime вместо mdl_hash; v4: SMD дописаны геометрией, которую терял Crowbar (mdl_mesh); v5: разборы до сверки с CRC игры могли собрать модель, подменённую прелоадером (game_integrity)
 
 # Мягкий потолок размера кэша. После сохранения новой записи кэш само-урезается
@@ -90,22 +93,60 @@ def _entries(root: Optional[Path] = None) -> list:
         return [(root / name, meta) for name, meta in _index.items()]
 
 
+def entries() -> list:
+    """[(папка записи, meta)] всего кэша - из описи, без чтения записей"""
+    return _entries()
+
+
 def warm_index() -> None:
     """Читает список записей заранее, чтобы первый поиск модели его не ждал"""
     _entries()
 
 
 def _scan(root: Path) -> dict:
+    """
+    {имя папки записи: meta} для всего кэша
+
+    Метаданные берутся из описи, с диска читаются только записи, которых в ней
+    нет: на холодном HDD сотни мелких meta.json читались до 25 с, и всё это
+    время первая модель ждала. Правда остаётся в папках: опись сверяется с их
+    именами, а пропавшая или битая собирается заново
+    """
+    known = _read_list(root)
     found = {}
-    for meta_file in root.glob(f"*/{_META_FILENAME}"):
-        if ".tmp-" in meta_file.parent.name:
-            continue                    # запись ещё собирается, см. _save_to_cache
-        try:
-            with open(meta_file, "r", encoding="utf-8") as f:
-                found[meta_file.parent.name] = json.load(f)
-        except (OSError, ValueError):
-            continue
+    with os.scandir(root) as entries:
+        # запись с .tmp- в имени ещё собирается, см. _save_to_cache
+        names = [e.name for e in entries if ".tmp-" not in e.name and e.is_dir()]
+    for name in names:
+        meta = known.get(name)
+        if not isinstance(meta, dict):
+            try:
+                with open(root / name / _META_FILENAME, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+            except (OSError, ValueError):
+                continue
+        found[name] = meta
+    if found != known:
+        _write_list(root, found)
     return found
+
+
+def _read_list(root: Path) -> dict:
+    try:
+        with open(root / _LIST_FILENAME, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        # Другая версия кэша: запись под тем же именем могли собрать заново
+        if data["version"] == _CACHE_VERSION and isinstance(data["entries"], dict):
+            return data["entries"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {}
+
+
+def _write_list(root: Path, found: dict) -> None:
+    if not write_json_atomic(root / _LIST_FILENAME,
+                             {"version": _CACHE_VERSION, "entries": found}):
+        logger.debug("Опись кэша не сохранена")
 
 
 def _index_put(entry_dir: Path, meta: dict) -> None:
@@ -180,10 +221,7 @@ def get_cached_decompile(
 
         # Cache hit - обновляем mtime записи, чтобы LRU-эвикция
         # (enforce_cache_limit) считала её свежеиспользованной
-        try:
-            os.utime(entry_dir, None)
-        except OSError:
-            pass
+        touch(entry_dir)
 
         logger.info(f"Кэш декомпила: {weapon_key} - пропускаем extraction + decompile")
         return str(entry_dir)
@@ -214,6 +252,14 @@ def find_same_model(vpk_path: str, mdl_rel_path: str) -> Optional[str]:
     return None
 
 
+def touch(entry_dir) -> None:
+    """Отмечает запись свежей, чтобы потолок размера не удалил её первой"""
+    try:
+        os.utime(entry_dir, None)
+    except OSError:
+        pass
+
+
 def _purge_stale_entries(weapon_key: str, mdl_rel_path: str, keep_key: str) -> None:
     """
     Удаляет записи того же оружия с устаревшим mtime VPK
@@ -238,6 +284,7 @@ def save_to_cache(
     vpk_path: str,
     mdl_rel_path: str,
     decompile_dir: str,
+    move: bool = False,
 ) -> Optional[str]:
     """
     Сохраняет декомпилированные файлы в кэш
@@ -247,17 +294,29 @@ def save_to_cache(
         vpk_path:      Путь к VPK файлу
         mdl_rel_path:  Относительный путь MDL в VPK
         decompile_dir: Папка с QC + SMD после Crowbar
+        move:          Папка больше никому не нужна, её можно забрать в кэш.
+                       При неудаче она остаётся на месте
 
     Returns:
         Путь к папке записи кэша, или None при ошибке
     """
     with _SAVE_LOCK:
-        return _save_to_cache(weapon_key, vpk_path, mdl_rel_path, decompile_dir)
+        return _save_to_cache(weapon_key, vpk_path, mdl_rel_path, decompile_dir, move)
+
+
+def _rename(src, dst) -> bool:
+    """Переименование; False - другой диск или файл кто-то держит"""
+    try:
+        os.rename(src, dst)
+        return True
+    except OSError:
+        return False
 
 
 def _save_to_cache(weapon_key: str, vpk_path: str, mdl_rel_path: str,
-                   decompile_dir: str) -> Optional[str]:
+                   decompile_dir: str, move: bool = False) -> Optional[str]:
     staging: Optional[Path] = None
+    moved = False
     try:
         ready = get_cached_decompile(weapon_key, vpk_path, mdl_rel_path)
         if ready:
@@ -273,11 +332,13 @@ def _save_to_cache(weapon_key: str, vpk_path: str, mdl_rel_path: str,
         # copytree ещё без метаданных, он считал её битой и стирал - копия
         # падала с WinError 3
         staging = entry_dir.with_name(f"{key}.tmp-{uuid.uuid4().hex[:8]}")
-        shutil.copytree(decompile_dir, staging)
+        moved = move and _rename(decompile_dir, staging)
+        if not moved:
+            shutil.copytree(decompile_dir, staging)
 
         # Имя QC
         qc_name = None
-        for f in Path(decompile_dir).iterdir():
+        for f in staging.iterdir():
             if f.suffix.lower() == ".qc":
                 qc_name = f.name
                 break
@@ -309,7 +370,8 @@ def _save_to_cache(weapon_key: str, vpk_path: str, mdl_rel_path: str,
 
     except Exception as e:
         logger.warning(f"Не удалось сохранить кэш декомпила: {e}")
-        if staging is not None:
+        # Вызывающий при неудаче читает модель из своей папки
+        if staging is not None and not (moved and _rename(staging, decompile_dir)):
             shutil.rmtree(staging, ignore_errors=True)
         return None
 

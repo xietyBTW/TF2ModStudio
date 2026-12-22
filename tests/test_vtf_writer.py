@@ -7,6 +7,7 @@ _low_res): если новая версия srctools их поменяет, уп
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -157,6 +158,19 @@ class VtfWriterTests(unittest.TestCase):
         self.assertEqual(frames[0], img.tobytes())
         rgba, _, _ = VTFLib.read_vtf_as_rgba(str(anim))
         self.assertEqual(rgba, img.tobytes())
+
+    def test_strips_give_the_same_file(self):
+        image = _gradient(512, 256)
+        for fmt in ("DXT1", "DXT1_ONEBITALPHA", "DXT3", "DXT5", "RGBA8888"):
+            with self.subTest(fmt):
+                with patch.object(vtf_writer._pool, "map", wraps=vtf_writer._pool.map) as spread:
+                    _, out = self._write(image, fmt)
+                # Без этого новая версия srctools молча вернула бы один поток
+                self.assertEqual(spread.called, fmt.startswith("DXT"))
+                striped = out.read_bytes()
+                with patch.object(vtf_writer, "_StripedVTF", VTF):
+                    _, out = self._write(image, fmt)
+                self.assertEqual(striped, out.read_bytes())
 
     def test_non_power_of_two_fails_without_file(self):
         out = self.dir / "npot.vtf"

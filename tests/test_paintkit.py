@@ -1,11 +1,16 @@
 """War Paint: чтение рецептов proto_defs.vpd и компоновщик (без установленной игры)"""
 
 import struct
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
+from PIL import Image
 
 from src.data.paintkit_defs import PaintKitDefs
+from src.services import vtf_writer
 from src.services.paintkit_compositor import (
     PaintkitCompositor, UniformRandomStream, adjust_levels,
 )
@@ -162,6 +167,51 @@ class CompositorTests(unittest.TestCase):
         a, _ = self.compose(node, {'n': noise}, size=16)
         b, _ = self.compose(node, {'n': noise}, size=16)
         self.assertTrue((a == b).all())
+
+
+class StripTests(unittest.TestCase):
+
+    def test_strips_give_the_same_picture_as_one_piece(self):
+        from src.services import paintkit_compositor as pc
+        rng = np.random.default_rng(3)
+        tex = {k: rng.integers(0, 255, (n, n, 4), dtype=np.uint8)
+               for k, n in (('a', 64), ('same', 96), ('art', 32), ('art_spec', 32))}
+        tex['g'] = (rng.integers(0, 4, (128, 128, 4)) * 16).astype(np.uint8)
+        look = lambda name, **f: {'type': 'texture_lookup', 'nodes': [],      # noqa: E731
+                                  'fields': {'texture': name, **f}}
+        recipe = {'type': 'apply_sticker', 'stickers': [{'base': 'art'}],
+                  'fields': {'dest_tl': '0.1 0.2', 'dest_tr': '0.9 0.3', 'dest_bl': '0.2 0.8'},
+                  'nodes': [{'type': 'combine_lerp', 'fields': {}, 'nodes': [
+                      look('a', rotation='0 360', translate_u='0 1', scale_uv='1 3'),
+                      look('same'),
+                      {'type': 'select', 'fields': {'groups': 'g'}, 'select': ['16', '48'],
+                       'nodes': []}]}]}
+
+        def picture(strip):
+            with patch.object(pc, '_STRIP', strip):
+                return PaintkitCompositor(lambda p, raw=False: tex.get(p), size=96).compose(recipe, 7)
+
+        self.assertTrue((picture(96) == picture(10)).all())
+
+
+class TileLoaderTests(unittest.TestCase):
+
+    def test_tile_reads_a_ready_level_and_the_mask_does_not(self):
+        from src.services import paintkit_worker as pw
+        half = np.zeros((256, 256, 4), np.uint8)
+        half[:, :128], half[:, 128:] = (200, 40, 40, 255), (40, 40, 200, 255)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'x.vtf'
+            vtf_writer.write_vtf(Image.fromarray(half, 'RGBA'), path, 'RGBA8888')
+            reader = FakeReader({'materials/tile_test.vtf': path.read_bytes()})
+        with patch.object(pw, '_small_level', wraps=pw._small_level) as small:
+            tile = pw.make_loader(reader, 64)('tile_test')
+            self.assertEqual((tile.shape, small.call_count), ((64, 64, 4), 1))
+            self.assertTrue(np.abs(tile[30, 10].astype(int) - (200, 40, 40, 255)).max() <= 2)
+            self.assertTrue(np.abs(tile[30, 50].astype(int) - (40, 40, 200, 255)).max() <= 2)
+            mask = pw.make_loader(reader, 64)('tile_test', raw=True)
+            pw.make_loader(reader, 512)('tile_test')
+            self.assertEqual((mask.shape, small.call_count), ((64, 64, 4), 1))
 
 
 class RandomStreamTests(unittest.TestCase):

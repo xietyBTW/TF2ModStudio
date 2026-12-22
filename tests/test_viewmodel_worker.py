@@ -112,6 +112,8 @@ def _run(worker, *, sequence=SEQUENCE, scene=SCENE, animated=ANIMATED,
 
     with patch.object(vw, "GameVpkReader", _reader), \
          patch.object(vw.mds, "ensure_decompiled", decompile), \
+         patch.object(vw.mds, "prefetch", lambda _vpk, models, _stop:
+                      recorder.asked.update(ahead=[key for key, _mdl in models])), \
          patch.object(vw.anim_catalog, "load", lambda _d: catalog), \
          patch.object(vw.smd_service, "find_reference_smd",
                       lambda d, prefer="": f"{d}/mesh.smd"), \
@@ -257,9 +259,10 @@ def test_decompile_error_is_reported_not_swallowed():
 def test_arms_and_animations_are_cached_per_class_not_per_weapon():
     """Иначе смена оружия вытесняла бы из кэша общие модели класса"""
     keys = []
-    _run(_worker(), decompile=lambda key, *a, **k: (
+    rec = _run(_worker(), decompile=lambda key, *a, **k: (
         keys.append(key) or Decompiled(directory=f"d/{key}", mdl_rel="x", cached=True)))
     assert keys == ["c_scattergun", "__arms_scout", "__anims_scout"]
+    assert rec.asked["ahead"] == keys[:2]      # распаковываются разом, анимациям Crowbar не нужен
 
 
 def test_action_and_frame_are_passed_through():

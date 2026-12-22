@@ -5,7 +5,11 @@
 костей на маленькой синтетической модели
 """
 
+import json
 import math
+from pathlib import Path
+
+import pytest
 
 from src.services.model_attachments import (
     angle_matrix, attachments_from_qc, concat_transforms, matrix_angles,
@@ -211,3 +215,50 @@ def test_default_parts_join_the_body(tmp_path):
     parts = default_part_smds(str(qc), str(tmp_path / "scout_morphs_low_lod1.smd"))
     names = sorted(p.replace(chr(92), "/").rsplit("/", 1)[-1] for p in parts)
     assert names == ["hat_bodygroup.smd", "shoes_socks_bodygroup.smd"]
+
+
+def _cached_model(dc, tmp_path, key, files, qc_text):
+    src = tmp_path / f"src_{key}"
+    src.mkdir()
+    (src / f"{key}.qc").write_text(qc_text, encoding="utf-8")
+    for name in files:
+        (src / name).write_text("version 1\ntriangles\nmat\n0 0 0 0\nend\n", encoding="utf-8")
+    vpk = tmp_path / "tf2_misc_dir.vpk"
+    vpk.write_bytes(b"vpk")
+    return dc.save_to_cache(key, str(vpk), f"models/{key}.mdl", str(src))
+
+
+def test_cache_model_list_is_remembered(tmp_path, monkeypatch):
+    """Меш и путь модели считаются один раз: второй показ списка не читает
+    ни QC, ни SMD (с холодного HDD это были десятки секунд)"""
+    import src.services.model_attachments as ma
+    from src.services import decompile_cache as dc
+
+    monkeypatch.setattr(dc, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(dc, "_index_root", None)
+    gun = _cached_model(dc, tmp_path, "c_gun", ["c_gun.smd"], '$body "b" "c_gun.smd"\n')
+    _cached_model(dc, tmp_path, "__anims", ["idle_anims.smd"], "$sequence idle\n")
+
+    first = {m["label"]: m for m in ma.list_decompiled_models_meta()}
+    assert first["c_gun"]["smd"] == str(Path(gun) / "c_gun.smd")
+    assert first["c_gun"]["mdl"] == "models/c_gun.mdl"
+    assert first["__anims"]["smd"] is None
+
+    monkeypatch.setattr(dc, "_index_root", None)          # как после перезапуска
+    monkeypatch.setattr(ma, "_reference_smd", lambda qc: pytest.fail("перечитан SMD"))
+    monkeypatch.setattr(ma, "_modelname_from_qc", lambda qc: pytest.fail("перечитан QC"))
+    assert {m["label"]: m for m in ma.list_decompiled_models_meta()} == first
+
+
+def test_cache_model_list_recounts_rebuilt_or_unknown_entries(tmp_path, monkeypatch):
+    """Битая памятка и запись другой версии кэша считаются заново"""
+    import src.services.model_attachments as ma
+    from src.services import decompile_cache as dc
+
+    monkeypatch.setattr(dc, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(dc, "_index_root", None)
+    gun = Path(_cached_model(dc, tmp_path, "c_gun", ["c_gun.smd"], '$body "b" "c_gun.smd"\n'))
+    memo = tmp_path / "cache" / "_models.json"
+    for text in ("{not json", json.dumps({gun.name: {"stamp": [0, "0"], "smd": None, "mdl": ""}})):
+        memo.write_text(text, encoding="utf-8")
+        assert ma.list_decompiled_models_meta()[0]["smd"] == str(gun / "c_gun.smd")

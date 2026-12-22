@@ -121,7 +121,7 @@ export async function dropModel() {
  * .bin у glTF находятся рядом сами. В обычном браузере - свой выбор с тем
  * же фильтром и загрузка копии. null - отмена
  */
-async function chooseModelPath() {
+export async function chooseModelPath() {
   const res = await api.pickFile('model');
   if (res.error) { sayError(res.error); return null; }
   if (res.path !== undefined) return res.path || null;

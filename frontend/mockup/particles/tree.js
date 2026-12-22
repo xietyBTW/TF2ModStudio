@@ -10,7 +10,7 @@ import * as api from '../api.js';
 import { t } from '../i18n.js';
 import { stage, say, sayInfo, sayError, sayBusy, withParticles } from '../stage.js';
 import { closeCat } from '../layout.js';
-import { els, fillFilters, applyToolsMenu } from '../catalog.js';
+import { els, sel, fillFilters, applyToolsMenu } from '../catalog.js';
 import { refreshDrops } from '../catalog-fold.js';
 import { plural } from '../util.js';
 import { ask } from '../ask.js';
@@ -39,6 +39,9 @@ let keepListShown = false;
 //: ломал. Правки (метки «изменено») перерисовывают дерево, только если оно
 //: и показано
 let treeShown = false;
+//: Сетка и заголовок общие с предметами: ответ, пришедший после ухода из
+//: частиц, рисовать в них нельзя
+const inSection = () => sel.section === 'particles';
 
 /** Подсвечивает выбранный эффект в списке эффектов игры */
 function markEffect(system) {
@@ -59,6 +62,7 @@ export function showTree(selected = pSystem) {
  * `superrare_burning1` - нет.
  */
 export function setTitle(system) {
+  if (!inSection()) return;
   const known = fxNames.get(system);
   const status = pcfDiff.get(system);
   document.querySelector('.title__name').textContent = known || system;
@@ -94,6 +98,7 @@ export const currentFile = () => loadedFile;
  * настоящая: родитель тянет детей за собой.
  */
 export function fillTree(nodes, selected) {
+  if (!inSection()) return;
   if (!treeShown) { markEffect(selected); return; }
   els.grid.innerHTML = '';
   // Источники - про список игры, у дерева файла им делать нечего
@@ -194,7 +199,7 @@ export async function showEffects(query = '') {
   const mine = ++fxTurn;
   lastQuery = query;
   const res = await api.particleEffects(query, source, category);
-  if (mine !== fxTurn) return;
+  if (mine !== fxTurn || !inSection()) return;
   for (const it of res.items) {
     for (const k of [it, ...it.kids]) if (k.name) fxNames.set(k.system, k.name);
   }
@@ -593,8 +598,10 @@ export async function loadPcf(source, label = '', system = '', { keepList = fals
     markEffect(data.rootName);
   } else {
     showTree(data.rootName);
-    els.note.hidden = pcfTree.length > 0;
-    els.note.textContent = 'В этом файле систем нет.';
+    if (inSection()) {
+      els.note.hidden = pcfTree.length > 0;
+      els.note.textContent = 'В этом файле систем нет.';
+    }
   }
   say('');
   await panels(data.rootName, syncHistory());

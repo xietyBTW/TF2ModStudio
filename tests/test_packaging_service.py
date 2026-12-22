@@ -61,6 +61,26 @@ class PackDirectoryLockedTests(unittest.TestCase):
             self.assertEqual(Path(result).read_bytes(), b"vpk")
 
 
+    def test_broken_copy_keeps_the_old_mod(self):
+        """Кончилось место: прежний мод цел, а ошибка про место, а не про
+        занятый файл"""
+        def broken_move(_src, dst):
+            Path(dst).write_bytes(b"half")
+            raise OSError(28, "No space left on device")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            export = base / "export"
+            export.mkdir()
+            (export / "out.vpk").write_bytes(b"old")
+            with patch("src.services.packaging_service.shutil.move", side_effect=broken_move):
+                with self.assertRaises(OSError) as caught:
+                    self._pack(base, export)
+            self.assertIn("No space left", str(caught.exception))
+            self.assertEqual([p.name for p in export.iterdir()], ["out.vpk"])
+            self.assertEqual((export / "out.vpk").read_bytes(), b"old")
+
+
 class PackDirectoryLongPathTests(unittest.TestCase):
     """vpk.exe падает на пути длиннее 260 символов с обрезанным именем файла,
     из которого причину не понять, - говорим её до запуска"""

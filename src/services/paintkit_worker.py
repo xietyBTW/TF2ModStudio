@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 import threading
@@ -27,6 +28,8 @@ _CACHE_LIMIT = 48
 #: Размер маски групп оригинала, по которой считаются доли видов украшенного
 #: оружия: один у предпросмотра, сборки и экрана раскладки
 LOOKS_MASK = 512
+#: Текстуры такого размера и меньше идут только на плитки и миниатюры
+_TILE = 128
 _cache: "OrderedDict[Tuple[str, int, bool], Optional[np.ndarray]]" = OrderedDict()
 _cache_lock = threading.Lock()
 
@@ -47,6 +50,20 @@ def _downscale(rgba: np.ndarray, limit: int, raw: bool = False) -> np.ndarray:
     return rgba
 
 
+def _small_level(vtf: bytes, limit: int) -> np.ndarray:
+    """Готовый уменьшенный уровень VTF не больше ``limit``: распаковать его
+    в сотни раз быстрее, чем всю текстуру ради плитки списка"""
+    from srctools.vtf import VTF
+
+    with VTF.read(io.BytesIO(vtf)) as image:
+        level = 0
+        while (max(image.width, image.height) >> level > limit
+               and level < image.mipmap_count - 1):
+            level += 1
+        frame = image.get(mipmap=level)
+        return np.array(frame.to_PIL())
+
+
 def make_loader(reader, size: int):
     """Функция чтения текстуры рецепта (путь материала -> RGBA uint8) с кэшем"""
     from src.services.vtflib_wrapper import VTFLib
@@ -65,7 +82,13 @@ def make_loader(reader, size: int):
                 return _cache[key]
         data = reader.read(f'materials/{key[0]}.vtf')
         rgba = None
-        if data:
+        # Маска групп идёт полным путём: в готовых уровнях номера групп смешаны
+        if data and size <= _TILE and not raw:
+            try:
+                rgba = _downscale(_small_level(data, size), size)
+            except Exception as exc:                      # noqa: BLE001
+                logger.debug(f'[paintkit] уровень VTF не прочитан, {path}: {exc}')
+        if data and rgba is None:
             fd, tmp = tempfile.mkstemp(suffix='.vtf', prefix='tf2sg_pk_')
             try:
                 with os.fdopen(fd, 'wb') as f:

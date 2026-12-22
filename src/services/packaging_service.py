@@ -2,9 +2,10 @@ import logging
 import os
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 from src.shared.constants import ToolPaths, ToolTimeouts
-from src.shared.file_utils import ensure_directory_exists
+from src.shared.file_utils import ensure_directory_exists, replace_busy
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -165,12 +166,17 @@ class PackagingService:
         export_folder_path = Path(export_folder)
         ensure_directory_exists(export_folder_path)
         final_output = export_folder_path / filename
+        # Прежний мод заменяем, только когда новый целиком лежит рядом: папка
+        # сборки бывает на другом диске, и копирование может оборваться
+        ready = final_output.with_name(f"{filename}.{uuid.uuid4().hex[:8]}.tmp")
         try:
-            if final_output.exists():
-                final_output.unlink()
-            shutil.move(str(temp_vpk_path), str(final_output))
-        except OSError as exc:
-            raise _locked(final_output, exc) from exc
+            shutil.move(str(temp_vpk_path), str(ready))
+            try:
+                replace_busy(ready, final_output)
+            except OSError as exc:
+                raise _locked(final_output, exc) from exc
+        finally:
+            ready.unlink(missing_ok=True)
 
         logger.info(f"VPK успешно создан: {final_output}")
         return str(final_output)

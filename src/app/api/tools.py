@@ -10,8 +10,14 @@ from src.app.api._common import _lang, endpoint, logger
 @endpoint
 def mod_library() -> List[dict]:
     """Что лежит в библиотеке модов (новые сверху)"""
-    from src.services import mod_library_service
-    return mod_library_service.items()
+    from src.services import mod_library_service, work_store
+    return [{**mod, 'kept_work': work_store.is_kept(_mod_work_key(mod['name']))}
+            for mod in mod_library_service.items()]
+
+
+def _mod_work_key(name: str) -> str:
+    from src.services import work_keeper
+    return work_keeper.key_for('custom', mod_path=name)
 
 
 @endpoint
@@ -117,11 +123,15 @@ def import_mod(path: str = '', lang: str = '') -> Dict[str, object]:
 
 @endpoint
 def remove_mod(name: str = '') -> Dict[str, object]:
-    """Удаляет мод из библиотеки. Принимается только ИМЯ файла в ней"""
-    from src.services import mod_library_service
+    """Удаляет мод из библиотеки вместе с правками поверх него: следующему
+    моду с тем же именем файла достались бы чужие. Принимается только ИМЯ"""
+    from src.services import mod_library_service, work_store
 
+    key = _mod_work_key(name)
     if not mod_library_service.remove(name):
         return {'error': f'«{name}» в библиотеке нет'}
+    if key:
+        work_store.forget(key)
     return {'removed': name}
 
 

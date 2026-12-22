@@ -150,6 +150,12 @@ class SessionSwitchTests(unittest.TestCase):
         self.assertIn('error', self.s.set_bodygroup('broken', 5))
         self.assertIn('error', self.s.set_bodygroup('nope', 0))
 
+    def test_no_own_models_means_no_cache_lookup(self):
+        """Вызов стоит перед стартом воркера превью: поиск QC задержал бы модель"""
+        with patch('src.services.decompile_cache.find_cached_qc_for_weapon',
+                   side_effect=AssertionError('поиск QC')):
+            self.assertEqual(self.s.states.view_overrides(), ({}, None))
+
     def test_parts_wait_for_the_main_state(self):
         self.s._bodygroups = {'broken': 1}
         self.s._obj_path = __file__            # хоть какой-то файл: до разбора не дойдёт

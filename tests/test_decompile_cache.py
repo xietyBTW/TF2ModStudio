@@ -79,6 +79,17 @@ class DecompileCacheTests(unittest.TestCase):
 
         self.assertIsNone(dc.get_cached_decompile("c_test", str(vpk), "models/c_test.mdl"))
 
+    def test_move_takes_the_folder_and_returns_it_on_failure(self):
+        vpk = _make_vpk(self.base)
+        decomp = _make_decompile_dir(self.base)
+        with patch.object(dc.json, "dump", side_effect=OSError("disk full")):
+            self.assertIsNone(dc.save_to_cache("c_test", str(vpk), "models/c_test.mdl",
+                                               str(decomp), move=True))
+        self.assertTrue(any(decomp.glob("*.qc")), "папку забрали и не вернули")
+        saved = dc.save_to_cache("c_test", str(vpk), "models/c_test.mdl", str(decomp), move=True)
+        self.assertTrue(any(Path(saved).glob("*.qc")))
+        self.assertFalse(decomp.exists())
+
     def test_find_cached_qc_for_weapon(self):
         vpk = _make_vpk(self.base)
         decomp = _make_decompile_dir(self.base)
@@ -226,6 +237,47 @@ class DecompileCacheTests(unittest.TestCase):
             self.assertEqual(dc.find_same_model(str(vpk), "models/c_test.mdl"), saved)
             dc.clear_cache("c_test")
             self.assertIsNone(dc.find_cached_qc_for_weapon("c_test"))
+
+    def _restart(self):
+        dc._index_root = None
+
+    def test_restart_reads_the_list_instead_of_every_meta(self):
+        """После перезапуска записи берутся из описи, а не из сотен meta.json"""
+        vpk = _make_vpk(self.base)
+        decomp = _make_decompile_dir(self.base)
+        a = Path(dc.save_to_cache("c_a", str(vpk), "models/c_a.mdl", str(decomp)))
+        self._restart()
+        self.assertTrue(dc.find_cached_qc_for_weapon("c_a"))     # опись записана
+        # Нечитаемая meta видна сразу, если её всё же откроют
+        (a / "_cache_meta.json").write_text("{not json", encoding="utf-8")
+        self._restart()
+        self.assertTrue(dc.find_cached_qc_for_weapon("c_a"))
+
+    def test_list_follows_the_folders(self):
+        """Новая запись дочитывается, удалённая мимо нас пропадает"""
+        import shutil
+        vpk = _make_vpk(self.base)
+        decomp = _make_decompile_dir(self.base)
+        a = dc.save_to_cache("c_a", str(vpk), "models/c_a.mdl", str(decomp))
+        self._restart()
+        dc.warm_index()
+        dc.save_to_cache("c_b", str(vpk), "models/c_b.mdl", str(decomp))
+        shutil.rmtree(a)
+        self._restart()
+        self.assertIsNone(dc.find_cached_qc_for_weapon("c_a"))
+        self.assertTrue(dc.find_cached_qc_for_weapon("c_b"))
+
+    def test_broken_or_old_list_is_rebuilt(self):
+        vpk = _make_vpk(self.base)
+        decomp = _make_decompile_dir(self.base)
+        saved = Path(dc.save_to_cache("c_a", str(vpk), "models/c_a.mdl", str(decomp)))
+        listing = self.cache_dir / "_index.json"
+        stale = {"version": dc._CACHE_VERSION - 1, "entries": {saved.name: {"weapon_key": "old"}}}
+        for text in ("{not json", "[]", json.dumps(stale)):
+            listing.write_text(text, encoding="utf-8")
+            self._restart()
+            self.assertTrue(dc.find_cached_qc_for_weapon("c_a"), text)
+            self.assertIn(saved.name, json.loads(listing.read_text(encoding="utf-8"))["entries"])
 
     def test_limit_backfills_size_of_old_entries(self):
         """Запись без размера в meta считается один раз и больше не обходится"""

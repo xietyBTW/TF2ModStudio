@@ -23,6 +23,7 @@ tf2_textures + tf2_misc) стоит около полусекунды и про�
 """
 
 import os
+import struct
 import threading
 
 from src.shared.logging_config import get_logger
@@ -77,9 +78,56 @@ def open_vpk_cached(dir_vpk_path: str):
         # ленивый разбор из чужого потока стал бы гонкой за общий словарь.
         # `tree` пуст ровно до первого разбора - не строим его дважды
         if getattr(pak, "tree", None) is None:
-            pak.read_index()
+            _read_index(pak)
         _CACHE[dir_vpk_path] = (stamp, pak)
         return pak
+
+
+def _read_index(pak) -> None:
+    """Каталог архива. Библиотека читает его с диска по 64 байта, здесь он
+    разбирается из памяти и выходит тот же словарь. Не разобрался (чужая
+    версия, битый файл) - решает библиотека"""
+    try:
+        with open(pak.vpk_path, 'rb') as f:
+            f.seek(pak.header_length)
+            data = f.read(pak.tree_length)
+        pak.tree = _parse_tree(data, pak.header_length + pak.tree_length)
+    except (AttributeError, TypeError, OSError, ValueError, struct.error) as exc:
+        logger.debug(f"[vpk] каталог читает библиотека: {exc}")
+        pak.read_index()
+
+
+#: crc, длина начала, номер архива, смещение, длина, конец записи
+_ENTRY = struct.Struct('<IHHIIH')
+
+
+def _parse_tree(data: bytes, embedded_at: int) -> dict:
+    """{путь: запись} в том же виде, что у библиотеки vpk. `embedded_at` -
+    где в самом `_dir.vpk` начинаются файлы без отдельного архива"""
+    tree = {}
+    pos = 0
+
+    def text() -> str:
+        nonlocal pos
+        end = data.index(b'\0', pos)
+        value = data[pos:end].decode('utf-8')
+        pos = end + 1
+        return value
+
+    while ext := text():
+        while folder := text():
+            prefix = '' if folder == ' ' else folder + '/'
+            while name := text():
+                crc, preload, archive, offset, length, end = _ENTRY.unpack_from(data, pos)
+                if end != 0xffff:
+                    raise ValueError('bad entry terminator')
+                pos += _ENTRY.size
+                if archive == 0x7fff:
+                    offset += embedded_at
+                tree[f'{prefix}{name}.{ext}'] = (
+                    data[pos:pos + preload], crc, preload, archive, offset, length)
+                pos += preload
+    return tree
 
 
 def _fix_archive_names(pak) -> None:

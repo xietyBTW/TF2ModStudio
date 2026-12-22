@@ -5,10 +5,14 @@
 import os
 import shutil
 import threading
+import time
 from collections import deque
 from pathlib import Path
 from typing import Optional
 from .exceptions import RequiredFileMissingError
+from .logging_config import get_logger
+
+logger = get_logger(__name__)
 
 
 def existing_file(path: Optional[str]) -> Optional[str]:
@@ -66,6 +70,42 @@ def folder_size(folder: str | Path) -> int:
             except OSError:                  # файл ушёл между обходом и stat
                 pass
     return total
+
+
+def replace_busy(tmp: Path, path: Path) -> None:
+    """os.replace с повторами: Windows отказывает, пока файл кто-то читает
+    (антивирус, второй процесс)"""
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
+
+
+def write_json_atomic(path: str | Path, data) -> bool:
+    """JSON целиком или никак: читатель не застанет полфайла. Черновик со
+    своим именем, потому что рядом бывает открыт второй процесс (dev-сервер).
+    False - записать не вышло"""
+    import contextlib
+    import json
+    import uuid
+
+    path = Path(path)
+    # До открытия файла: несериализуемые данные не оставят черновик на диске
+    text = json.dumps(data, ensure_ascii=False)
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        replace_busy(tmp, path)
+        return True
+    except OSError as exc:
+        logger.warning(f"{path.name} не записан: {exc}")
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        return False
 
 
 def copy_file_safe(source: str | Path, destination: str | Path) -> Path:

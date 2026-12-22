@@ -663,37 +663,36 @@ def _weld_pos_uv(corners: np.ndarray, skin: Optional[np.ndarray]) -> Tuple[np.nd
     rows = corners[:, [0, 1, 2, 6, 7]]
     if skin is not None:
         rows = np.hstack([rows, skin])
-    keyed = np.ascontiguousarray(np.round(rows, 4).astype(np.float32))
-    packed = keyed.view(np.dtype((np.void, keyed.dtype.itemsize * rows.shape[1]))).ravel()
-    _, first, inverse = np.unique(packed, return_index=True, return_inverse=True)
-    return rows[first], inverse.ravel()
+    return _unique_rows(rows)
 
 
 def _recompute_normals(corners: np.ndarray) -> np.ndarray:
     """Нормали углов по новой геометрии: среднее по граням в той же точке,
     но только по тем, чей наклон к грани угла меньше `_SMOOTH_ANGLE_DEG` -
     так скруглённое остаётся гладким, а грани оружия - острыми"""
-    pos = corners[:, :3]
-    face_n = _flat_normals(pos)[::3]                          # (T, 3)
+    face_n = _flat_normals(corners[:, :3])[::3]                # (T, 3)
     face_of = np.repeat(np.arange(len(face_n)), 3)             # (3T,)
-    keyed = np.ascontiguousarray(np.round(pos, 4).astype(np.float32))
-    packed = keyed.view(np.dtype((np.void, 12))).ravel()
-    _, point = np.unique(packed, return_inverse=True)
-    point = point.ravel()
+    _, point = _unique_rows(corners[:, :3])
     order = np.argsort(point, kind='stable')
-    starts = np.searchsorted(point[order], np.arange(point.max() + 1))
-    ends = np.append(starts[1:], len(order))
+    near = np.bincount(point)
+    starts, near = (np.cumsum(near) - near)[point], near[point]
     cos_limit = math.cos(math.radians(_SMOOTH_ANGLE_DEG))
-    out = np.empty((len(corners), 3), np.float32)
-    for c in range(len(corners)):
-        members = order[starts[point[c]]:ends[point[c]]]
-        faces = face_of[members]
-        mine = face_n[face_of[c]]
-        near = face_n[faces][face_n[faces] @ mine > cos_limit]
-        n = near.sum(axis=0) if len(near) else mine
-        length = np.linalg.norm(n) or 1.0
-        out[c] = n / length
-    return out
+    out = face_n[face_of]
+    # Пары «угол - соседний угол в той же точке» частями: у точки с тысячами
+    # граней их миллионы, и целиком список занял бы гигабайты
+    cuts = np.flatnonzero(np.diff(np.cumsum(near) // 2_000_000)) + 1
+    for part in np.split(np.arange(len(corners)), cuts):
+        count = near[part]
+        corner = np.repeat(np.arange(len(part)), count)
+        nth = np.arange(len(corner)) - np.repeat(np.cumsum(count) - count, count)
+        other = face_n[face_of[order[starts[part][corner] + nth]]]
+        smooth = np.einsum('ij,ij->i', other, out[part][corner]) > cos_limit
+        total = np.stack([np.bincount(corner[smooth], other[smooth, axis], len(part))
+                          for axis in range(3)], axis=1)
+        found = np.bincount(corner[smooth], minlength=len(part)) > 0
+        out[part[found]] = total[found]
+    length = np.linalg.norm(out, axis=1, keepdims=True)
+    return (out / np.where(length == 0, 1.0, length)).astype(np.float32)
 
 
 def simplify(mesh: Mesh, target_triangles: int = SIMPLIFY_TARGET_TRIANGLES) -> Mesh:

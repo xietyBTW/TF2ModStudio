@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import zlib
 from typing import Callable, Dict, List, Optional, Tuple
 
 from src.services import game_texture_index, texture_frames, vpk_mod_models
@@ -21,13 +22,19 @@ from src.shared.team_names import is_blue
 logger = get_logger(__name__)
 
 
+def _file_name(key: str) -> str:
+    """Ключ карточки именем файла. Нелатинские имена без отпечатка
+    совпали бы, и карточка показала бы чужую картинку"""
+    safe = re.sub(r'[^A-Za-z0-9_.-]', '_', key)
+    return safe if key.isascii() else f"{safe}_{zlib.crc32(key.encode('utf-8')):08x}"
+
+
 def card_png(vtf_data: bytes, key: str, preview_dir: str) -> Optional[str]:
     """Первый кадр VTF в PNG превью карточки"""
     from src.services import vtf_preview_service as vps
 
-    safe = re.sub(r'[^A-Za-z0-9_.-]', '_', key)
-    return vps.vtf_bytes_to_png(vtf_data, os.path.join(preview_dir, f"_card_{safe}.png"),
-                                preview_dir)
+    return vps.vtf_bytes_to_png(
+        vtf_data, os.path.join(preview_dir, f"_card_{_file_name(key)}.png"), preview_dir)
 
 
 def frames(vtf_data: bytes, key: str, vmt_text: str,
@@ -48,8 +55,7 @@ def frames(vtf_data: bytes, key: str, vmt_text: str,
         return None
     from src.services import vmt_tint
 
-    safe = re.sub(r'[^A-Za-z0-9_.-]', '_', key)
-    paths = vps.vtf_bytes_to_frame_pngs(vtf_data, preview_dir, f"_card_{safe}_frame")
+    paths = vps.vtf_bytes_to_frame_pngs(vtf_data, preview_dir, f"_card_{_file_name(key)}_frame")
     if len(paths) < 2:
         return None
     # Краска - как у неподвижной картинки, иначе на ходу кадры теряли бы

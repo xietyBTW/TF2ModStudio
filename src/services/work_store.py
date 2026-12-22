@@ -22,9 +22,11 @@ import json
 import os
 import re
 import shutil
+import threading
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, Optional
 
+from src.shared.file_utils import write_json_atomic
 from src.shared.logging_config import get_logger
 from src.shared.paths import data_dir
 
@@ -36,6 +38,13 @@ WORK_DIR = data_dir() / 'work'
 #: Версия формата. Файл от другой версии не читаем - правила «моё/производное»
 #: могут разойтись, и молча применённый чужой формат хуже потерянной работы
 FORMAT = 1
+
+
+#: Одна запись или чтение за раз. Автосохранения приходят из разных потоков
+#: сервера, и уборка одного (_sweep) стирала бы копии, которые другое только
+#: что положило. Снимок правок берут под этим же замком (work_keeper), иначе
+#: старый снимок мог бы лечь поверх нового
+lock = threading.RLock()
 
 
 def work_dir() -> Path:
@@ -59,14 +68,29 @@ def key_for(mode: str, item: str = '') -> str:
     Слишком длинное имя дополняем отпечатком полного ключа, а не просто
     обрезаем: у мастерской пути длинные и различаются В КОНЦЕ
     (`…/hwn2019_horns/hwn2019_horns_demo.mdl`), и два предмета сошлись бы в
-    одну папку
+    одну папку. То же с нелатинскими именами: `пушка.vpk` и `ракета.vpk`
+    сводятся к одному `___.vpk`
     """
     raw = f"{mode}__{item}" if item else str(mode)
     slug = re.sub(r'[^a-zA-Z0-9._-]+', '_', raw).strip('_').lower()
-    if len(slug) > _KEY_MAX:
-        mark = hashlib.sha1(slug.encode('utf-8')).hexdigest()[:8]
-        slug = f"{slug[:_KEY_MAX - len(mark) - 1]}_{mark}"
-    return slug or 'unknown'
+    plain = _marked(slug, slug) if len(slug) > _KEY_MAX else slug
+    if raw.isascii() or _recorded_for(plain, item):
+        return plain or 'unknown'
+    return _marked(slug, raw.lower())
+
+
+def _marked(slug: str, source: str) -> str:
+    """Слаг в пределах _KEY_MAX с отпечатком полного имени"""
+    mark = hashlib.sha1(source.encode('utf-8')).hexdigest()[:8]
+    return f"{slug[:_KEY_MAX - len(mark) - 1]}_{mark}"
+
+
+def _recorded_for(key: str, item: str) -> bool:
+    """Работа под ключом без отпечатка записана для этого же предмета: такие
+    ключи давали прежние версии, и без проверки работа пропала бы из виду"""
+    owner = item_of(key)
+    names = (os.path.basename(str(owner.get('mod') or '')), str(owner.get('key') or ''))
+    return bool(item) and item.lower() in (n.lower() for n in names)
 
 
 def _folder(key: str) -> Path:
@@ -263,6 +287,11 @@ def _sweep(files_dir: Path, owned: Dict[str, object],
     return dropped
 
 
+def _read(path: Path) -> dict:
+    with lock:
+        return json.loads(path.read_text(encoding='utf-8'))
+
+
 def item_of(key: str) -> Dict[str, object]:
     """
     Чем предмет работы опознаётся, кроме имени папки. Пусто - не записано
@@ -274,7 +303,7 @@ def item_of(key: str) -> Dict[str, object]:
     """
     path = WORK_DIR / key / 'edits.json'
     try:
-        payload = json.loads(path.read_text(encoding='utf-8'))
+        payload = _read(path)
     except (OSError, ValueError):
         return {}
     item = payload.get('item')
@@ -284,8 +313,7 @@ def item_of(key: str) -> Dict[str, object]:
 def save(key: str, edits: Dict[str, object],
          styles: Optional[Dict[int, dict]] = None,
          item: Optional[Dict[str, object]] = None) -> Optional[Path]:
-    """Сохраняет правки предмета. Пишем через временный файл: две вкладки
-    могут сохранять одновременно, и половина файла хуже его отсутствия
+    """Сохраняет правки предмета
 
     ``styles`` - снимки НЕактивных стилей шапки ({индекс: {models, edits,
     image_path}}): у стиля своя модель и свои правки, а мод собирается из
@@ -298,7 +326,12 @@ def save(key: str, edits: Dict[str, object],
     """
     if not key or not (edits or styles):
         return None
+    with lock:
+        return _save(key, edits, styles, item)
 
+
+def _save(key: str, edits: Dict[str, object], styles: Optional[Dict[int, dict]],
+          item: Optional[Dict[str, object]]) -> Optional[Path]:
     folder = _folder(key)
     files_dir = folder / 'files'
     owned = _own_paths(edits or {}, files_dir)
@@ -313,13 +346,8 @@ def save(key: str, edits: Dict[str, object],
     if item:
         payload['item'] = item
     target = folder / 'edits.json'
-    tmp = folder / 'edits.json.tmp'
-    try:
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1),
-                       encoding='utf-8')
-        os.replace(tmp, target)
-    except OSError as exc:
-        logger.warning(f"работа «{key}» не сохранена: {exc}")
+    if not write_json_atomic(target, payload):
+        logger.warning(f"работа «{key}» не сохранена")
         return None
     _sweep(files_dir, {'edits': owned, 'styles': payload.get('styles') or {}})
     return target
@@ -336,7 +364,7 @@ def load(key: str) -> Optional[Dict[str, object]]:
     if not path.is_file():
         return None
     try:
-        payload = json.loads(path.read_text(encoding='utf-8'))
+        payload = _read(path)
     except (OSError, ValueError) as exc:
         logger.warning(f"работа «{key}» не прочитана: {exc}")
         return None
@@ -378,7 +406,7 @@ def styles_of(key: str) -> Dict[int, dict]:
     if not path.is_file():
         return {}
     try:
-        payload = json.loads(path.read_text(encoding='utf-8'))
+        payload = _read(path)
     except (OSError, ValueError):
         return {}
     out: Dict[int, dict] = {}
@@ -396,7 +424,8 @@ def forget(key: str) -> bool:
     folder = work_dir() / key
     if not folder.is_dir():
         return False
-    shutil.rmtree(folder, ignore_errors=True)
+    with lock:
+        shutil.rmtree(folder, ignore_errors=True)
     logger.info(f"работа «{key}» удалена")
     return not folder.exists()
 

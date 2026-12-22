@@ -113,9 +113,36 @@ class OneUnpackTests(unittest.TestCase):
 
     def test_same_model_under_another_key_is_copied(self):
         mds.ensure_decompiled("heavy", self.vpk, ["models/player/heavy.mdl"])
-        got = mds.ensure_decompiled("__player_heavy", self.vpk, ["models/player/heavy.mdl"])
+        got = mds.ensure_decompiled("body", self.vpk, ["models/player/heavy.mdl"])
         self.assertEqual(self.runs, ["heavy"])
         self.assertTrue(os.path.isfile(os.path.join(got.directory, "heavy.qc")))
+        self.assertTrue(decompile_cache.find_cached_qc_for_weapon("body"))
+
+    def test_scene_key_reuses_the_same_model_without_a_copy(self):
+        first = mds.ensure_decompiled("heavy", self.vpk, ["models/player/heavy.mdl"])
+        got = mds.ensure_decompiled("__player_heavy", self.vpk, ["models/player/heavy.mdl"])
+        self.assertEqual((self.runs, got.directory), (["heavy"], first.directory))
+
+    def test_prefetch_runs_together_and_the_scene_takes_the_result(self):
+        models = [(f"__m{i}", [f"models/m{i}.mdl"]) for i in range(3)]
+        together = threading.Barrier(3, timeout=5)      # подряд они бы не встретились
+        plain = self.fake_crowbar
+
+        def crowbar(*args):
+            together.wait()
+            return plain(*args)
+
+        with patch.object(mds, "_extract_and_decompile", crowbar):
+            mds.prefetch(self.vpk, models)
+            time.sleep(0.05)
+            for key, candidates in models:
+                self.assertTrue(mds.ensure_decompiled(key, self.vpk, candidates).cached)
+        self.assertEqual(sorted(self.runs), ["__m0", "__m1", "__m2"])
+
+    def test_prefetch_is_silent_about_errors(self):
+        with patch.object(mds, "ensure_decompiled", side_effect=mds.DecompileError("x")):
+            mds.prefetch(self.vpk, [("__m", ["m.mdl"])])
+            time.sleep(0.05)
 
 
 if __name__ == "__main__":

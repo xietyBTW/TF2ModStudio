@@ -18,6 +18,17 @@ import { still } from './motion.js';
 import { contextMenu } from './menu.js';
 import { fpGroups, chainProgress, stepDone } from './fp-groups.js';
 
+let frameTurn = 0;
+
+/**
+ * Занимает кадр. Возвращает проверку «кадр всё ещё мой»: пока качался OBJ,
+ * могли сменить предмет, раздел или сцену, и опоздавшая модель легла бы поверх
+ */
+export function takeFrame() {
+  const mine = ++frameTurn;
+  return () => mine === frameTurn;
+}
+
 /**
  * Возвращает обычный вид «Вместе»
  *
@@ -525,15 +536,17 @@ export function showSkybox(ev) {
 export async function showFirstPerson(objPath, rig) {
   const w = viewer();
   if (!w) return;
+  const isCurrent = takeFrame();
   try {
     const obj = await (await fetch(api.fileUrl(objPath))).text();
+    if (!isCurrent()) return;
     // Риг до загрузки: сцена уже стоит там, где надо относительно глаза, и
     // центрировать её нельзя - двигается камера
     w.setViewRig(rig);
     w.loadModelFromContent(obj, '', 0, 0, 0, 1, 0);
     say('');
   } catch (err) {
-    sayError(`Не удалось показать сцену: ${err.message}`);
+    if (isCurrent()) sayError(`Не удалось показать сцену: ${err.message}`);
   }
 }
 
@@ -603,6 +616,7 @@ async function showScene(name) {
  * заодно их.
  */
 function markScene(name) {
+  takeFrame();
   work.dataset.scene = name;
   document.querySelectorAll('.half__bar--scenes [data-scene]').forEach(
     (b) => b.classList.toggle('is-active', b.dataset.scene === name));

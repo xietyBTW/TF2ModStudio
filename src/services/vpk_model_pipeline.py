@@ -23,7 +23,7 @@ from src.services.model_service import ModelService
 from src.services import smd_service
 from src.services.smd_service import SMDService
 from src.services.tf2_vpk_extract_service import TF2VPKExtractService
-from src.services.texture_build import panel_extras
+from src.services.texture_build import game_source, panel_extras, style_maps
 from src.data.weapons import WEAPON_MDL_PATHS
 from src.data.item_kinds import kind_of
 from src.data.translations import tr
@@ -307,6 +307,8 @@ class VpkModelPipeline:
                             logger.info(f"Пользователь пропустил замену доп. части: {extra_smd_name}")
                     except Exception as e:
                         logger.error(f"Ошибка при замене доп. части модели {extra_smd_name}: {e}", exc_info=True)
+                        ctx.warn(f"Своя модель части {extra_smd_base} не встала - "
+                                 f"в мод попадёт игровая. ({e})")
             else:
                 logger.debug("Нет callback для замены доп. частей модели, пропускаем")
 
@@ -387,6 +389,7 @@ class VpkModelPipeline:
         from src.services.tf2_paths import build_hat_mdl_candidates
 
         to_build: list = []
+        failed: list = []
         seen = set()
         if use_explicit:
             # Явные пути остальных классов (основной класс уже собран primary-сборкой).
@@ -402,8 +405,10 @@ class VpkModelPipeline:
                         seen.add(norm)
                     else:
                         logger.warning(f"[HAT MULTI] MDL класса не найден в игре, пропуск: {norm}")
-                except Exception:
-                    continue
+                        failed.append(_cls_of(norm) or Path(norm).stem)
+                except Exception as exc:
+                    logger.warning(f"[HAT MULTI] {norm}: {exc}", exc_info=True)
+                    failed.append(_cls_of(norm) or Path(norm).stem)
         else:
             # Legacy %s: один существующий MDL на класс (исключая уже собранный)
             built_cls = _cls_of(built_mdl_path or '')
@@ -419,8 +424,6 @@ class VpkModelPipeline:
                 except Exception:
                     continue
 
-        if not to_build:
-            return
         logger.info(
             f"[HAT MULTI] доп. классы для замены модели: "
             f"{[(_cls_of(p) or Path(p).stem) for p in to_build]}"
@@ -441,8 +444,7 @@ class VpkModelPipeline:
 
                 qc_p = mds.decompile_into(wk, tf2_misc_vpk, [mdl_rel], str(decomp_d))
                 if not qc_p or not os.path.exists(qc_p):
-                    logger.warning(f"[HAT MULTI] {cls}: QC не найден")
-                    continue
+                    raise FileNotFoundError("QC file not found")
 
                 # Вставляем геометрию пользователя в reference SMD ЭТОГО класса
                 # (скелет/кости - класса, иначе bonemerge съедет). Без своей
@@ -452,8 +454,7 @@ class VpkModelPipeline:
                     ref_smd = VpkModelPipeline._find_decompiled_reference_smd(
                         qc_p, wk, decomp_d)
                     if not ref_smd:
-                        logger.warning(f"[HAT MULTI] {cls}: reference SMD не найден - пропуск")
-                        continue
+                        raise FileNotFoundError("reference SMD not found")
                     SMDService.replace_model_sections(
                         replace_model_smd_path, ref_smd, ref_smd,
                         keep_user_materials=keep_user_materials, qc_path=qc_p,
@@ -485,10 +486,14 @@ class VpkModelPipeline:
                 ModelService.copy_compiled_models_to_vpkroot(_sub, qc_p)
                 logger.info(f"[HAT MULTI] модель класса {cls or wk} собрана и добавлена в мод")
             except Exception as exc:
+                failed.append(cls or wk)
                 logger.warning(
                     f"[HAT MULTI] класс {cls}: ошибка сборки модели - класс останется "
                     f"с оригинальной моделью: {exc}", exc_info=True
                 )
+        if failed:
+            ctx.warn(f"На этих классах шапка останется игровой: {', '.join(failed)}. "
+                     "Их модели не собрались, причина в журнале")
 
     @staticmethod
     def _class_part_materials(ctx, part_specs, source_qc, qc_p, known, label,
@@ -555,6 +560,9 @@ class VpkModelPipeline:
         written = dict(written_textures or {})
         # Свои картинки открытого стиля уже в моде, игровые копии не в счёт
         materials = ctx.vpkroot_dir / "materials"
+        read_texture = game_source.texture_reader(
+            ctx.vpkroot_dir, [textures_vpk, tf2_misc_vpk])
+        failed: list = []
         for vtf in materials.rglob("*.vtf"):
             if hashlib.sha1(vtf.read_bytes()).hexdigest() not in ctx.game_textures:
                 written.setdefault(texture_slot_key(
@@ -564,21 +572,22 @@ class VpkModelPipeline:
             replace_smd = entry.get('replace_smd')
             keep_mat = bool(entry.get('keep_materials'))
             img = entry.get('vtf_path') or entry.get('image_path')
+            mapped: set = set()
             # Стиль-черновик собирается одной своей текстурой: материалы
             # частей переносит только сборка открытого стиля. Молча терять их
             # нельзя - человек их делал
             if entry.get('part_materials'):
                 ctx.warn("Свои материалы частей неоткрытого стиля в мод не попали: "
                          "их собирает только открытый стиль")
-            for mdl_rel in (entry.get('mdl_paths') or []):
+            # Одна модель стиля бывает общей на все девять классов
+            for mdl_rel in dict.fromkeys(entry.get('mdl_paths') or []):
                 mdl_norm = game_path(mdl_rel)
                 if not mdl_norm:
                     continue
                 wk = Path(mdl_norm).stem
                 try:
                     if not TF2VPKExtractService.check_mdl_exists(tf2_misc_vpk, mdl_norm):
-                        logger.warning(f"[HAT STYLE] MDL стиля не найден в игре, пропуск: {mdl_norm}")
-                        continue
+                        raise FileNotFoundError(f"style MDL not in the game: {mdl_norm}")
                     emit_sub(-1, tr(language, 'build_sub_style_model', name=wk))
                     st_root = ctx.temp_dir / f"hatstyle_{wk}"
                     decomp_d = st_root / "decompile"
@@ -587,15 +596,13 @@ class VpkModelPipeline:
 
                     qc_p = mds.decompile_into(wk, tf2_misc_vpk, [mdl_norm], str(decomp_d))
                     if not qc_p or not os.path.exists(qc_p):
-                        logger.warning(f"[HAT STYLE] {wk}: QC не найден")
-                        continue
+                        raise FileNotFoundError("QC file not found")
 
                     # Имя текстуры и cdmaterials стиля - ДО патча console\
                     tex_name = ModelBuildService.extract_texturegroup_filename(qc_p)
                     cdmat0 = ModelBuildService.extract_cdmaterials_path_from_qc(qc_p)
                     if not tex_name or not cdmat0:
-                        logger.warning(f"[HAT STYLE] {wk}: нет texturegroup/cdmaterials - пропуск")
-                        continue
+                        raise ValueError("no texturegroup or cdmaterials in QC")
 
                     # Замена геометрии стиля (если пользователь загрузил свою модель)
                     if replace_smd and os.path.exists(replace_smd):
@@ -607,7 +614,7 @@ class VpkModelPipeline:
                             if keep_mat:
                                 ModelBuildService.define_missing_bones(qc_p, ref_smd)
                         else:
-                            logger.warning(f"[HAT STYLE] {wk}: reference SMD не найден - геометрия оригинала")
+                            ctx.warn(f"Своя модель стиля {wk} не встала - в мод попадёт игровая")
 
                     # Патчим cdmaterials в папку обхода и компилируем
                     ModelBuildService.patch_qc_file(qc_p, bypass_prefix)
@@ -623,6 +630,7 @@ class VpkModelPipeline:
                     for part in materials_rel.split('/'):
                         vtf_dir = vtf_dir / part
                     before = {p.stem.lower() for p in vtf_dir.glob('*.vtf')}
+                    shared = {p.stem.lower() for p in vtf_dir.glob('*.vmt')}
                     count = VpkModelPipeline._write_style_textures(
                         qc_p, entry, img, tex_name, vtf_dir, base_vmt_path,
                         patched_cd, size, format_type, flags, vtf_options,
@@ -641,13 +649,20 @@ class VpkModelPipeline:
                     kept = VpkModelPipeline.keep_untouched_materials(
                         qc_p, [cdmat0], vtf_dir, textures_vpk, tf2_misc_vpk,
                         str(st_root / "orig_vmt"))
+                    style_maps.apply_style_maps(
+                        entry, tex_name, img, vtf_dir, patched_cd, size, read_texture,
+                        st_root, shared, mapped, ctx.warn)
                     logger.info(f"[HAT STYLE] стиль {wk}: своих текстур {count}, "
                                 f"игровых материалов {kept}")
                 except Exception as exc:
+                    failed.append(wk)
                     logger.warning(
                         f"[HAT STYLE] {wk}: ошибка сборки стиля - пропуск: {exc}",
                         exc_info=True,
                     )
+        if failed:
+            ctx.warn(f"Эти модели стилей останутся игровыми: {', '.join(failed)}. "
+                     "Они не собрались, причина в журнале")
 
     @staticmethod
     def keep_untouched_materials(

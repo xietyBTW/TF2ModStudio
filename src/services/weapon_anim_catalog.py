@@ -50,6 +50,7 @@ from enum import Enum
 from typing import Dict, List, Mapping, Optional
 
 from src.data import viewmodel_anims
+from src.services import mdl_anims
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -127,7 +128,8 @@ class AnimSequence:
 
     @property
     def exists(self) -> bool:
-        return bool(self.smd_path) and os.path.isfile(self.smd_path)
+        """SMD есть. У модели, прочитанной без Crowbar, он пишется здесь же"""
+        return bool(self.smd_path) and mdl_anims.ensure_smd(self.smd_path)
 
 
 @dataclass(frozen=True)

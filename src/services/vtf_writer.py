@@ -5,17 +5,20 @@
 форматам): версия 7.3, мипмапы усреднением 2x2 до 1x1, превью в DXT1 не
 больше 16x16, reflectivity как среднее (c/255)^2.2, флаги альфы по формату.
 Сжатие DXT делает libsquish внутри srctools, он отпускает GIL, поэтому
-VtfJobs жмёт текстуры параллельно в потоках
+VtfJobs жмёт текстуры параллельно, а большой кадр ещё и режется на полосы
 
 16-битные HDR-форматы srctools писать не умеет, их пишет VTFLib без мипмапов
 """
 
 import io
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 from PIL import Image
+from srctools import vtf as srctools_vtf
 from srctools.vtf import VTF, Frame, ImageFormats, VTFFlags
 
 from src.services.vtflib_wrapper import VTFLib, VTFImageFormat, VTFImageFlags
@@ -39,6 +42,39 @@ _EIGHT_BIT_ALPHA = frozenset({
     "DXT3", "DXT5", "RGBA8888", "ABGR8888", "ARGB8888", "BGRA8888", "BGRA4444",
     "IA88", "A8", "UVWQ8888", "UVLX8888", "RGBA16161616F", "RGBA16161616",
 })
+
+
+#: Кадр мельче не окупает раздачу по потокам
+_MIN_STRIPED_PIXELS = 256 * 256
+_WORKERS = os.cpu_count() or 4
+# Общий на все текстуры: свой у каждой плодил бы потоки сверх числа ядер
+_pool = ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="dxt")
+
+
+def _encode(fmt: ImageFormats, pixels, width: int, height: int) -> bytes:
+    """Кадр в байты формата. Блоки DXT 4x4 друг от друга не зависят, поэтому
+    полосы дают те же байты, что и кадр целиком"""
+    def strip(top: int, bottom: int) -> bytearray:
+        out = bytearray(fmt.frame_size(width, bottom - top))
+        part = pixels[top * width * 4:bottom * width * 4]
+        srctools_vtf._format_funcs.save(fmt, part, out, width, bottom - top)
+        return out
+
+    if not fmt.is_compressed or width * height < _MIN_STRIPED_PIXELS or height % 4:
+        return strip(0, height)
+    rows = height // 4
+    count = min(_WORKERS, rows)
+    edges = [rows * i // count * 4 for i in range(count + 1)]
+    return b"".join(_pool.map(strip, edges[:-1], edges[1:]))
+
+
+class _StripedVTF(VTF):
+    """VTF из одного кадра с мипами, которые сжимаются полосами"""
+
+    def _write_highres(self, file) -> None:
+        for mip in reversed(range(self.mipmap_count)):
+            frame = self._frames[0, 0, mip]
+            file.write(_encode(self.format, frame._data, frame.width, frame.height))
 
 
 def alpha_flags(fmt: str) -> int:
@@ -108,11 +144,12 @@ def write_vtf(image: Image.Image, out_file, fmt: str, flags: int = 0, *,
         return
 
     width, height = rgba.size
-    vtf = VTF(width, height, VERSION if thumbnail else VERSION_NO_THUMB,
-              fmt=getattr(ImageFormats, fmt),
-              flags=VTFFlags(flags), bump_scale=bump_scale,
-              ref=reflectivity(rgba) if with_reflectivity else (1, 1, 1),
-              thumb_fmt=ImageFormats.DXT1 if thumbnail else ImageFormats.NONE)
+    vtf = _StripedVTF(
+        width, height, VERSION if thumbnail else VERSION_NO_THUMB,
+        fmt=getattr(ImageFormats, fmt),
+        flags=VTFFlags(flags), bump_scale=bump_scale,
+        ref=reflectivity(rgba) if with_reflectivity else (1, 1, 1),
+        thumb_fmt=ImageFormats.DXT1 if thumbnail else ImageFormats.NONE)
     # Цепочка до 1x1 и у неквадратных, как у VTFCmd и у всех стоковых текстур.
     # srctools заводит кадры только до 1 пикселя по меньшей стороне, остальные
     # добавляем сами

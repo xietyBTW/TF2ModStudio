@@ -13,6 +13,7 @@ import threading
 from typing import List
 
 import numpy as np
+from PIL import Image
 
 #: Сколько последних нанесённых раскрасок держать сверху списка
 RECENT = 5
@@ -21,7 +22,6 @@ RECENT_KEY = 'warpaint_recent'
 
 def thumb(defs, kit_id: int, item_id: int, loader, out_dir: str, size: int = 64) -> str:
     """PNG миниатюры (путь) или '' - рецепта у этой пары нет"""
-    from PIL import Image
 
     from src.data.paintkit_defs import find_item
     from src.services.paintkit_compositor import PaintkitCompositor
@@ -34,12 +34,17 @@ def thumb(defs, kit_id: int, item_id: int, loader, out_dir: str, size: int = 64)
     if recipe is None:
         return ''
     rgb = np.ascontiguousarray(PaintkitCompositor(loader, size, 'red').compose(recipe, seed=0)[..., :3])
-    os.makedirs(out_dir, exist_ok=True)
-    # Через временный файл: две строки могут попросить одну миниатюру разом
+    save_whole(rgb, out)
+    return out
+
+
+def save_whole(rgb: np.ndarray, out: str) -> None:
+    """Картинка целиком или никак: её могут просить два потока разом, и второй
+    прочёл бы недописанную"""
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     tmp = f'{out}.{os.getpid()}.{threading.get_ident()}.tmp'
     Image.fromarray(rgb, 'RGB').save(tmp, format='PNG')
     os.replace(tmp, out)
-    return out
 
 
 def recent(raw) -> List[int]:

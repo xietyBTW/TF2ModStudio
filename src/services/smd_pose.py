@@ -239,6 +239,16 @@ def transform_point(m: Mat, p: Sequence[float]) -> Tuple[float, float, float]:
             m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11])
 
 
+def quat_matrix(quat: Sequence[float]) -> np.ndarray:
+    """Кватернион (x, y, z, w) -> матрица поворота 3x3, как у three.js и glTF"""
+    x, y, z, w = quat
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+
+
 def transform_dir(m: Mat, v: Sequence[float]) -> Tuple[float, float, float]:
     return (m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
             m[4] * v[0] + m[5] * v[1] + m[6] * v[2],

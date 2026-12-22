@@ -38,6 +38,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from src.services import smd_pose
 from src.shared.logging_config import get_logger
 from src.shared.paths import install_dir
 
@@ -604,17 +605,10 @@ def _gltf_buffer(desc: dict, base_dir: str, glb_bin: Optional[bytes]) -> bytes:
 def _gltf_node_matrix(node: dict) -> np.ndarray:
     if 'matrix' in node:
         return np.array(node['matrix'], np.float64).reshape(4, 4).T   # column-major
-    t = node.get('translation', [0, 0, 0])
-    x, y, z, w = node.get('rotation', [0, 0, 0, 1])       # x y z w
-    s = node.get('scale', [1, 1, 1])
-    rot = np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-    ])
     m = np.eye(4)
-    m[:3, :3] = rot * np.array(s, np.float64)[None, :]
-    m[:3, 3] = t
+    m[:3, :3] = (smd_pose.quat_matrix(node.get('rotation', [0, 0, 0, 1]))
+                 * np.array(node.get('scale', [1, 1, 1]), np.float64)[None, :])
+    m[:3, 3] = node.get('translation', [0, 0, 0])
     return m
 
 

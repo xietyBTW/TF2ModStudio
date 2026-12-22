@@ -180,18 +180,6 @@ class HatItem:
                       + self.classes_str).lower()
         return all(w in searchable for w in query_words)
 
-    def relevance(self, query_words: List[str]) -> int:
-        """Оценка релевантности (меньше - выше в списке)."""
-        name_lower = self.name.lower()
-        q = " ".join(query_words)
-        if name_lower == q:
-            return 0
-        if name_lower.startswith(q):
-            return 1
-        if q in name_lower:
-            return 2
-        return 3
-
 
 # Куда надевается
 

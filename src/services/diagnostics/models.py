@@ -68,10 +68,6 @@ class DiagnosticReport:
         return [f for f in self.findings if f.severity is Severity.WARNING]
 
     @property
-    def has_errors(self) -> bool:
-        return any(f.severity is Severity.ERROR for f in self.findings)
-
-    @property
     def is_healthy(self) -> bool:
         """True, если нет ни ошибок, ни предупреждений"""
         return not any(

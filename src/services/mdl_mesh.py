@@ -19,7 +19,7 @@ import os
 import re
 import struct
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, List, Tuple
+from typing import Dict, Iterator, List, Sequence, Tuple
 
 from src.shared.logging_config import get_logger
 

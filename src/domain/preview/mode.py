@@ -62,7 +62,3 @@ class PreviewState:
     @property
     def is_skybox(self) -> bool:
         return self.mode == PreviewMode.SKYBOX
-
-    @property
-    def is_first_person(self) -> bool:
-        return self.mode == PreviewMode.FIRST_PERSON

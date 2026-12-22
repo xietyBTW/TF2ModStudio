@@ -339,15 +339,8 @@ def hat_vtf_paths(weapon_key: str) -> list:
     """
     mdl = game_path(weapon_key)
     if "%s" in mdl:
-        mdl_candidates = []
         # Подрывник в путях - `demo` (tf2_classes)
-        for cls in PROBE_TOKENS:
-            try:
-                v = mdl % cls
-            except (TypeError, ValueError):
-                v = mdl.replace("%s", cls)
-            if v not in mdl_candidates:
-                mdl_candidates.append(v)
+        mdl_candidates = [mdl.replace("%s", cls) for cls in PROBE_TOKENS]
     else:
         mdl_candidates = [mdl]
 

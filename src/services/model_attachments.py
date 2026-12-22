@@ -322,13 +322,6 @@ def root_bone_from_qc(qc_path: str) -> Optional[Attachment]:
                       angles=matrix_angles(world))
 
 
-def list_decompiled_models() -> List[Tuple[str, str]]:
-    """Модели, уже разобранные Crowbar: [(подпись, путь к QC)], по алфавиту"""
-    out = [(m["label"], m["qc"]) for m in list_decompiled_models_meta()]
-    out.sort(key=lambda pair: pair[0].lower())
-    return out
-
-
 #: Памятка списка моделей кэша: {папка записи: {stamp, smd, mdl}}. Лежит в
 #: самом кэше и уходит вместе с ним
 _MODELS_MEMO = "_models.json"

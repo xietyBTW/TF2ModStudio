@@ -23,11 +23,11 @@ from __future__ import annotations
 
 import hashlib
 import os
-import threading
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
+from src.services import paintkit_thumbs
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -235,11 +235,7 @@ def _look_swatch(recipe: dict, value: int, loader, out_dir: str, key: str) -> Di
 
         rgb = np.ascontiguousarray(
             PaintkitCompositor(load, size, 'red').compose(recipe, seed=0)[..., :3])
-        os.makedirs(out_dir, exist_ok=True)
-        # Через временный файл: «Перемешать» и «Настроить» спрашивают
-        # раскладку разом, и второй прочёл бы недописанную плитку
-        tmp = f'{out}.{os.getpid()}.{threading.get_ident()}.tmp'
-        Image.fromarray(rgb, 'RGB').save(tmp, format='PNG')
-        os.replace(tmp, out)
+        # «Перемешать» и «Настроить» спрашивают раскладку разом
+        paintkit_thumbs.save_whole(rgb, out)
     mean = rgb.reshape(-1, 3).astype(np.float32).mean(axis=0)
     return {'swatch': out, 'color': '#' + ''.join(f'{int(v):02x}' for v in mean)}

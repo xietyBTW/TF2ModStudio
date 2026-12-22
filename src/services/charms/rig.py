@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from src.services import smd_pose
 from src.services.charms import hangers, meshes, pendants, physics
 from src.services.charms.model import Charm
 
@@ -122,13 +123,9 @@ def _add_charm(rig: Rig, index: int, charm: Charm, mount: Mount, model=None) -> 
 
 
 def placement(at, quat, size: float) -> np.ndarray:
-    """T(at) * R(quat) * S(size); кватернион (x, y, z, w), как у three.js"""
-    x, y, z, w = quat
-    r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                  [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                  [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    """T(at) * R(quat) * S(size)"""
     out = np.eye(4)
-    out[:3, :3] = r * size
+    out[:3, :3] = smd_pose.quat_matrix(quat) * size
     out[:3, 3] = at
     return out
 

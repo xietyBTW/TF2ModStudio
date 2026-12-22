@@ -176,19 +176,6 @@ def prop_scene(mdl_path: str, tf2_root: str, tf2_class: str) -> str:
     return _with_prop_scene.get((found[0], tf2_class.lower()), '') if found else ''
 
 
-def keeps_weapon(mdl_path: str, tf2_root: str, tf2_class: str) -> bool:
-    """Остаётся ли в руках активное оружие - см. `prop_scene`"""
-    return bool(prop_scene(mdl_path, tf2_root, tf2_class))
-
-
-def classes_for(mdl_path: str, tf2_root: str) -> List[str]:
-    """Кто может играть эту насмешку. Порядок - как у классов в игре"""
-    from src.data.viewmodel_anims import CLASS_MODEL_STEM
-
-    found = uses(mdl_path, tf2_root)
-    return [cls for cls in CLASS_MODEL_STEM if cls in found]
-
-
 def class_from_prop(mdl_path: str) -> str:
     """
     Класс по имени файла реквизита: `…_scout.mdl` - насмешка скаута

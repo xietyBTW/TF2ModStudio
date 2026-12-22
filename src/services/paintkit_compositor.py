@@ -170,9 +170,6 @@ class Transform:
         return (self.rotation == 0 and self.translate_u == 0 and self.translate_v == 0
                 and self.scale == 1 and not self.flip_u and not self.flip_v)
 
-    def is_identity_levels(self) -> bool:
-        return self.black == 0 and self.white == 1 and self.gamma == 1
-
     def matrix(self) -> np.ndarray:
         """UV-матрица 2×3: R·S·(uv + T) - порядок Source"""
         rad = math.radians(self.rotation)

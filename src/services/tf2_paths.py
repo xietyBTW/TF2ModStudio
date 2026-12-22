@@ -322,14 +322,7 @@ def build_hat_mdl_candidates(mdl_rel: str) -> list:
 
     # 1. %s -> классы
     if "%s" in norm:
-        base = []
-        for cls in _TF2_CLASSES:
-            try:
-                v = norm % cls
-            except (TypeError, ValueError):
-                v = norm.replace("%s", cls)
-            if v not in base:
-                base.append(v)
+        base = [norm.replace("%s", cls) for cls in _TF2_CLASSES]
     else:
         base = [norm]
 

@@ -33,7 +33,10 @@ function compile(map) {
   const out = [];
   for (const [from, to] of map) {
     if (!from.includes('{}')) continue;
-    out.push([new RegExp('^' + from.split('{}').map(escapeRx).join('(.*?)') + '$', 's'),
+    // Счётчик («{} из {}», «{} с») без единого слова подошёл бы и к чужому
+    // имени: «Дубина из ада» становилась «Дубина of ада»
+    const hole = /[а-яё]{3}/i.test(from) ? '(.*?)' : '([\\d\\s.,-]+)';
+    out.push([new RegExp('^' + from.split('{}').map(escapeRx).join(hole) + '$', 's'),
               to, from.length]);
   }
   // Длинные шаблоны - первыми. «Записей: {}» подходит и к «Записей: 400 из 869
@@ -99,13 +102,15 @@ function walk(node, map, rules) {
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return;
   if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
-  for (const attr of ATTRS) {
-    const value = node.getAttribute(attr);
-    if (!value) continue;
-    const out = lookup(value, map, rules);
-    if (out !== value) node.setAttribute(attr, out);
-  }
+  for (const attr of ATTRS) walkAttr(node, attr, map, rules);
   for (const child of node.childNodes) walk(child, map, rules);
+}
+
+function walkAttr(node, attr, map, rules) {
+  const value = node.getAttribute(attr);
+  if (!value) return;
+  const out = lookup(value, map, rules);
+  if (out !== value) node.setAttribute(attr, out);
 }
 
 //: Словарь поставлен: повторные вызовы (сохранение настроек зовёт applyLook
@@ -122,12 +127,14 @@ export function useDict(map) {
   dict = new Map(Object.entries(map || {}));
   patterns = compile(dict);
   if (dict.size) walk(document.body, dict, patterns);
-  // Смотрим только за ДОБАВЛЕННЫМИ узлами: правку текста, которую делает сам
-  // обход, наблюдатель не видит, и зацикливания нет
+  // Текст смотрим только у ДОБАВЛЕННЫХ узлов: правку, которую делает сам
+  // обход, наблюдатель не видит, и зацикливания нет. Подсказку меняют и на
+  // живом узле, её перевод словарь уже не узнает и второй раз не тронет
   new MutationObserver((records) => {
     if (!dict.size) return;
     for (const rec of records) {
+      if (rec.type === 'attributes') walkAttr(rec.target, rec.attributeName, dict, patterns);
       for (const node of rec.addedNodes) walk(node, dict, patterns);
     }
-  }).observe(document.body, { childList: true, subtree: true });
+  }).observe(document.body, { childList: true, subtree: true, attributeFilter: ATTRS });
 }

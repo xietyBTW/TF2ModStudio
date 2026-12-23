@@ -28,6 +28,7 @@ _DICT = {
     "{} нет в игре": "{} is not in the game",
     "Не найдена игровая текстура '{}' - фиолет.": "Game texture '{}' not found - purple.",
     "VPK файл: {}": "VPK file: {}",
+    "{} из {}": "{} of {}",
 }
 
 _CASES = [
@@ -41,6 +42,9 @@ _CASES = [
     # маркер «- » на месте
     ("VPK successfully created: a.vpk\n\nWarnings:\n- Не найдена игровая текстура 'x' - фиолет.",
      "VPK successfully created: a.vpk\n\nWarnings:\n- Game texture 'x' not found - purple."),
+    # Счётчик переводится, имя с тем же предлогом - нет
+    ("12 из 1 480", "12 of 1 480"),
+    ("Дубина из ада", "Дубина из ада"),
     ("Готово\n  • VPK файл: tf2_misc_dir.vpk", "Done\n  • VPK file: tf2_misc_dir.vpk"),
 ]
 

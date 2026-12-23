@@ -135,7 +135,7 @@ Open **Parameters** and tick **Normal Map** in the **Options** column. The relie
 | **Invert** | Light becomes recessed and dark becomes raised. |
 | **Replace the original relief** | Appears when the item already has a normal map in the game. By default your relief is laid on top of the game's one, and the game's alpha channel, which often holds the gloss mask, is kept. Tick this to drop the game's relief and use only yours. |
 
-The normal map follows the per-texture settings, so different materials can have different strength. If the texture is a GIF, the relief is animated together with it.
+The normal map follows the per-texture settings, so different materials can have different strength. RED and BLU get relief from their own pictures, and a side you left as in the game stays without it. If the texture is a GIF, the relief is animated together with it.
 
 Without your own image the relief is built from the game texture, so you can add depth to a stock look as well.
 

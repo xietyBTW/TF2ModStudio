@@ -148,6 +148,9 @@ class SuggestVpkNameTests(unittest.TestCase):
         self.assertEqual(
             suggest_vpk_name('hat', 'models/player/items/pyro/hood.mdl'),
             'hood_mod.vpk')
+        self.assertEqual(
+            suggest_vpk_name('hat', 'models/x/bak_teufort_knight_%s.mdl'),
+            'bak_teufort_knight_mod.vpk')
         self.assertEqual(suggest_vpk_name('skybox', 'sky_harvest_01'),
                          'sky_harvest_01_mod.vpk')
 

@@ -195,6 +195,18 @@ def test_blu_multi_textures_by_cdmaterials_player_folder_and_names_only():
         assert raw["scout_eyes"] == (None, "scout_eyes_b")
 
 
+def test_blu_multi_ignores_the_row_made_for_the_hands_beside():
+    """Часы в обеих строках одни: вторая строка есть только ради рук шпиона"""
+    qc = QC_CD + ('$texturegroup "skinfamilies"\n{\n'
+                  '\t{ "v_watch" "spy_hands_red" }\n\t{ "v_watch" "spy_hands_blue" }\n}\n')
+    files = {f"{CD}/v_watch.vtf": _png("watch"), f"{CD}/spy_hands_blue.vtf": _png("hands")}
+    with TemporaryDirectory() as tmp:
+        w = _worker(tmp, files, weapon_key="v_watch", mode="spy_v_watch", qc=qc)
+        assert w._extract_blu_multi_textures_via_qc(["v_watch", "watch_fg"]) == {}
+        assert set(w._extract_blu_multi_textures_via_qc(["v_watch", "spy_hands_red"])) == {
+            "v_watch", "spy_hands_red"}
+
+
 # Одна текстура оружия
 
 def test_weapon_texture_from_standard_paths_and_blu_by_suffix():

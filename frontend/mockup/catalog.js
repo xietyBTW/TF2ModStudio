@@ -239,7 +239,8 @@ async function choose(button, item) {
 export async function openItem(item) {
   document.querySelector('.title__name').textContent = item.name;
   document.querySelector('.title__meta').textContent =
-    [item.label ?? item.key, item.cls].filter(Boolean).join(' · ');
+    // `%s` в имени модели стоит на месте класса, человеку он не нужен
+    [String(item.label ?? item.key ?? '').replace(/_%s|%s_/, ''), item.cls].filter(Boolean).join(' · ');
   closeCat();
   // Ключ предмета нужен имени VPK: у косметики режим «hat» на всём разделе,
   // а модель у каждой шапки своя (см. suggest_vpk_name)

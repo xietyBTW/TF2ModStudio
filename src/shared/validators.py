@@ -83,6 +83,8 @@ def suggest_vpk_name(mode: str, key: str = '') -> str:
         return ''
     base = str(key or mode).replace('\\', '/').rsplit('/', 1)[-1]
     base = base.rsplit('.', 1)[0] if '.' in base else base
+    # У шапки с моделью под каждый класс на месте класса стоит подстановка
+    base = base.replace('_%s', '').replace('%s_', '')
     for prefix in ('c_', 'v_', 'w_'):
         if base.startswith(prefix):
             base = base[len(prefix):]

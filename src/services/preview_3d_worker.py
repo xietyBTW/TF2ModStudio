@@ -755,6 +755,11 @@ class Preview3DWorker(BaseWorker):
         except Exception as exc:
             logger.warning(f"[3D] _extract_blu_multi_textures_via_qc: {exc}", exc_info=True)
 
+        # У часов вторая строка скинов есть только ради рук шпиона рядом:
+        # сами они в обеих строках одни, и синяя картинка в мод не попадала
+        if all(qc_skin_parser.is_shared_column(red.lower(), blu)
+               for red, (_png, blu) in result.items()):
+            return {}
         return result
 
     def _extract_fixed_extra_textures(self) -> dict:

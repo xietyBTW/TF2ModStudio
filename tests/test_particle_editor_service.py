@@ -1307,7 +1307,7 @@ def test_editor_reference_gets_preview_list_and_all_game_materials(tmp_path, mon
     seen = {}
     monkeypatch.setattr(ParticleEditorService, "param_reference",
                         classmethod(lambda cls, root, **kw: seen.update(kw) or {}))
-    res = s.particles.particle_param_reference("", True, "en", {"renderers": ["x"]})
+    res = s.particles.particle_param_reference(True, "en", {"renderers": ["x"]})
     assert "path" in res
     assert seen["supported"] == {"renderers": ["x"]}
     assert seen["materials"] == ["effects/a.vmt"]

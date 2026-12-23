@@ -66,6 +66,11 @@ def _cleanup_stale_temp() -> None:
         n = cleanup_stale_temp_artifacts(max_age_hours=0)
         if n:
             logger.info(f"Очищено {n} черновиков прошлых запусков из %TEMP%")
+        # Запас превью ужимается после 32 МБ новых записей за запуск, и у
+        # коротких сеансов рос без предела
+        from src.services import decompile_cache, preview_disk_cache
+        preview_disk_cache.trim()
+        decompile_cache.drop_leftovers()
 
     threading.Thread(target=sweep, daemon=True, name="temp-sweep").start()
 

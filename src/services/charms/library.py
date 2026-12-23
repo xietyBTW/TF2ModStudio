@@ -22,6 +22,7 @@ from typing import Any, Dict, List
 import numpy as np
 
 from src.services import mesh_import_service as mi
+from src.shared.file_utils import write_bytes_atomic
 from src.shared.logging_config import get_logger
 from src.shared.paths import data_dir
 
@@ -62,10 +63,13 @@ def add(path: str) -> Dict[str, Any]:
                                    materials)
         from src.services.charms import thumb
         thumb.draw(pendant).save(tmp / _THUMB)
-        (tmp / _META).write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         target = library_dir() / entry_id
         if not (target / _META).is_file():
             shutil.copytree(tmp, target, dirs_exist_ok=True)
+            # Последним: по нему брелок попадает в список, и недокопированный
+            # туда не встанет
+            write_bytes_atomic(target / _META,
+                               json.dumps(meta, ensure_ascii=False).encode("utf-8"))
         else:
             _set_hidden(target, False)
         return _entry(target)

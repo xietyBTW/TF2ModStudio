@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, List
 
 from src.services import work_store
+from src.shared.file_utils import write_bytes_atomic
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -67,18 +68,19 @@ def save_textures(pcf, pcf_path: str) -> None:
 
     folder = textures_dir(pcf_path)
     files = active_custom_files(pcf)
-    keep = {rel.lower() for rel in files}
-    if folder.is_dir():
-        for old in folder.rglob('*'):
-            if old.is_file() and old.relative_to(folder).as_posix().lower() not in keep:
-                old.unlink()
     for rel, data in files.items():
         dest = folder / rel
         if not _inside(folder, dest):
             logger.warning(f"Своя текстура {rel} вне папки файла, не сохранена")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data)
+        write_bytes_atomic(dest, data)
+    # После записи: на полном диске прежние текстуры ещё нужны
+    keep = {rel.lower() for rel in files}
+    if folder.is_dir():
+        for old in list(folder.rglob('*')):
+            if old.is_file() and old.relative_to(folder).as_posix().lower() not in keep:
+                old.unlink()
 
 
 def load_textures(pcf, pcf_path: str) -> None:

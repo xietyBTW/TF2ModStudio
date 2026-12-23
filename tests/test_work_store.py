@@ -230,7 +230,7 @@ class WorkStoreTests(unittest.TestCase):
         source = self._texture()
         work_store.save(self.key, {'textures': {'red': {'mat': source}}})
         files = Path(self._tmp.name) / 'work' / self.key / 'files'
-        with patch.object(Path, 'write_text', side_effect=OSError('диск полон')):
+        with patch('src.shared.file_utils.write_bytes_atomic', side_effect=OSError('диск полон')):
             self.assertIsNone(
                 work_store.save(self.key, {'force_team': True}))
         self.assertEqual([f.name for f in files.iterdir()], ['skin.png'])

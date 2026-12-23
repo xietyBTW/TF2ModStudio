@@ -252,6 +252,8 @@ export const EN = {
   'Отложенные правки вернулись': 'The edits you set aside are back',
   'Прежние правки предмета отложены, их вернёт кнопка «Вернуть правки»': 'Your earlier edits are set aside, the “Restore edits” button brings them back',
   'Правки удалены': 'Edits deleted',
+  'Правка не записалась на диск и пропадёт при выходе. Проверьте свободное место': 'The edit was not written to disk and will be lost on exit. Check the free space',
+  'Настройки не записаны на диск: проверьте, есть ли место и доступ к папке данных': 'The settings were not written to disk: check the free space and access to the data folder',
 
   // Сборка
   'Разрешение': 'Resolution',

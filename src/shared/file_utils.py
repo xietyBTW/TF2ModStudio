@@ -85,26 +85,41 @@ def replace_busy(tmp: Path, path: Path) -> None:
             time.sleep(0.05)
 
 
-def write_json_atomic(path: str | Path, data) -> bool:
-    """JSON целиком или никак: читатель не застанет полфайла. Черновик со
-    своим именем, потому что рядом бывает открыт второй процесс (dev-сервер).
-    False - записать не вышло"""
+def write_bytes_atomic(path: str | Path, data: bytes) -> None:
+    """Файл целиком или никак: на полном диске и при обрыве питания остаётся
+    прежний. Черновик со своим именем, потому что рядом бывает открыт второй
+    процесс (dev-сервер)"""
     import contextlib
-    import json
     import uuid
+
+    path = Path(path)
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        with open(tmp, 'wb') as f:
+            f.write(data)
+            f.flush()
+            # Без этого Windows переименовывает раньше, чем пишет содержимое:
+            # после обрыва питания файл на месте, но из одних нулей
+            os.fsync(f.fileno())
+        replace_busy(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+
+
+def write_json_atomic(path: str | Path, data) -> bool:
+    """JSON целиком или никак. False - записать не вышло"""
+    import json
 
     path = Path(path)
     # До открытия файла: несериализуемые данные не оставят черновик на диске
     text = json.dumps(data, ensure_ascii=False)
-    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
-        tmp.write_text(text, encoding="utf-8")
-        replace_busy(tmp, path)
+        write_bytes_atomic(path, text.encode('utf-8'))
         return True
     except OSError as exc:
         logger.warning(f"{path.name} не записан: {exc}")
-        with contextlib.suppress(OSError):
-            tmp.unlink(missing_ok=True)
         return False
 
 

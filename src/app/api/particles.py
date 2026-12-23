@@ -377,10 +377,10 @@ def export_particles_vpk(name: str = 'particles_mod.vpk',
 
 
 @endpoint
-def particle_param_reference(path: str = '', for_ai: bool = False,
+def particle_param_reference(for_ai: bool = False,
                              supported: Optional[dict] = None) -> Dict[str, object]:
     from src.app.session import session
-    return session().particles.particle_param_reference(path, for_ai, _lang(),
+    return session().particles.particle_param_reference(for_ai, _lang(),
                                                         supported)
 
 

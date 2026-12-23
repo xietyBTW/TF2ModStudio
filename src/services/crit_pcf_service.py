@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.services.tf2_paths import TF2Paths
-from src.shared.file_utils import ensure_directory_exists
+from src.shared.file_utils import ensure_directory_exists, write_bytes_atomic
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -118,7 +118,7 @@ class CritPcfService:
 
         try:
             ensure_directory_exists(dest.parent)
-            dest.write_bytes(data)
+            write_bytes_atomic(dest, data)
         except OSError as e:
             logger.error(f"Не удалось записать {dest}: {e}", exc_info=True)
             return None

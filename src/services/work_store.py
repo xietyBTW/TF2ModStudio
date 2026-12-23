@@ -23,8 +23,9 @@ import os
 import re
 import shutil
 import threading
+import time
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Iterator, Optional
+from typing import Callable, Dict, Iterable, Iterator, Optional, Tuple
 
 from src.shared.file_utils import replace_busy, write_json_atomic
 from src.shared.logging_config import get_logger
@@ -128,6 +129,13 @@ def _own_part_model(smd: Optional[str], own: Own) -> Optional[str]:
     return kept
 
 
+#: Потолок имени копии без расширения
+_STEM_MAX = 60
+
+#: (исходник, папка работы) -> его копия
+_copies: Dict[Tuple[str, str], str] = {}
+
+
 def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
     """
     Кладёт файл рядом с работой и отдаёт новый путь
@@ -135,14 +143,19 @@ def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
     Файл, который уже внутри нашей папки, не копируется: иначе каждое
     сохранение плодило бы копию копии
     """
-    if not path or not os.path.isfile(path):
+    if not path:
         return None
+    if not os.path.isfile(path):
+        # Исходник переложили, пока предмет открыт: копия осталась, и уборка
+        # не должна счесть её лишней
+        return _existing(_copies.get((_same(path), str(files_dir))))
     src = Path(path).resolve()
     files_dir.mkdir(parents=True, exist_ok=True)
     if src.parent == files_dir.resolve():
         return str(src)
 
-    target = files_dir / src.name
+    # Полный путь у Windows не длиннее 260 знаков, а имя картинки бывает на сотню
+    target = files_dir / f"{src.stem[:_STEM_MAX]}{src.suffix}"
     # Разные материалы могут ссылаться на разные файлы с одинаковым именем.
     # Сравниваем СОДЕРЖИМОЕ, а не размер: два `texture.png` одного размера -
     # обычное дело (одна программа, одни размеры), и работа тогда молча
@@ -163,6 +176,7 @@ def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
     for side, copy in zip(vmt_tint.sidecars(str(src)), vmt_tint.sidecars(str(target))):
         if os.path.isfile(side) and not os.path.exists(copy):
             shutil.copy2(side, copy)
+    _copies[_same(path), str(files_dir)] = str(target)
     return str(target)
 
 
@@ -211,6 +225,14 @@ def _own_paths(edits: Dict[str, object], own: Own) -> Dict[str, object]:
                             if (owned := own(smd))}
     out['part_models'] = {part: owned for part, smd in (edits.get('part_models') or {}).items()
                           if (owned := _own_part_model(smd, own))}
+
+    if edits.get('custom_displaced'):
+        # Что стояло на карточке до картинки своей модели: вернётся вместе с
+        # игровой моделью
+        out['custom_displaced'] = {
+            card: {**was, **{side: own(was[side]) or '' for side in ('placed', 'red', 'blu')
+                             if was.get(side)}}
+            for card, was in edits['custom_displaced'].items()}
 
     if edits.get('charms'):
         # Свои картинки брелка; сама модель живёт в «Моих брелках» (charms/library)
@@ -301,8 +323,45 @@ def _sweep(files_dir: Path, owned: Dict[str, object],
 
 
 def _read(path: Path) -> dict:
+    """Работа с диска. ValueError - прочиталось не то, что мы пишем"""
     with lock:
-        return json.loads(path.read_text(encoding='utf-8'))
+        for attempt in range(5):
+            try:
+                payload = json.loads(path.read_text(encoding='utf-8'))
+                break
+            except PermissionError:      # держит антивирус или второй процесс
+                if attempt == 4:
+                    raise
+                time.sleep(0.05)
+    if not isinstance(payload, dict):
+        raise ValueError(f"{path.name}: not a dict")
+    return _moved(payload, path.parent)
+
+
+def _moved(node: object, folder: Path):
+    """
+    Пути к своим же файлам - по нынешнему месту папки данных
+
+    В работе они абсолютные, а папку переименовывают вместе с приложением и
+    переносят на другой компьютер. Без этого работа открывалась пустой, и
+    первая же правка стирала её картинки
+    """
+    if isinstance(node, dict):
+        return {key: _moved(value, folder) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_moved(value, folder) for value in node]
+    if isinstance(node, str) and os.path.isabs(node) and not os.path.isfile(node):
+        head, name = os.path.split(node)
+        parent, owner = os.path.basename(head), os.path.basename(os.path.dirname(head))
+        here = None
+        if parent == 'files' and owner == folder.name:
+            here = folder / 'files' / name
+        elif parent == 'mods':
+            from src.services.mod_library_service import LIBRARY_DIR
+            here = LIBRARY_DIR / name
+        if here and here.is_file():
+            return str(here.resolve())
+    return node
 
 
 def item_of(key: str) -> Dict[str, object]:
@@ -375,12 +434,23 @@ def _save(key: str, edits: Dict[str, object], styles: Optional[Dict[int, dict]],
 #: пути к её файлам остаются верными
 ASIDE = 'aside.json'
 
+#: Работа, которая не читается: битый файл или запись более новой версии.
+#: Картинки рядом с ней целы, и новая правка не должна их стереть
+UNREAD = 'edits.unread.json'
+
 
 def set_aside(key: str) -> bool:
     """Откладывает записанную работу. False - не вышло, и писать поверх нельзя"""
+    folder = work_dir() / key
+    if has(key) and _payload(key) is None:
+        try:
+            replace_busy(folder / 'edits.json', folder / UNREAD)
+            return True
+        except OSError as exc:
+            logger.warning(f"нечитаемая работа «{key}» не отложена: {exc}")
+            return False
     if not holds_edits(key):
         return True
-    folder = work_dir() / key
     try:
         return write_json_atomic(folder / ASIDE, _read(folder / 'edits.json'))
     except (OSError, ValueError) as exc:
@@ -394,11 +464,13 @@ def has_aside(key: str) -> bool:
 
 def bring_back(key: str) -> bool:
     """Отложенная работа снова записана как текущая. False - её нет"""
-    if not has_aside(key):
-        return False
     folder = work_dir() / key
+    source = next((folder / name for name in (ASIDE, UNREAD)
+                   if key and (folder / name).is_file()), None)
+    if source is None:
+        return False
     try:
-        replace_busy(folder / ASIDE, folder / 'edits.json')
+        replace_busy(source, folder / 'edits.json')
     except OSError as exc:
         logger.warning(f"отложенная работа «{key}» не вернулась: {exc}")
     # И при неудаче True: папку с ней удалять нельзя
@@ -420,12 +492,13 @@ def swap_aside(key: str) -> bool:
 
 def _aside_files(key: str) -> Iterable[str]:
     """Файлы отложенной работы: уборка их не трогает"""
-    if not has_aside(key):
-        return ()
+    folder = work_dir() / key
     try:
-        return list(_strings(_read(work_dir() / key / ASIDE)))
+        if not (folder / UNREAD).is_file():
+            return list(_strings(_read(folder / ASIDE))) if has_aside(key) else ()
     except (OSError, ValueError):
-        return [str(p) for p in (work_dir() / key / 'files').iterdir()]
+        pass
+    return [str(p) for p in (folder / 'files').iterdir()]
 
 
 def load(key: str) -> Optional[Dict[str, object]]:
@@ -435,6 +508,12 @@ def load(key: str) -> Optional[Dict[str, object]]:
     Пути, файлов по которым уже нет, отбрасываются: лучше вернуть три текстуры
     из четырёх, чем упасть или показать пустой кадр вместо картинки
     """
+    payload = _payload(key)
+    return None if payload is None else _prune(payload.get('edits') or {})
+
+
+def _payload(key: str) -> Optional[dict]:
+    """Записанная работа целиком. None - её нет или прочитать нельзя"""
     path = work_dir() / key / 'edits.json'
     if not path.is_file():
         return None
@@ -446,8 +525,7 @@ def load(key: str) -> Optional[Dict[str, object]]:
     if payload.get('format') != FORMAT:
         logger.info(f"работа «{key}» от другой версии формата - пропущена")
         return None
-
-    return _prune(payload.get('edits') or {})
+    return payload
 
 
 def _prune(edits: Dict[str, object]) -> Dict[str, object]:

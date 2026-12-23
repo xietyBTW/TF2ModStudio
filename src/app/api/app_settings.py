@@ -133,8 +133,7 @@ def set_ui_state(key: str = '', value: object = 0) -> Dict[str, object]:
     if key not in _UI_STATE:
         logger.debug(f"api.set_ui_state: неизвестный ключ {key!r}")
         return {'error': f'неизвестная настройка: {key}'}
-    AppConfig.set(key, _ui_value(key, value))
-    return {'saved': True}
+    return {'saved': AppConfig.set(key, _ui_value(key, value))}
 
 
 #: Системный диалог выбора папки: (начальная папка) -> путь или ''. Ставит окно
@@ -349,7 +348,10 @@ def _cache_mb() -> float:
     try:
         from src.services import preview_disk_cache
         from src.services.decompile_cache import get_cache_size_mb
-        return round(float(get_cache_size_mb()) + preview_disk_cache.size_mb(), 1)
+        from src.shared.file_utils import folder_size
+        from src.shared.paths import data_dir
+        return round(float(get_cache_size_mb()) + preview_disk_cache.size_mb()
+                     + folder_size(data_dir() / 'cache' / 'charms') / 1048576, 1)
     except Exception:                                         # noqa: BLE001
         return 0.0
 
@@ -362,14 +364,18 @@ def clear_model_cache() -> Dict[str, object]:
     собираются с прежней геометрией. Первая сборка каждого оружия после этого
     будет медленнее - кэш ради того и живёт
     """
+    import shutil
+
     from src.services import preview_disk_cache
     from src.services.decompile_cache import clear_cache
+    from src.shared.paths import data_dir
 
     was = _cache_mb()
     removed = int(clear_cache())
     # Запас превью собран из тех же моделей: без них его записи не найти.
     # В счёт удалённых не идёт - человеку показывают число моделей
     preview_disk_cache.clear()
+    shutil.rmtree(data_dir() / 'cache' / 'charms', ignore_errors=True)
     return {'removed': removed, 'freed_mb': was}
 
 
@@ -412,7 +418,8 @@ def set_settings(values: Optional[Dict[str, object]] = None,
                 cfg[key] = bool(value)
             else:
                 cfg[key] = str(value or '').strip()
-        AppConfig.save_config(cfg)
+        if not AppConfig.save_config(cfg):
+            return {'error': 'Настройки не записаны на диск: проверьте, есть ли место и доступ к папке данных'}
     # «Режим отладки» включает уровень DEBUG, а не только сохранение временных
     # папок сборки
     from src.shared.logging_config import set_debug

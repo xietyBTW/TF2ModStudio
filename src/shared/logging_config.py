@@ -81,14 +81,17 @@ def setup_logging(
     
     # Файловый handler (если указан) - с ротацией, чтобы лог не рос бесконечно
     if log_file:
-        log_file.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = SafeRotatingFileHandler(
-            log_file, encoding='utf-8',
-            maxBytes=2_000_000, backupCount=2,
-        )
-        file_handler.setLevel(logging.DEBUG)
-        file_handler.setFormatter(formatter)
-        logger.addHandler(file_handler)
+        try:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            file_handler = SafeRotatingFileHandler(
+                log_file, encoding='utf-8',
+                maxBytes=2_000_000, backupCount=2,
+            )
+            file_handler.setLevel(logging.DEBUG)
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+        except OSError as exc:          # занят или только для чтения: журнал не повод не запуститься
+            logger.warning(f"Журнал в файл не пишется: {exc}")
     
     # Кольцо для консоли в окне: те же записи, что уходят в файл, но их можно
     # показать человеку прямо в приложении (см. src/shared/log_bridge.py)

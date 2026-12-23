@@ -28,7 +28,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -97,6 +96,32 @@ def export_dir() -> Path:
     return folder if folder.is_absolute() else data_dir() / folder
 
 
+#: Папки человека: из старой переносится и то, чего в новой ещё нет. Работа
+#: с занятым файлом в прошлый запуск осталась бы без edits.json навсегда
+_MERGED = ('work', 'mods', 'charms', 'export')
+
+
+def _move_into(source: Path, target: Path) -> None:
+    """Папку целиком, а если она занята или уже есть - по файлам"""
+    try:
+        if not target.exists():
+            os.rename(source, target)
+            return
+        if not (source.is_dir() and target.is_dir()):
+            return
+    except OSError as exc:                       # занято, нет прав - не фатально
+        if not source.is_dir():
+            logger.warning(f"Не удалось перенести {source}: {exc}")
+            return
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        for child in list(source.iterdir()):
+            _move_into(child, target / child.name)
+        source.rmdir()                           # только пустую
+    except OSError as exc:
+        logger.warning(f"{source} перенесена не вся: {exc}")
+
+
 def migrate_legacy_data() -> None:
     """
     Переносит папку данных со старым именем приложения в новую
@@ -114,14 +139,11 @@ def migrate_legacy_data() -> None:
     if not old_root.is_dir():
         return
     new_root.mkdir(parents=True, exist_ok=True)
-    for source in old_root.iterdir():
+    for source in list(old_root.iterdir()):
         target = new_root / source.name
-        if target.exists():
+        if target.exists() and source.name not in _MERGED:
             continue
-        try:
-            shutil.move(str(source), str(target))
-        except OSError as exc:                       # занято, нет прав - не фатально
-            logger.warning(f"Не удалось перенести {source}: {exc}")
+        _move_into(source, target)
     try:
         old_root.rmdir()                             # только пустую
         logger.info(f"Данные перенесены: {old_root} -> {new_root}")

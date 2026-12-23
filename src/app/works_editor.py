@@ -35,8 +35,12 @@ class WorksEditor:
             return
         host, key = self._host, self._host._work_key()
         kept_old = not self.mine and bool(key) and work_store.holds_edits(key)
-        self.mine = work_keeper.save(host.preview, key, host._style_snapshots(),
-                                     host._item_id(), mine=self.mine)
+        saved = work_keeper.save(host.preview, key, host._style_snapshots(),
+                                 host._item_id(), mine=self.mine)
+        if saved is None:
+            host._put('work_unsaved')
+            return
+        self.mine = saved
         if self.mine and kept_old:
             host._put('work_aside')
 

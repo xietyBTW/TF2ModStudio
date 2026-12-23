@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -385,6 +386,20 @@ def _limit_mb() -> float:
         return float(AppConfig.get('model_cache_mb', _CACHE_MAX_MB))
     except Exception:                                         # noqa: BLE001
         return _CACHE_MAX_MB
+
+
+def drop_leftovers() -> None:
+    """Недособранные записи и папки без метаданных: в счёт кэша они не идут и
+    сами не уходят. Час - чтобы не задеть ту, что собирается сейчас"""
+    old = time.time() - 3600
+    root = get_cache_dir()
+    known = _scan(root)
+    for entry in list(root.iterdir()):
+        try:
+            if entry.is_dir() and entry.name not in known and entry.stat().st_mtime < old:
+                shutil.rmtree(entry, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def enforce_cache_limit(max_mb: Optional[float] = None, root: Optional[Path] = None) -> int:

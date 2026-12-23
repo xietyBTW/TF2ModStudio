@@ -1337,8 +1337,7 @@ class ParticlesEditor:
             'overflow': self.pcf.casual_size_overflow(),
         }
 
-    def particle_param_reference(self, path: str = '', for_ai: bool = False,
-                                 lang: str = 'en',
+    def particle_param_reference(self, for_ai: bool = False, lang: str = 'en',
                                  supported: Optional[dict] = None) -> Dict[str, Any]:
         """
         Справочник параметров модулей в JSON
@@ -1362,7 +1361,7 @@ class ParticlesEditor:
             data = ParticleEditorService.param_reference(
                 root, supported=supported, with_prompt=bool(for_ai),
                 materials=materials, lang=lang)
-            dest = _in_export(path or 'particle_params.json')
+            dest = export_dir() / 'particle_params.json'
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(json.dumps(data, ensure_ascii=False, indent=2),
                             encoding='utf-8')

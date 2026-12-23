@@ -20,6 +20,7 @@ import shutil
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from src.shared.file_utils import replace_busy
 from src.shared.logging_config import get_logger
 from src.shared.paths import data_dir
 
@@ -84,7 +85,15 @@ def add(source: str) -> Optional[Path]:
         return src
 
     target = _free_name(src.name)
-    shutil.copy2(src, target)
+    # Под чужим именем, пока копируется: на полном диске в списке остался бы
+    # обрезанный мод
+    part = target.with_name(target.name + '.part')
+    try:
+        shutil.copy2(src, part)
+        replace_busy(part, target)
+    except OSError:
+        part.unlink(missing_ok=True)
+        raise
     logger.info(f"мод в библиотеке: {target}")
     # В том же виде, что и ветка выше: иначе повторное открытие того же мода
     # вернуло бы другой путь к нему

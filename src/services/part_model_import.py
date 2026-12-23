@@ -121,6 +121,9 @@ def info(smd: Optional[str]) -> Dict[str, Any]:
     except (OSError, ValueError):
         data = {}
     base = data.get('base')
+    if base and not os.path.isfile(base):
+        # Папку работы перенесли: основа лежит рядом с самим SMD
+        base = os.path.join(os.path.dirname(smd), os.path.basename(base))
     if not (base and os.path.isfile(base)):
         base = smd
     return {'source': data.get('source'), 'base': base,

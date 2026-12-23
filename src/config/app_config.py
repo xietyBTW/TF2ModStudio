@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional, Dict, Any
+from src.shared.file_utils import write_bytes_atomic
 from src.shared.logging_config import get_logger
 from src.shared.constants import DirectoryPaths, DefaultFilenames
 
@@ -193,31 +194,15 @@ class AppConfig:
             return False
         AppConfig._ensure_config_dir()
 
-        tmp_path = AppConfig.CONFIG_FILE.with_suffix('.json.tmp')
         try:
-            with open(tmp_path, 'w', encoding='utf-8') as f:
-                json.dump(config, f, indent=4, ensure_ascii=False)
-            # Файл мог держать кто-то вне процесса (антивирус, редактор):
-            # несколько коротких попыток вместо потерянной настройки
-            for attempt in range(5):
-                try:
-                    os.replace(tmp_path, AppConfig.CONFIG_FILE)
-                    break
-                except PermissionError:
-                    if attempt == 4:
-                        raise
-                    time.sleep(0.05)
+            write_bytes_atomic(AppConfig.CONFIG_FILE,
+                               json.dumps(config, indent=4, ensure_ascii=False).encode('utf-8'))
             AppConfig._cache = copy.deepcopy(config)
             AppConfig._cache_key = AppConfig._current_cache_key()
             logger.debug("Конфигурация успешно сохранена")
             return True
         except IOError as e:
             logger.error(f"Ошибка при сохранении конфига: {e}", exc_info=True)
-            try:
-                if tmp_path.exists():
-                    tmp_path.unlink()
-            except OSError:
-                pass
             return False
 
     @staticmethod

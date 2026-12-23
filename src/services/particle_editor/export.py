@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from src.services.particle_editor.pcf_format import Element, ValueType, norm_mat
+from src.shared.file_utils import write_bytes_atomic
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -333,5 +334,5 @@ def save(pcf, dest_path: str) -> None:
     """Сохраняет текущее дерево в бинарный (сжатый) PCF"""
     if pcf.root is None:
         raise RuntimeError("PCF не загружен")
-    Path(dest_path).write_bytes(serialize_pcf(pcf))
+    write_bytes_atomic(dest_path, serialize_pcf(pcf))
     logger.info(f"PCF сохранён: {dest_path}")

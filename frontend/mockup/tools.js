@@ -68,7 +68,7 @@ document.getElementById('tools').addEventListener('click', async (e) => {
     // Какие модули отыгрывает превью, знает только его движок: без этого
     // справочник не может пометить остальные как previewed=false
     const supported = particles()?.implementedModules?.() ?? null;
-    const res = await api.particleReference('', forAi, supported);
+    const res = await api.particleReference(forAi, supported);
     if (res.error) notifyApp(res.error, 'error');
     else notifyApp(`Справочник сохранён: ${res.path}`);
     return;

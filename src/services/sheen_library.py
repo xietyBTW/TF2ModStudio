@@ -19,6 +19,7 @@ from typing import List, Optional
 from src.services.sheen_builder import (
     PRESETS, resolve_image, clean_spec, library_dir,
 )
+from src.shared.file_utils import write_bytes_atomic
 
 #: Свой узор: u + 8 hex
 ID_RE = re.compile(r'^u[0-9a-f]{8}$')
@@ -103,8 +104,8 @@ def save(pattern_id: Optional[str], name: str, spec: dict, length: float) -> str
             layer["image"] = src.relative_to(folder).as_posix()
     data = {"name": (name or "").strip()[:60] or "Мой узор", "length": float(length or 2.5),
             "spec": spec}
-    (folder / f"{pattern_id}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1),
-                                               encoding="utf-8")
+    write_bytes_atomic(folder / f"{pattern_id}.json",
+                       json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
     return pattern_id
 
 

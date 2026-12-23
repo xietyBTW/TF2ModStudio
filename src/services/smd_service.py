@@ -114,7 +114,7 @@ _NODE_RE = re.compile(r'\s*(\d+)\s+"([^"]*)"\s+(-?\d+)')
 
 
 #: Сквозь них видно: своей модели такой материал не годится
-_SEE_THROUGH = ('glass', 'laser', 'lens', 'light', 'urine')
+_SEE_THROUGH = ('glass', 'laser', 'lens', 'light', 'jar_urine')
 
 
 def shape_only_material(areas: Dict[str, float], main: Optional[str]) -> str:

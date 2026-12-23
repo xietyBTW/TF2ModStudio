@@ -59,9 +59,9 @@ def key_for(mode: str, item: str = '', mod_path: str = '') -> str:
 
 def save(session: PreviewSession, key: str,
          styles: Optional[Dict[int, dict]] = None,
-         item: Optional[dict] = None, mine: bool = True) -> bool:
+         item: Optional[dict] = None, mine: bool = True) -> Optional[bool]:
     """
-    Пишет правки предмета
+    Пишет правки предмета. None - записать не вышло
 
     Опустошённую работу удаляем, а не сохраняем пустой: иначе «сбросил всё»
     возвращалось бы при следующем открытии
@@ -78,7 +78,7 @@ def save(session: PreviewSession, key: str,
         return False
     with work_store.lock:
         if session.has_user_edits() or styles:
-            return _write(session, key, styles, item, mine) or mine
+            return True if _write(session, key, styles, item, mine) else None
         # Правку отменили до конца: прежняя работа возвращается на место
         if mine and not work_store.bring_back(key):
             work_store.forget(key)

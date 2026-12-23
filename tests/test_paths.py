@@ -85,6 +85,16 @@ class MigrationTest(unittest.TestCase):
                          "моя работа")
         self.assertFalse(self.old.exists())
 
+    def test_leftovers_of_a_work_are_brought_later(self):
+        """Прошлый запуск перенёс работу не всю: файл правок был занят"""
+        for root, name in ((self.old, "edits.json"), (self.new, "files")):
+            (root / "work" / "bat").mkdir(parents=True)
+            (root / "work" / "bat" / name).write_text(name, encoding="utf-8")
+        self._migrate()
+        self.assertEqual(sorted(p.name for p in (self.new / "work" / "bat").iterdir()),
+                         ["edits.json", "files"])
+        self.assertFalse(self.old.exists())
+
     def test_existing_data_is_never_overwritten(self):
         """Новая папка уже есть (профиль WebView2) - добираем только недостающее"""
         (self.old / "config").mkdir(parents=True)

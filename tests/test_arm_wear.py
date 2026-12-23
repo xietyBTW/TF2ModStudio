@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from src.services import item_paint
-from src.services.arm_wear import arms, build, catalog, fit, garment, materials, model, surface, tuck
+from src.services.arm_wear import arms, build, catalog, fit, garment, materials, model, surface, tail, tuck
 from src.shared.skin_rows import blue_row
 
 _BONES = [("bip_upperarm_l", -1, 0.0), ("bip_lowerarm_l", 0, 10.0), ("bip_hand_l", 1, 10.0),
@@ -63,6 +63,11 @@ def _garment(radius, start, end, names=None, owner=_owner):
     return garment.Garment(bones, position, normal, position[:, :2], bone, weight,
                            np.zeros(len(position) // 3, int), ("coat",), ("models/x/",),
                            (("coat",), ("coat_blue",)), {"coat": "coat", "coat_blue": "coat_blue"})
+
+
+def _only(cloth, corner):
+    return replace(cloth, material=cloth.material[corner[::3]],
+                   **{k: getattr(cloth, k)[corner] for k in ("position", "normal", "uv", "bone", "weight")})
 
 
 # Описание вещи
@@ -162,6 +167,19 @@ def test_strap_does_not_cut_the_arm_between_straps(tmp_path):
     assert keep[((x > 13.6) & (x < 15.9)).all(1)].all()
 
 
+def test_pinhole_in_a_sleeve_does_not_keep_the_arm(tmp_path, monkeypatch):
+    """У шпиона из-за трёх точек под складкой оставалась треть родного рукава"""
+    middle = np.array([[4.0, 0, 2], [4.2, 0, 2], [4.9, 0, 2]])
+    ring = np.array([[4.0, 2, 0], [4.0, 0, 2], [4.0, -2, 0]])
+    for hole, kept in ((middle, 0), (ring, 3)):
+        monkeypatch.setattr(tuck, "_over", lambda point, *_a: (surface.Hits(
+            np.full(len(point), np.inf), None, None), None))
+        point = np.repeat(hole, 2, axis=0)
+        tri = np.arange(len(point)).reshape(-1, 2)[:, [0, 1, 1]]
+        found, _near = tuck._gaps(point, tri, np.arange(len(point)), [np.ones_like(point)], None, np.ones(len(point)))
+        assert len(found) == kept
+
+
 def test_flared_cuff_rides_on_the_forearm(tmp_path):
     """Раструб висит над кистью, но в игре едет за предплечьем и на сгибе её
     не трогает"""
@@ -192,6 +210,23 @@ def test_native_sleeve_much_thicker_than_the_cloth_is_hidden_behind_the_elbow(tm
     tuck.refine(body, piece)
     x = body.position.reshape(-1, 3, 3)[tuck.tuck(body, piece)][:, :, 0]
     assert not (x < 8).all(1).any()
+
+
+@pytest.mark.parametrize("shift", (0.0, 2.5))
+def test_lining_of_a_bracer_does_not_hide_the_other_side_of_the_elbow(tmp_path, shift):
+    """У скаута рука тянулась сквозь себя к изнанке наруча. У солдата пластина
+    наплечника косая и заходит за ось руки"""
+    body = _arm(tmp_path / "arm.smd")
+    bracer = _garment(2.3, 6, 16)
+    flip = np.arange(len(bracer.position)).reshape(-1, 3)[:, ::-1].reshape(-1)
+    bracer = _only(replace(bracer, position=bracer.position[flip] + [0, shift, 0], normal=-bracer.normal[flip]),
+                   np.repeat((bracer.position[flip][:, 1].reshape(-1, 3) < 0.1).all(1), 3))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(bracer)
+    tuck.refine(body, piece)
+    keep = tuck.tuck(body, piece)
+    front = (body.position.reshape(-1, 3, 3) > [10.2, 1.8 if shift else 1, -9]).all((1, 2))
+    assert keep[front].all()
+    assert np.linalg.norm(body.position[np.repeat(front, 3)][:, 1:], axis=1).min() > 1.8
 
 
 def test_hand_in_a_tight_cuff_bends_with_it(tmp_path):
@@ -241,6 +276,119 @@ def test_sleeve_cut_off_the_body_ends_with_the_arm(tmp_path, shoulder):
     assert np.isclose(x, x.min()).sum() >= 16 and x[x > x.min() + 0.01].min() > x.min() + 0.4
 
 
+def _shoulder_edges(piece):
+    """Где вдоль руки открытые края ткани, кроме манжеты"""
+    x = piece.position[surface.border(piece.position)][:, :, 0]
+    return x[(x < 17).all(1)]
+
+
+@pytest.mark.parametrize("material, player, start, grows", (
+    ("hands", 4, 4.5, True),            # дальше рука персонажа ушла под одежду
+    ("hands", 0, 4.5, False),           # повязка на голой руке остаётся повязкой
+    ("scout_hands", 0, 2.0, True),      # там на персонаже рукав футболки
+    ("scout_hands", 0, 4.5, False)))
+def test_sleeve_reaches_the_end_of_the_arm_only_from_under_something(tmp_path, material, player, start, grows):
+    body = _arm(tmp_path / "arm.smd", (2.0, 0.0, 30.0, material, _owner))
+    coat = _garment(2.3, start, 18)
+    piece = fit.Skin(_garment(2.0, player, 30), [body]).seat(coat)
+    assert _shoulder_edges(piece) == pytest.approx(0 if grows else start, abs=0.3)
+    # Новая полоса красится той же тканью, а не соседней деталью текстуры
+    assert piece.uv.min(0) == pytest.approx(coat.uv.min(0), abs=0.05)
+    assert piece.uv.max(0) == pytest.approx(coat.uv.max(0), abs=0.05)
+
+
+def test_strap_is_not_stretched_to_the_shoulder(tmp_path):
+    """Ремень с пряжкой у медика заменял собой весь рукав до плеча"""
+    body = _arm(tmp_path / "arm.smd")
+    piece = fit.Skin(_garment(2.0, 7.5, 30), [body]).seat(_garment(2.3, 7, 8.5))
+    assert np.ptp(piece.position[:, 0]) == pytest.approx(1.5, abs=0.1)
+
+
+def test_arm_goes_straight_through_the_bottom_of_a_cuff(tmp_path):
+    """Манжета закрыта сзади донышком, и рука сужалась под него"""
+    body = _arm(tmp_path / "arm.smd")
+    cuff = _garment(2.7, 14, 18)
+    ring = np.unique(cuff.position[cuff.position[:, 0] < 14.01].round(6), axis=0)
+    ring = ring[np.argsort(np.arctan2(ring[:, 2], ring[:, 1]))]
+    cone = np.concatenate([[[12.0, 0, 0], a, b] for a, b in zip(ring, np.roll(ring, -1, 0))])
+    count, repeat = len(cone), len(cone) // 3
+    cuff = replace(cuff, position=np.concatenate([cuff.position, cone]), uv=np.concatenate([cuff.uv, cone[:, :2]]),
+                   normal=np.concatenate([cuff.normal, np.repeat(surface.unit(cone[1::3] - [16.7, 0, 0]), 3, axis=0)]),
+                   bone=np.concatenate([cuff.bone, np.tile([1, 0, 0], (count, 1))]),
+                   weight=np.concatenate([cuff.weight, np.tile([1.0, 0, 0], (count, 1))]),
+                   material=np.concatenate([cuff.material, np.zeros(repeat, int)]))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(cuff)
+    tuck.refine(body, piece)
+    keep = np.repeat(tuck.tuck(body, piece), 3)
+    seen = body.position[keep & (body.position[:, 0] < 13.8)]
+    assert np.linalg.norm(seen[:, 1:], axis=1).min() > 1.8
+
+
+def test_sleeve_goes_on_with_its_own_pattern(tmp_path):
+    """Рисунок полосы - с ткани ниже края, той же стороны шва развёртки"""
+    body = _arm(tmp_path / "arm.smd")
+    coat = _garment(2.3, 5, 18)
+    turn = np.arctan2(coat.position[:, 2], coat.position[:, 1]).reshape(-1, 3) % (2 * np.pi)
+    turn = np.where((turn < 0.01) & (turn.max(1, keepdims=True) > np.pi), 2 * np.pi, turn).reshape(-1)
+    coat = replace(coat, uv=np.column_stack([coat.position[:, 0], turn * 2.3]))
+    piece = fit.Skin(_garment(2.0, 11, 30), [body]).seat(coat)
+    end = piece.position[:, 0] < 0.1
+    seat = np.arctan2(piece.position[end, 2], piece.position[end, 1]) % (2 * np.pi) * 2.3
+    off = np.abs(piece.uv[end, 1] - seat)
+    assert np.minimum(off, np.abs(off - 2 * np.pi * 2.3)).max() < 0.8
+    assert 6 < piece.uv[end, 0].min() and piece.uv[end, 0].max() < 8.5
+
+
+@pytest.mark.parametrize("ends, reaches", ((17.0, True), (15.0, False)))
+def test_cuff_that_meets_the_glove_goes_into_it(tmp_path, ends, reaches):
+    """Косой край то доходил до перчатки медика, то нет, и в щель белел рукав"""
+    body = _arm(tmp_path / "arm.smd", (1.8, 0.0, 17.0, "sleeve", _owner), (2.0, 17.0, 30.0, "hands", _owner))
+    coat = _garment(1.9, 5, ends)
+    x, y, z = coat.position.T
+    coat = replace(coat, position=np.column_stack([x + 0.2 * y * (x > ends - 0.1), y, z]))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(coat)
+    cuff = piece.position[surface.border(piece.position)][:, :, 0]
+    assert (cuff[(cuff > 12).all(1)].min() > 17.3) == reaches
+
+
+def test_slanted_sleeve_leaves_no_slits_by_the_shoulder(tmp_path):
+    """Край вдоль руки задевал ткань самого рукава и считался не последним"""
+    body = _arm(tmp_path / "arm.smd")
+    coat = _garment(2.3, 5, 18)
+    x, y, z = coat.position.T
+    # Вырез сбоку, и вся вещь закручена вокруг руки
+    keep = np.repeat(((x > 9) | (y < 1)).reshape(-1, 3).all(1), 3)
+    turn = 0.06 * x
+    coat = replace(coat, position=np.column_stack([x, y * np.cos(turn) - z * np.sin(turn),
+                                                   y * np.sin(turn) + z * np.cos(turn)]))
+    piece = fit.Skin(_garment(2.0, 11, 30), [body]).seat(_only(coat, keep))
+    assert _shoulder_edges(piece) == pytest.approx(0, abs=0.3)
+
+
+@pytest.mark.parametrize("half", (True, False))
+def test_scrap_of_a_cape_does_not_hang_on_the_shoulder(tmp_path, half):
+    body = _arm(tmp_path / "arm.smd")
+    cape = _garment(2.6, -10, 6)
+    cape.bone[cape.position[:, 0] < 3, 0] = 3
+    cape = replace(cape, bones=(*cape.bones, garment.Bone("bip_spine_3", -1, np.eye(4), True)))
+    if half:
+        cape = _only(cape, np.repeat((cape.position[:, 1].reshape(-1, 3) > -0.1).all(1), 3))
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(cape)
+    assert (piece is None) == half
+
+
+def test_corner_of_the_trim_does_not_stay_on_the_sleeve(tmp_path):
+    """Красная кайма «Калёной кольчуги» под цвет комбинезона"""
+    body = _arm(tmp_path / "arm.smd")
+    coat = _garment(2.3, -6, 18)
+    trim = ((coat.position[:, 0] < 0.1) & (coat.position[:, 1] > -0.1)).reshape(-1, 3).all(1)
+    coat = replace(coat, uv=coat.uv + 100 * np.repeat(trim, 3)[:, None])
+    slant = coat.position + np.where(coat.position[:, :1] < 6, [[2.0, 0, 0]], 0)
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(replace(coat, position=slant))
+    assert piece.uv.max() < 100
+    assert _shoulder_edges(piece) == pytest.approx(0, abs=0.3)
+
+
 def test_arm_stays_longer_under_cloth_that_hangs_high(tmp_path):
     """Под свитер инженера видно сбоку, под облегающий рукав нет"""
     left = []
@@ -251,6 +399,72 @@ def test_arm_stays_longer_under_cloth_that_hangs_high(tmp_path):
         x = body.position.reshape(-1, 3, 3)[tuck.tuck(body, piece)][:, :, 0]
         left.append(x[(x < 18).all(1)].min(1)[(x[(x < 18).all(1)] > 10).all(1)].min())
     assert left[0] - left[1] > 1
+
+
+def test_dent_under_a_loose_cuff_has_no_teeth():
+    """Кромка широкой манжеты прорезала запястье зубцами: соседние вершины
+    уходили то на юнит, то никуда"""
+    x = np.arange(0.0, 8.0, 0.5)
+    point = np.column_stack([x, 0 * x, 0 * x])
+    size = np.where((x > 2) & (x < 6), np.arange(len(x)) % 2, 0.0)
+    even = np.maximum(tuck._even(size, point), size)
+    assert (even >= size).all() and even[0] == 0.0
+    assert np.abs(np.diff(even)).max() < 0.7 and np.abs(np.diff(even[6:11])).max() < 0.1
+
+
+def test_short_sleeve_does_not_tear_an_arm_that_misses_its_shoulder_bone(tmp_path):
+    """Кость плеча у скаута смотрит вбок, а рука прямая: соседние вершины тонули
+    одна на пять юнитов, другая никуда"""
+    body = _arm(tmp_path / "arm.smd", (2.5, 0.0, 30.0, "hands", _owner))
+    player = _bent(_garment(2.0, 0, 30), 1.2)
+    body.joints[0] = replace(body.joints[0], world=player.bones[0].world)
+    piece = fit.Skin(player, [body]).seat(_bent(_garment(2.3, 0, 7), 1.2))
+    tuck.refine(body, piece)
+    before = body.position.copy()
+    keep = np.repeat(tuck.tuck(body, piece), 3)
+    moved = np.linalg.norm(body.position - before, axis=1)[keep & (before[:, 0] < 9)]
+    assert 0 < moved.max() < 1.1
+
+
+def test_arm_does_not_show_between_its_sunk_vertices():
+    """Вершины уже под тканью, а середина торчит из её складки"""
+    fold = np.array([[[0, -9, 1], [5, -9, 3], [5, 9, 3]], [[0, -9, 1], [5, 9, 3], [0, 9, 1]]], float)
+    mirror = (fold * [-1, 1, 1])[:, ::-1]
+    normal = surface.unit(np.array([[-0.4, 0, 1]]))[0]
+    cloth = (np.concatenate([fold, mirror]),
+             np.concatenate([np.tile(normal, (2, 3, 1)), np.tile(normal * [-1, 1, 1], (2, 3, 1))]))
+    point = np.array([[-2, -1, 1.4], [2, -1, 1.4], [2, 1, 1.4], [-2, 1, 1.4]])
+    tri = np.array([[0, 1, 2], [0, 2, 3]])
+    way = np.tile([0.0, 0.0, 3.0], (4, 1))
+    sink = np.zeros_like(point)
+    tuck._press(sink, point, tri, way, cloth)
+    assert (point + sink)[:, 2].max() < 1.0
+    # Уже утоплена до предела: дальше ось, и рука вылезла бы с другой стороны
+    deep = np.tile([0.0, 0.0, -tuck._THIN * 3.0], (4, 1))
+    sink = deep.copy()
+    tuck._press(sink, point - deep, tri, way, cloth)
+    assert sink == pytest.approx(deep)
+
+
+def test_strip_on_a_glove_sinks_with_it():
+    """Тёмная кромка перчатки медика лежит на ней отдельной полоской"""
+    x = np.arange(0.0, 4.0, 0.25)
+    glove = np.column_stack([x, 0 * x, 0 * x])
+    point = np.concatenate([glove, glove + [0.1, 0, 0.05]])
+    sink = np.zeros_like(point)
+    sink[:len(x), 2], sink[len(x):, 2] = -1.0, -0.4
+    tuck._smooth(sink, point, np.arange(len(point)))
+    assert (point + sink)[len(x):, 2] == pytest.approx((point + sink)[:len(x), 2] + 0.05, abs=0.03)
+
+
+def test_only_the_outer_side_of_a_cuff_gets_a_lining(tmp_path):
+    """У подкладки самой вещи оборот смотрит наружу и проступал пятнами"""
+    body = _arm(tmp_path / "arm.smd")
+    piece = fit.Skin(_garment(2.0, 0, 30), [body]).seat(_garment(2.6, 16, 22))
+    count = len(piece.material)
+    assert len(build.lined(piece, body.joints).material) == 2 * count
+    inner = replace(piece, position=piece.position.reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3), normal=-piece.normal)
+    assert len(build.lined(inner, body.joints).material) == count
 
 
 def test_cloth_follows_the_sleeve_and_not_the_skin_below(tmp_path):

@@ -15,9 +15,8 @@ from src.services.arm_wear.surface import unit
 
 _SLICE = 1.0
 _RING = 2.0                 # по стольким последним юнитам меряется ширина конца руки
+_CORE = 1.0                 # ткань так близко к оси предплечья проходит сквозь руку
 _REACH = 1.5                # длин плеча от локтя: дальше уже другая рука
-#: Настолько рукав дотягивается до конца руки, край подальше - не плечо
-_STRETCH = 8.0
 
 
 class Line(NamedTuple):
@@ -37,19 +36,19 @@ class Limb:
         cloud = self._near(cloud)
         self._fore = _line(cloud, self._elbow, self._front, self._length)
         # Прямая рука продолжает предплечье, а не идёт по кости плеча
-        self._upper = _line(cloud, self._elbow, -self._front, np.inf)
-        self._end = self._width = np.inf
-        if self._upper:
-            at = (cloud - self._elbow) @ self._upper.way
-            self._end = at.max()
-            self._width = np.linalg.norm(_across(cloud[at > self._end - _RING], self._upper), axis=1).max()
+        self.upper = _line(cloud, self._elbow, -self._front, np.inf)
+        self.end = self._width = np.inf
+        if self.upper:
+            at = (cloud - self._elbow) @ self.upper.way
+            self.end = at.max()
+            self._width = np.linalg.norm(_across(cloud[at > self.end - _RING], self.upper), axis=1).max()
 
     def steps(self, body: np.ndarray) -> Dict[str, np.ndarray]:
         """{"lowerarm", "upperarm": 4x4} - чем довернуть руку персонажа `body`"""
         body = self._near(body)
         out = {}
         for part, mine, way, far in (("lowerarm", self._fore, self._front, self._length),
-                                     ("upperarm", self._upper, self._up, self._end)):
+                                     ("upperarm", self.upper, self._up, self.end)):
             theirs = _line(body, self._elbow, way, far)
             if mine and theirs:
                 out[part] = np.eye(4)
@@ -57,18 +56,47 @@ class Limb:
                 out[part][:3, 3] = mine.start - out[part][:3, :3] @ theirs.start
         return out
 
-    def cut(self, position: np.ndarray, own: np.ndarray, torn: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        """(места, какие точки не тронуты): рукав кончается ровно там же, где модель рук.
-        `own` - точки этой руки, `torn` - край, где рукав отрезан от туловища"""
-        if self._upper is None:
-            return position, np.ones(len(position), bool)
-        over = (position - self._elbow) @ self._upper.way - self._end
-        moved = own & ((over > 0) | (torn & (over > -_STRETCH)))
+    @property
+    def way(self) -> np.ndarray:
+        """К плечу"""
+        return self.upper.way
+
+    def along(self, position: np.ndarray) -> np.ndarray:
+        """Сколько от локтя до точек вдоль плеча"""
+        return (position - self._elbow) @ self.way
+
+    def across(self, position: np.ndarray) -> np.ndarray:
+        """От оси плеча до точек поперёк неё"""
+        return _across(position, self.upper)
+
+    def angle(self, position: np.ndarray) -> np.ndarray:
+        """Где точки вокруг оси плеча"""
+        side = unit(np.cross(self.way, np.eye(3)[np.argmin(np.abs(self.way))])[None])[0]
+        across = self.across(position)
+        return np.arctan2(across @ np.cross(self.way, side), across @ side)
+
+    def at_end(self, position: np.ndarray) -> np.ndarray:
+        """Точки, сдвинутые вдоль руки на её конец"""
         # Пройма рубашки шире руки вдвое, у самой камеры она торчала бы крылом
-        across = _across(position, self._upper)
+        across = self.across(position)
         wide = np.maximum(np.linalg.norm(across, axis=1) / self._width, 1.0)
-        shift = over[:, None] * self._upper.way + across * (1.0 - 1.0 / wide)[:, None]
-        return position - shift * moved[:, None], ~moved
+        return (position - (self.along(position) - self.end)[:, None] * self.way
+                - across * (1.0 - 1.0 / wide)[:, None])
+
+    def cut(self, position: np.ndarray, own: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """(места, какие точки не тронуты): рукав не длиннее модели рук. `own` -
+        точки этой руки"""
+        moved = own & (self.along(position) > self.end)
+        return np.where(moved[:, None], self.at_end(position), position), ~moved
+
+    def plugs(self, tri: np.ndarray) -> np.ndarray:
+        """Донышки: треугольники, что закрывают манжету поперёк предплечья"""
+        fore = self._fore or Line(self._elbow, self._front)
+        point = tri.reshape(-1, 3)
+        at = ((point - self._elbow) @ self._front).reshape(-1, 3)
+        wide = np.linalg.norm(_across(point, fore), axis=1).reshape(-1, 3)
+        face = unit(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))
+        return ((at > 0.0) & (at < self._length)).all(1) & (wide.min(1) < _CORE) & (np.abs(face @ fore.way) > 0.5)
 
     def _near(self, cloud: np.ndarray) -> np.ndarray:
         return cloud[np.linalg.norm(cloud - self._elbow, axis=1) < self._reach]

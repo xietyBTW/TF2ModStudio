@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import permutations, product
 from typing import List, Mapping, Optional, Sequence, Tuple
 
@@ -18,17 +18,21 @@ import numpy as np
 
 from src.services.arm_wear.arms import Body, Links, dense
 from src.services.arm_wear.bend import FINGERS, Bend
+from src.services.arm_wear.cuff import Cuff
 from src.services.arm_wear.garment import Garment
 from src.services.arm_wear.layers import Cloth, Layers
 from src.services.arm_wear.limb import Limb
+from src.services.arm_wear.tail import Tail, attached
 from src.services.arm_wear.surface import (
-    SHOULDERS, along, below, from_axis, islands, nearest, samples, sections, skinned)
+    SHOULDERS, along, below, from_axis, islands, nearest, samples, sections, skinned, unit)
 
 #: Меньшую долю веса на руке держит туловище: такой кусок остаётся у шапки
 _ON_ARM = 0.5
 _BULGE = 1.0                # толще персонажа руки не больше чем на столько
 _SMOOTH = 12                # по скольким точкам персонажа считать толщину
 _BLUR = 1.0
+#: Руки без рукава до самого плеча, на персонаже он есть
+_BARE = ("scout_hands", "hvyweapon_hands")
 
 
 @dataclass
@@ -40,6 +44,7 @@ class Piece:
     links: List[Links]                     # кости рук
     material: np.ndarray                   # номер материала Garment
     over: List[Tuple[str, int]]            # детали рук поверх вещи: (файл, Body.part)
+    limbs: Mapping[str, Limb] = field(default_factory=dict)     # {сторона: рука}
 
 
 def _axis_orders() -> np.ndarray:
@@ -97,8 +102,11 @@ class Skin:
         for side in "lr":
             self._hold_palm(player, arm, side)
         self._limbs = {side: limb for side in "lr" if (limb := self._hold_limb(player, arm, side))}
+        self._cuff = Cuff(bodies, self.joints, self._limbs)
         self._bend = Bend(bodies)
         self._layers = self._player_layers(player)
+        self._tail = Tail(player, self.on_arm(player.bone, player.weight)[0], self._limbs,
+                          any(name.lower() in _BARE for b in bodies for name in b.material))
 
     def _hold_palm(self, player: Garment, arm: Mapping[str, int], side: str) -> None:
         """Ладонь садится по основаниям пальцев: сустав кисти у солдата сдвинут на
@@ -125,7 +133,7 @@ class Skin:
             bones = beyond[part] - beyond["lowerarm" if part == "upperarm" else "hand"]
             rows = np.isin(self.target, list(bones))
             self.carry[rows] = step @ self.carry[rows]
-        return limb
+        return limb if limb.upper else None
 
     def _surface(self) -> Tuple[np.ndarray, np.ndarray]:
         """Треугольники рук и их нормали, без ракеты и прочего в кулаке"""
@@ -181,25 +189,45 @@ class Skin:
         bone = bone[corner]
         worn, normal = skinned(merge, garment.position[corner], garment.normal[corner],
                                garment.bone[corner], weight)
-        away = from_axis(worn, self._home[bone[np.arange(len(bone)), weight.argmax(1)]], self._bones)
+        away = unit(from_axis(worn, self._home[bone[np.arange(len(bone)), weight.argmax(1)]], self._bones))
         position, normal = self._move(worn, normal, bone, weight)
         own = dense([[(t, w) for t, w in zip(self.target[b], share) if w > 0] for b, share in zip(bone, weight)],
                     self._bend.order)
-        position, whole = self._cut(position, own, _torn(garment.position, corner))
-        cloth, over = self._layers.hide(Cloth(worn, away, position, normal, garment.uv[corner], own,
-                                              garment.material[corner[::3]], islands(worn)[::3]).only(whole))
+        side = self._side(own)
+        position, whole = self._cut(position, side)
+        cloth = Cloth(worn, away, position, normal, garment.uv[corner], own, garment.material[corner[::3]],
+                      islands(worn)[::3])
+        torn = _torn(garment.position, corner)
+        trim = self._tail.trims(cloth, side)
+        rest = np.repeat(~trim, 3)
+        whole &= ~trim & ~self._tail.shreds(cloth, side, torn)
+        torn[rest] |= _torn(worn, rest)
+        if not whole.any():
+            return None
+        kept = np.repeat(whole, 3)
+        cloth = self._cuff.reach(cloth.only(whole), side[kept])
+        tail = self._tail.grow(cloth, side[kept], torn[kept])
+        cloth, over = self._layers.hide(cloth)
         if not len(cloth.position):
             return None
+        cloth = cloth.join(tail.only(attached(tail, cloth)))
         return Piece(cloth.position, cloth.normal, cloth.uv, self._bend.follow(cloth.position, cloth.weight),
-                     cloth.material, over)
+                     cloth.material, over, self._limbs)
 
-    def _cut(self, position: np.ndarray, own: np.ndarray, torn: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        """(места, какие треугольники остались) рукава, обрезанного по концу модели рук"""
+    def _side(self, own: np.ndarray) -> np.ndarray:
+        """На какой руке угол, пусто - на кисти"""
         section = sections(self.joints)
-        stays = np.ones(len(position), bool)
-        for side, limb in self._limbs.items():
+        out = np.full(len(own), "", "U1")
+        for side in self._limbs:
             bones = np.array([section.get(b) == f"arm_{side}" for b in self._bend.order])
-            position, rest = limb.cut(position, own[:, bones].sum(1) > 0.5, torn)
+            out[own[:, bones].sum(1) > 0.5] = side
+        return out
+
+    def _cut(self, position: np.ndarray, side: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """(места, какие треугольники остались) рукава, обрезанного по концу модели рук"""
+        stays = np.ones(len(position), bool)
+        for name, limb in self._limbs.items():
+            position, rest = limb.cut(position, side == name)
             stays &= rest
         return position, stays.reshape(-1, 3).any(1)
 

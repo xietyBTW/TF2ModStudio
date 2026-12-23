@@ -14,7 +14,7 @@ import numpy as np
 
 from src.services.arm_wear import arms, fit, garment, materials, tuck
 from src.services.arm_wear.model import shown
-from src.services.arm_wear.surface import nearest
+from src.services.arm_wear.surface import from_axis, nearest
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -116,8 +116,12 @@ def lined(piece: fit.Piece, joints) -> fit.Piece:
     wrists = np.array([j.world[:3, 3] for j in joints.values() if j.name.lower() in ("bip_hand_l", "bip_hand_r")])
     if not len(wrists):
         return piece
-    _near, gap = nearest(piece.position.reshape(-1, 3, 3).mean(1), wrists, 1)
-    tri = np.flatnonzero(gap[:, 0] < _LINED)
+    middle = piece.position.reshape(-1, 3, 3).mean(1)
+    _near, gap = nearest(middle, wrists, 1)
+    # Оборот подкладки самой вещи смотрит наружу и проступал пятнами
+    owner = np.array([max(own, key=lambda p: p[1])[0] for own in piece.links[::3]])
+    outer = (piece.normal.reshape(-1, 3, 3).sum(1) * from_axis(middle, owner, joints)).sum(1) > 0
+    tri = np.flatnonzero((gap[:, 0] < _LINED) & outer)
     corner = (3 * tri[:, None] + [0, 2, 1]).ravel()
     return replace(piece, position=np.concatenate([piece.position, piece.position[corner]]),
                    normal=np.concatenate([piece.normal, -piece.normal[corner]]),

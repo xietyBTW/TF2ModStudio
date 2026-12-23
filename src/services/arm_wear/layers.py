@@ -53,6 +53,9 @@ class Cloth:
         return Cloth(*(getattr(self, f.name)[keep if f.name in ("material", "island") else corner]
                        for f in fields(self)))
 
+    def join(self, other: "Cloth") -> "Cloth":
+        return Cloth(*(np.concatenate([getattr(self, f.name), getattr(other, f.name)]) for f in fields(self)))
+
 
 class Layers:
     """Руки персонажа: углы треугольников, нормали и где углы лежат на модели

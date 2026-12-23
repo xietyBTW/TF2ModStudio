@@ -214,10 +214,12 @@ class Hands:
             tuck.refine(body, piece)
         before = copy.deepcopy(bodies)
         keep = [tuck.tuck(body, piece) for body in bodies]
-        looks = [build.lined(replace(piece, links=links), self.skin.joints)
-                 for links in (piece.links, arms.sparse(own[0], self.skin._bend.order))]
-        cloth = [(p.position, p.normal, *tuck._table(p.links, self.index)) for p in looks]
-        rest = looks[0].position.reshape(-1, 3, 3)
+        # Номер угла вместо развёртки: подкладка у обоих вариантов весов одна
+        look = build.lined(replace(piece, uv=np.arange(len(piece.position))[:, None]), self.skin.joints)
+        own_links = arms.sparse(own[0], self.skin._bend.order)
+        cloth = [(look.position, look.normal, *tuck._table(links, self.index))
+                 for links in (look.links, [own_links[i] for i in look.uv[:, 0]])]
+        rest = look.position.reshape(-1, 3, 3)
         still = np.tile(np.eye(4), (len(self.index), 1, 1))
         covered = _over(self._bend(still, bodies, keep), rest, 0.05, 3.0)
         out = {}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Sequence, Set, Tuple, Union
+from typing import TYPE_CHECKING, Dict, Iterator, List, Mapping, NamedTuple, Sequence, Set, Tuple, Union
 
 import numpy as np
 
@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 SHOULDERS = ("bip_upperarm_l", "bip_upperarm_r")
 _FACING = 0.2
+_CELL = 3.0                 # клетка, по которой `along` собирает соседей
 _STEP = 0.7                 # шаг `samples`
 
 
@@ -43,7 +44,8 @@ def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np
     facing = tri_normal[known].mean(1)
     height0, u0, v0 = ((start * way).sum(1) for way in (plane, to_u, to_v))
     below = np.broadcast_to(below, len(point))
-    order = np.lexsort(point.T)
+    # Соседи по месту - в одну пачку: чем она теснее, тем меньше треугольников рядом
+    order = np.lexsort(np.floor(point / _CELL).T)
     for at in range(0, len(order), 64):
         rows = order[at:at + 64]
         p, n = point[rows], normal[rows]
@@ -73,6 +75,15 @@ def nearest(points: np.ndarray, cloud: np.ndarray, count: int) -> Tuple[np.ndarr
     count = min(count, len(cloud))
     rows = np.empty((len(points), count), int)
     gaps = np.empty((len(points), count))
+    for part, d in squares(points, cloud):
+        best = d.argmin(1)[:, None] if count == 1 else np.argpartition(d, count - 1, axis=1)[:, :count]
+        rows[part] = best
+        gaps[part] = np.sqrt(np.maximum(np.take_along_axis(d, best, 1), 0.0))
+    return rows, gaps
+
+
+def squares(points: np.ndarray, cloud: np.ndarray) -> Iterator[Tuple[slice, np.ndarray]]:
+    """Квадраты расстояний от точек до облака пачками: (какие точки, таблица)"""
     # Квадрат разности раскрыт: умножение матриц в разы быстрее попарных
     # разностей. От середины облака, иначе теряется точность
     middle = cloud.mean(0)
@@ -80,11 +91,7 @@ def nearest(points: np.ndarray, cloud: np.ndarray, count: int) -> Tuple[np.ndarr
     size = (cloud ** 2).sum(1)
     for at in range(0, len(points), 1024):
         part = points[at:at + 1024]
-        d = (part ** 2).sum(1)[:, None] + size - 2 * part @ cloud.T
-        best = d.argmin(1)[:, None] if count == 1 else np.argpartition(d, count - 1, axis=1)[:, :count]
-        rows[at:at + 1024] = best
-        gaps[at:at + 1024] = np.sqrt(np.maximum(np.take_along_axis(d, best, 1), 0.0))
-    return rows, gaps
+        yield slice(at, at + 1024), (part ** 2).sum(1)[:, None] + size - 2 * part @ cloud.T
 
 
 def skinned(mats: np.ndarray, position, normal, bone, weight) -> Tuple[np.ndarray, np.ndarray]:
@@ -112,8 +119,8 @@ def below(joints: Mapping[int, Joint], roots: Sequence[str]) -> Set[int]:
 
 
 def from_axis(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Joint]) -> np.ndarray:
-    """Направление от оси кости к вершине. Ось идёт к середине следующих
-    суставов, у последней фаланги продолжает предыдущую"""
+    """От оси кости к вершине. Ось идёт к середине следующих суставов, у
+    последней фаланги продолжает предыдущую"""
     out = np.zeros_like(point)
     children: Dict[int, List[int]] = {}
     for b, joint in joints.items():
@@ -131,7 +138,7 @@ def from_axis(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Joint])
             axis /= length
             away -= (away @ axis)[:, None] * axis
         out[rows] = away
-    return unit(out)
+    return out
 
 
 def halve(cut: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -214,3 +221,26 @@ def islands(position: np.ndarray) -> np.ndarray:
             break
         island = fresh
     return island[point]
+
+
+def border(position: np.ndarray) -> np.ndarray:
+    """(N, 2) углы открытых краёв, в порядке обхода своего треугольника"""
+    spot = np.unique(position.round(3), axis=0, return_inverse=True)[1].reshape(-1)
+    start = np.arange(len(position))
+    end = start - start % 3 + (start + 1) % 3
+    count = spot.max(initial=0) + 1
+    way, back = spot[start] * count + spot[end], spot[end] * count + spot[start]
+    open_ = ~np.isin(way, back) & (spot[start] != spot[end])
+    return np.column_stack([start, end])[open_]
+
+
+def rims(edge: np.ndarray) -> np.ndarray:
+    """Номер кромки у каждого края: (N, 2, 3) их концы"""
+    spot = np.unique(edge.reshape(-1, 3).round(3), axis=0, return_inverse=True)[1].reshape(-1, 2)
+    owner = np.arange(spot.max() + 1)
+    while True:
+        fresh = owner.copy()
+        np.minimum.at(fresh, spot.reshape(-1), np.repeat(owner[spot].min(1), 2))
+        if (fresh == owner).all():
+            return owner[spot[:, 0]]
+        owner = fresh

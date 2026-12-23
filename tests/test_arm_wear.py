@@ -117,6 +117,15 @@ def test_nearest_matches_pairwise_distances():
     assert np.take_along_axis(full, rows, 1) == pytest.approx(gaps)
 
 
+def test_a_long_triangle_is_found_from_its_far_end():
+    """Соседи отбираются по середине, а она у длинного треугольника далеко"""
+    tri = np.array([[[0, -1, 0], [0, 1, 0], [40, 0, 0]]], float)
+    point = np.array([[1.0, 0.0, -0.5], [1.2, 0.0, -0.5]])
+    up = np.array([[0.0, 0.0, 1.0]])
+    hit = surface.along(point, np.repeat(up, 2, 0), tri, np.repeat(up[None], 3, 1), 1.0, 1.0)
+    assert hit.height == pytest.approx([0.5, 0.5])
+
+
 def test_neighbours_match_the_full_table():
     """Поиск идёт пачками по месту: ни один сосед не должен выпасть"""
     points = np.random.default_rng(2).uniform(-20, 20, (900, 3))

@@ -46,9 +46,9 @@ def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np
     facing = tri_normal[known].mean(1)
     height0, u0, v0 = ((start * way).sum(1) for way in (plane, to_u, to_v))
     below = np.broadcast_to(below, len(point))
-    for rows, middle, radius in _bunches(point):
+    for rows, middle, spread in _bunches(point):
         p, n = point[rows], normal[rows]
-        reach = radius + max(below[rows].max(), above)
+        reach = spread + max(below[rows].max(), above)
         close = np.flatnonzero(np.linalg.norm(centre - middle, axis=1) < reach + radius)
         if not len(close):
             continue

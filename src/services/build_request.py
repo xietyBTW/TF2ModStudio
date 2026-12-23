@@ -82,6 +82,9 @@ class BuildRequest:
     misc_materials: Optional[List[str]] = None
     material_maps: Optional[Dict[str, Any]] = None
     material_settings: Optional[Dict[str, Any]] = None
+    #: Рельеф: {карточка: картинка, из которой он строится} (src/app/relief.py).
+    #: None - по опции normal, только главному материалу
+    relief: Optional[Dict[str, str]] = None
     skin_build_data: Optional[Dict[str, Any]] = None
     replace_keep_materials: bool = False
     custom_qc_text: Optional[str] = None
@@ -118,5 +121,8 @@ class BuildRequest:
         настройки (шестерёнка) поверх общих. `main` - имя главного материала:
         у одноматериальной модели его настройки лежат под пустым ключом"""
         from src.data.texture_overrides import own_settings, vtf_settings
-        return vtf_settings(self.size, self.format_type, self.flags, self.vtf_options,
-                            own_settings(self.material_settings or {}, card, main))
+        out = vtf_settings(self.size, self.format_type, self.flags, self.vtf_options,
+                           own_settings(self.material_settings or {}, card, main))
+        if self.relief is not None:
+            out[3]['normal'] = own_settings(self.relief, card, main) is not None
+        return out

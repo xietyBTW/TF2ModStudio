@@ -77,16 +77,20 @@ def build_material_maps(
             maps, real_mat, mat_vmt, mat_base, vtf_output_path,
             patched_cdmaterials_path, size, is_normal_map, read_texture=read_texture,
         )
-        pair = (blue_of or {}).get(real_mat.lower())
-        names = [n for n in (pair, f"{real_mat}_blue") if n and n.lower() != real_mat.lower()]
-        blu_vmt = next((p for n in names if (p := vtf_output_path / f"{n}.vmt").exists()), None)
-        if blu_vmt:
+        if blu_vmt := blue_vmt(real_mat, blue_of, vtf_output_path):
             apply_maps_for_material(
                 maps, real_mat, blu_vmt, mat_base, vtf_output_path,
                 patched_cdmaterials_path, size, is_normal_map, params_only=True,
                 read_texture=read_texture, red=red,
             )
     return unlit
+
+
+def blue_vmt(name: str, blue_of: Optional[Dict[str, str]], out_dir: Path) -> Optional[Path]:
+    """Записанный в мод VMT синей стороны материала"""
+    pair = (blue_of or {}).get(name.lower())
+    names = [n for n in (pair, f"{name}_blue") if n and n.lower() != name.lower()]
+    return next((p for n in names if (p := out_dir / f"{n}.vmt").exists()), None)
 
 
 @dataclass

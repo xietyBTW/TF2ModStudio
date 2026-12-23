@@ -281,7 +281,8 @@
 /* Переключатель «обычный / эксперт» - над списком, той же строкой */
 .params__modes { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-bottom: 4px; }
 .params__source { margin: 4px 0 6px; }
-.params__source button { flex-basis: auto; min-width: min-content; white-space: normal; }
+/* Подписи разной длины: поровну «Установленный мод» вылезал из кнопки */
+.params__source button { flex-basis: auto; letter-spacing: .02em; }
 /* Отмена и возврат правок - справа в шапке параметров, у самих правок */
 .params__hist { display: flex; gap: 2px; margin-left: auto; }
 .params__hist .ptools__btn { width: 26px; height: 26px; }

@@ -2,8 +2,8 @@
  * Карта нормалей: галка «Normal Map», её настройки и живое превью на модели
  *
  * Рельеф виден сразу, а не только в игре после сборки. Картинку строит
- * Python (normal_map.py), та же уйдёт в мод, страница только показывает её:
- * вьювер кладёт нормаль на главный материал (setNormalMap).
+ * Python (normal_map.py), та же уйдёт в мод. Каким материалам она положена,
+ * тоже решает он (app/relief.py), вьювер только кладёт её (setNormalMaps).
  */
 
 import * as api from './api.js';
@@ -41,11 +41,11 @@ export function refreshNormal(delay = 120) {
 
 async function run() {
   const mine = ++seq;
-  // Режим без нормалей - снять. Остальное решает Python: у главной карточки
-  // бывают свои настройки сборки, и тогда рельеф в моде - по ним, а не по
-  // галкам на экране
+  // Режим без нормалей - снять. Остальное решает Python: у карточек бывают
+  // свои настройки сборки, и тогда рельеф в моде - по ним, а не по галкам
+  // на экране
   if (box.hidden) {
-    withViewer((w) => w.setNormalMap?.(null));
+    withViewer((w) => w.setNormalMaps?.([]));
     return;
   }
   const screen = buildParams({ live: true }).options;
@@ -57,14 +57,13 @@ async function run() {
     return;
   }
   if (mine !== seq) return;
-  if (res.off || res.error) {
-    withViewer((w) => w.setNormalMap?.(null));
-    return;
-  }
   // «Заменить родной рельеф» имеет смысл, только если он есть
-  stockBox.hidden = !res.stock;
-  if (!res.stock) replace.checked = false;
-  withViewer((w) => w.setNormalMap?.(api.fileUrl(res.png), res.material));
+  if (res.maps.length) {
+    stockBox.hidden = !res.stock;
+    if (!res.stock) replace.checked = false;
+  }
+  const maps = res.maps.map((m) => ({ url: api.fileUrl(m.png), material: m.material }));
+  withViewer((w) => w.setNormalMaps?.(maps));
 }
 
 on.addEventListener('change', syncNormal);

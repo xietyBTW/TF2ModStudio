@@ -89,7 +89,8 @@ class SleeveMapsTests(unittest.TestCase):
                 vtf_output_path=out, vmt_path=out / "pyro_hands_red.vmt",
                 patched_cdmaterials_path="console/x", original_cdmaterials_paths=[],
                 tf2_textures_vpk=None, tf2_misc_vpk=None)
-            tex = SimpleNamespace(size=(4, 4), format_type="DXT1", flags=[], vtf_options={})
+            tex = SimpleNamespace(size=(4, 4), format_type="DXT1", flags=[], vtf_options={},
+                                  stock_normal_ok=True)
             with patch.object(material_maps, "apply_maps_for_material") as apply, \
                     patch.object(panel_extras, "render_panel_extras") as extras:
                 panel_extras.build_secondary_textures(

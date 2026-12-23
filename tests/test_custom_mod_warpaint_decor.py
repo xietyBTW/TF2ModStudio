@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from src.app.paintkit_editor import PaintkitEditor
 from src.app.build_editor import BuildEditor
+from src.app.relief import ReliefEditor
 from src.app.session import AppSession
 from src.domain.preview.session import PreviewSession
 from src.services.custom_vpk_service import CustomVPKService
@@ -90,6 +91,7 @@ class BypassSettingTests(unittest.TestCase):
         s = _session()
         s._mode = 'normal'
         s.building = BuildEditor(s)
+        s.relief = ReliefEditor(s)
         s.preview.textures.material_names = ['c_pistol']
         s.preview.textures.set_texture('c_pistol', png)
         s.parts = MagicMock(bake_plan=lambda paths: None, baked_path=lambda p: p)

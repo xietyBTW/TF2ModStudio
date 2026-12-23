@@ -400,6 +400,6 @@ def reset_vmt(material: str = '') -> Dict[str, object]:
 def normal_preview(screen: Optional[Dict[str, object]] = None,
                    global_options: Optional[Dict[str, object]] = None,
                    editing: Optional[str] = None) -> Dict[str, object]:
-    """Карта нормалей главной текстуры для 3D-превью: {png, material, stock} или {off}"""
+    """Рельеф для 3D-превью: {maps: [{png, material}], stock}"""
     from src.app.session import session
-    return session().normal_preview(screen, global_options, editing)
+    return session().relief.preview(screen, global_options, editing)

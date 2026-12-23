@@ -36,7 +36,7 @@
 
 /* Карта нормалей: галка и её настройки под ней, с отступом галки */
 .nmap { display: flex; flex-direction: column; gap: 9px; }
-.nmap[hidden], .nmap.is-off, .nmap__body[hidden], .nmap .check[hidden] { display: none; }
+.nmap[hidden], .nmap__body[hidden], .nmap .check[hidden] { display: none; }
 .nmap__body { display: flex; flex-direction: column; gap: 7px; padding-left: 23px; }
 .nmap__row { display: grid; grid-template-columns: 1fr 42px; align-items: center; gap: 2px 8px; }
 .nmap__row .field__note { grid-column: 1 / -1; }

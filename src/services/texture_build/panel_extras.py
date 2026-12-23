@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import List, Tuple
 
+from src.services.part_materials import model_name
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.file_utils import copy_file_safe, ensure_directory_exists
@@ -16,6 +17,7 @@ from . import fixed_extras
 from . import game_source
 from . import material_maps as mat_maps
 from . import part_textures
+from .relief import Relief
 
 logger = get_logger(__name__)
 
@@ -25,7 +27,7 @@ def build_secondary_textures(
     material_maps, texture_filename, image_path, is_normal_map,
     has_skins, skin_build_data, _eff,
     part_variants=None, part_specs=None, blu_of=None, strip_paints=False,
-    shoulders=(),
+    shoulders=(), relief=None,
 ) -> None:
     """
     Вторичные текстуры после главной+BLU: фиксированные доп. текстуры/файлы,
@@ -39,6 +41,7 @@ def build_secondary_textures(
     `strip_paints` - снять краски шапки, как у главного VMT)
 
     `shoulders` - рукава модели рук: (имя в модели, имя в игре, своя картинка)
+    `relief` - {карточка: картинка} рельефа (BuildRequest.relief)
     """
     fixed_handled = fixed_extras.build_fixed_extra_textures(
         weapon_key, panel_extra_textures, ctx, tex.size,
@@ -82,7 +85,13 @@ def build_secondary_textures(
     read_texture = game_source.texture_reader(
         ctx.vpkroot_dir, [slots.tf2_textures_vpk, slots.tf2_misc_vpk])
 
+    reliefs = Relief(
+        relief, texture_filename, slots, _eff, tex.stock_normal_ok,
+        lambda name: model_name(in_model(name)),
+        lambda name: mat_maps.blue_vmt(name, blue_of, slots.vtf_output_path))
+
     def build_maps(store, bases):
+        reliefs.apply()                 # маска отражения ложится в альфу нормали
         unlit = mat_maps.build_material_maps(
             store, slots.vtf_output_path, texture_filename, slots.vmt_path,
             slots.patched_cdmaterials_path, tex.size,
@@ -168,7 +177,6 @@ def render_panel_extras(extras: dict, fixed_handled, ctx, slots, _eff) -> None:
     # Каждый panel-extra независим (своё имя -> свои файлы, без callback и
     # без чтения игрового VPK) -> рендерим параллельно. Скип-логику и
     # пер-текстурные настройки (_eff) считаем серийно при сборе задач
-    from src.services.part_materials import model_name
     _pet_jobs = []
     for _pet_name, _pet_img in extras.items():
         if _pet_name in fixed_handled:

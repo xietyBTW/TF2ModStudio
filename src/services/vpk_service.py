@@ -1008,6 +1008,7 @@ class VPKService:
             strip_paints=strip_paints,
             # Командный вариант кисти пишется там же, но красный у неё прежний
             shoulders=[s for s in plan.shoulder_iso if s[0].startswith("vm_")],
+            relief=r.relief,
         )
         # Зеркальные VMT по оригинальному пути (руки / spy-watch и т.п.)
         # после карт материала: часы игра читает только оттуда.

@@ -1877,7 +1877,7 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
         self.assertEqual(self.mocks[apply_].call_args.args[1], [{"name": "p1"}])
         self.assertEqual(self.mocks[sec].call_args.kwargs, {
             "part_variants": {"p1": "c_scattergun_p1"}, "part_specs": [{"name": "p1"}],
-            "blu_of": None, "strip_paints": False, "shoulders": []})
+            "blu_of": None, "strip_paints": False, "shoulders": [], "relief": None})
 
     def test_snapshot_attachment_only_moves_cdmaterials(self):
         P = "src.services.vpk_service."

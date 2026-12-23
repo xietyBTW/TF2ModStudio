@@ -17,6 +17,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from src.app.relief import ReliefEditor
 from src.app.build_editor import BuildEditor
 from src.app.session import AppSession
 from src.domain.preview.session import PreviewSession
@@ -30,6 +31,7 @@ def _session() -> AppSession:
     s.preview.textures.material_names = ['c_pistol']
     s._mode = 'normal'
     s.building = BuildEditor(s)
+    s.relief = ReliefEditor(s)
     s.tf2_paths = lambda: {'root': 'C:/tf2'}
     s.parts = MagicMock(bake_plan=lambda paths: None, baked_path=lambda p: p)
     s._tint_risks = lambda paths: {}

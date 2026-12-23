@@ -322,6 +322,14 @@ class ControlsTests(unittest.TestCase):
         # Руки сборка своей моделью не собирает: подмена в превью была бы обманом
         self.assertFalse(api.controls_for('scout_hands')['replace_model'])
 
+    def test_watch_without_its_model_in_the_mod_offers_nothing_for_it(self):
+        """У Звона смерти в мод идут только материалы: брелок и своя модель
+        в нём пропадали молча"""
+        for mode in ('spy_c_pocket_watch', 'spy_v_hm_watch', 'spy_v_ttg_watch_spy'):
+            controls = api.controls_for(mode)
+            self.assertFalse(controls['charms'] or controls['replace_model'], mode)
+        self.assertTrue(api.controls_for('spy_c_spy_watch')['charms'])
+
     def test_parts_offered_wherever_there_is_geometry(self):
         """Деление на части - про геометрию, а не про подмену модели
 

@@ -313,7 +313,9 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         SKYBOX_FORCED_FLAGS, SKYBOX_FORCED_OPTIONS, VTF_FLAGS, VTF_FORMATS,
         allowed_flags_for_mode, allowed_formats_for_mode,
     )
+    from src.domain.preview.model_key import model_key_for
 
+    from src.data.weapon_quirks import MATERIAL_ONLY_WEAPON_KEYS
     from src.data.weapons import VTF_ONLY_SPECIAL_MODES
     from src.shared.validators import suggest_vpk_name
 
@@ -337,6 +339,7 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
     # VertexLitGeneric. От этого зависят Normal Map, карты и инструменты
     model_like = is_normal or is_hands or is_body
 
+    ships_model = bool(mode) and model_key_for(mode) not in MATERIAL_ONLY_WEAPON_KEYS
     allowed_flags = allowed_flags_for_mode(mode)
     forced_flags = SKYBOX_FORCED_FLAGS if is_skybox else ()
 
@@ -384,10 +387,11 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         # Пустой режим - предмет ещё не выбран: страница спрашивает правила
         # на старте, и без этого «Заменить модель» висела над пустым кадром
         'load_model': bool(mode) and not (is_crit or is_skybox),
-        # Руки сборка своей моделью не собирает (VPKService.build_vpk), и
-        # кнопка обещала бы подмену, которой в моде не будет
-        'replace_model': bool(mode) and not (is_crit or is_skybox
-                                             or is_body or is_hands),
+        # Руки сборка своей моделью не собирает (VPKService.build_vpk), а у
+        # часов с экраном модели в моде нет вовсе: кнопка обещала бы подмену,
+        # которой в моде не будет
+        'replace_model': ships_model and not (is_crit or is_skybox
+                                              or is_body or is_hands),
         # Деление на части - про ГЕОМЕТРИЮ, а не про подмену модели: делить
         # можно всё, что приехало декомпиляцией, включая тела классов и руки
         # (у них своя геометрия и своя развёртка). Поэтому не вслед за
@@ -401,7 +405,7 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         'first_person': (held_weapon and not worn_only) or bool(arms_class(mode)),
         'arm_wear': bool(arms_class(mode)),
         # Брелок висит по позе рук: низ берётся из анимаций от первого лица
-        'charms': held_weapon and not worn_only,
+        'charms': held_weapon and ships_model and not worn_only,
         # Насмешка: персонаж играет тонт с реквизитом. Есть только у самого
         # реквизита - у оружия своего тонта нет, а у шапки нет и реквизита
         'taunt': category_of_mode(mode) == 'taunt',

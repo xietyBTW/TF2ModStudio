@@ -16,7 +16,10 @@ class ValidatorsTests(unittest.TestCase):
     def test_validate_vpk_filename(self):
         self.assertEqual(validate_vpk_filename(""), (False, "Имя файла не может быть пустым"))
         self.assertEqual(validate_vpk_filename(" ")[0], False)
-        self.assertEqual(validate_vpk_filename("a" * 60 + ".vpk")[0], False)
+        self.assertEqual(validate_vpk_filename("a" * 110 + ".vpk")[0], False)
+        self.assertEqual(validate_vpk_filename("../a.vpk")[0], False)
+        self.assertEqual(validate_vpk_filename("con.vpk")[0], False)
+        self.assertEqual(validate_vpk_filename("console.vpk")[0], True)
         self.assertEqual(validate_vpk_filename("bad:name.vpk")[0], False)
         self.assertEqual(validate_vpk_filename("a.vpk")[0], True)
         self.assertEqual(validate_vpk_filename("a.txt")[0], False)

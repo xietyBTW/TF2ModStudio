@@ -35,6 +35,10 @@ def validate_vpk_filename(filename: str) -> Tuple[bool, Optional[str]]:
         if char in filename:
             return False, f"Недопустимый символ: {char}"
 
+    # В такое имя Windows пишет не файл, а устройство
+    if filename.split('.')[0].strip().upper() in ValidationLimits.RESERVED_FILENAMES:
+        return False, f"Такое имя занято Windows: {filename.split('.')[0]}"
+
     # Проверка расширения
     if not filename.lower().endswith('.vpk'):
         return False, "Имя файла должно заканчиваться на .vpk"
@@ -86,7 +90,7 @@ def suggest_vpk_name(mode: str, key: str = '') -> str:
     # Всё, что не годится в имя файла (пробелы, кириллица, кавычки), - в '_'
     base = ''.join(ch if (ch.isascii() and (ch.isalnum() or ch in '_-')) else '_'
                    for ch in base).strip('_').lower()
-    room = ValidationLimits.MAX_FILENAME_LENGTH - len(SUGGEST_SUFFIX)
+    room = ValidationLimits.SUGGESTED_FILENAME_LENGTH - len(SUGGEST_SUFFIX)
     return (base[:room].rstrip('_') or 'skin') + SUGGEST_SUFFIX
 
 

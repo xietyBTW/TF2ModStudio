@@ -7,10 +7,10 @@
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.domain.preview import part_specs
+from src.services import picture_check
 
 if TYPE_CHECKING:
     from src.app.parts_editor import PartsEditor
@@ -91,8 +91,9 @@ def set_part_layers(self: "PartsEditor", material: str = '', part: int = 0,
 def refuse(self: "PartsEditor", model: Any, obj_mat: str, part: int,
             paths: List[str]) -> Optional[Dict[str, str]]:
     """Почему картинки на часть не положить. None - можно"""
-    if any(not p or not os.path.isfile(p) for p in paths):
-        return {'error': 'Файл не найден'}
+    for path in paths:
+        if (trouble := picture_check.trouble(path)):
+            return {'error': trouble}
     given = self._given(model, obj_mat, part) if paths else ''
     return {'error': f'Часть отдана материалу «{given}»: её красит его текстура'}             if given else None
 

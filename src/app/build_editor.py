@@ -15,7 +15,7 @@ from src.data.item_kinds import kind_of
 from src.domain.preview import style_build
 from src.services import qc_skin_parser
 from src.shared.logging_config import get_logger
-from src.shared.validators import vpk_file_name
+from src.shared.validators import validate_vpk_filename, vpk_file_name
 
 if TYPE_CHECKING:
     from src.app.session import AppSession
@@ -91,6 +91,10 @@ class BuildEditor:
         mode = getattr(self._host, '_mode', '')
         if not mode:
             return {'error': 'Сначала выберите предмет'}
+
+        good, trouble = validate_vpk_filename(vpk_file_name(params.get('filename'), 'mod.vpk'))
+        if not good:
+            return {'error': trouble}
 
         images = self._build_images(mode, paths, params)
         if isinstance(images, dict):

@@ -146,6 +146,8 @@ class CustomModelEditor:
             obj, materials = self._custom_model_obj(smd, ghost=True)
             if obj is None:
                 return {'error': 'SMD не сконвертировался'}
+            if not materials:
+                return {'error': 'В файле нет ни одного треугольника'}
 
         cards = [c.name for c in editable_material_cards(materials)]
         if keep is None:

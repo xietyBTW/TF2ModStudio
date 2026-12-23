@@ -482,7 +482,9 @@ async function acceptTexture(mat, file) {
   if (!file) return;
   say('Загрузка текстуры…');
   try {
-    applyView(await api.setTexture(mat, await api.upload(file)));
+    const view = await api.setTexture(mat, await api.upload(file));
+    if (view.error) throw new Error(view.error);
+    applyView(view);
     say('');
     // Обучение ждёт именно этого: своя картинка легла на материал
     document.dispatchEvent(new Event('texture:set'));

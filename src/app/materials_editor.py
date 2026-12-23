@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.data.item_kinds import kind_of
 from src.domain.preview import style_build
+from src.services import picture_check
 from src.shared.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -82,6 +83,11 @@ class MaterialsEditor:
         for map_id in self._host.preview.mod_maps.get(key) or {}:
             maps.setdefault(map_id, {'off': True})
         clean = normalize_maps(maps)
+        known = {entry.get('image') for entry in self._host.preview.texture_maps.get(key, {}).values()}
+        for entry in clean.values():
+            image = entry.get('image')
+            if image and image not in known and (trouble := picture_check.trouble(image)):
+                return {'error': trouble}
         with self._host._lock:
             if clean:
                 self._host.preview.texture_maps[key] = clean

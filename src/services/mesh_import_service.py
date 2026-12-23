@@ -175,6 +175,10 @@ def load_mesh(path: str) -> Mesh:
     mesh = _load_obj(path) if ext == '.obj' else _load_gltf(path)
     if mesh.triangle_count == 0:
         raise MeshImportError('В файле нет ни одного треугольника')
+    if not np.isfinite(mesh.corners[:, :3]).all():
+        raise MeshImportError('Файл модели повреждён: у части вершин нет координат')
+    # Нормали и развёртку с нулём вместо числа редакторы пишут и у целых моделей
+    np.nan_to_num(mesh.corners, copy=False, posinf=0.0, neginf=0.0)
     return mesh
 
 

@@ -50,8 +50,8 @@ def check_wav(path: str) -> str:
             if snd.getframerate() not in GOOD_RATES:
                 return (f'частота {snd.getframerate()} Гц - '
                         f'игре нужна одна из {GOOD_RATES}')
-    except wave.Error as exc:
-        return f'не WAV с обычным PCM: {exc}'
+    except (wave.Error, EOFError) as exc:
+        return f'не WAV с обычным PCM: {exc}' if str(exc) else 'файл пустой или оборван'
     except OSError as exc:
         return f'не прочитать: {exc}'
     return ''

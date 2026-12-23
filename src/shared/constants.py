@@ -184,10 +184,12 @@ class DirectoryPaths:
 
 class ValidationLimits:
     """Лимиты для валидации"""
-    MAX_FILENAME_LENGTH = 50
+    MAX_FILENAME_LENGTH = 100
+    SUGGESTED_FILENAME_LENGTH = 50
     MIN_FILENAME_LENGTH = 1
 
     INVALID_FILENAME_CHARS = ['<', '>', ':', '"', '/', '\\', '|', '?', '*']
+    RESERVED_FILENAMES = {'CON', 'PRN', 'AUX', 'NUL', *(f'{p}{n}' for p in ('COM', 'LPT') for n in range(1, 10))}
 
 
 # Имена файлов

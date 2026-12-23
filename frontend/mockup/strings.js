@@ -2020,6 +2020,13 @@ export const EN = {
   'Ошибка создания VPK файла': 'Error creating the VPK file',
   'Ошибка создания VTF файла\nКоманда: {}': 'Error creating the VTF file\nCommand: {}',
   'Имя файла не может быть пустым': 'The file name cannot be empty',
+  'Такое имя занято Windows: {}': 'Windows reserves this name: {}',
+  'Файл картинки не найден': 'Picture file not found',
+  'Картинка не читается: файл повреждён или это не картинка':
+    'Cannot read the picture: the file is damaged or is not a picture',
+  'Файл модели повреждён: у части вершин нет координат':
+    'The model file is damaged: some vertices have no coordinates',
+  'файл пустой или оборван': 'the file is empty or cut off',
   'Имя файла слишком короткое (минимум {} символ)': 'The file name is too short (at least {} character)',
   'Имя файла слишком длинное (максимум {} символов)': 'The file name is too long (at most {} characters)',
   'Имя файла должно заканчиваться на .vpk': 'The file name must end with .vpk',

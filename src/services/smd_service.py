@@ -12,6 +12,8 @@ import re
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
+import numpy as np
+
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -111,26 +113,45 @@ _GRIP_PREFIXES = ("weapon_bone", "vm_weapon_bone")
 _NODE_RE = re.compile(r'\s*(\d+)\s+"([^"]*)"\s+(-?\d+)')
 
 
-def shape_only_material(material_names: List[str], main: Optional[str]) -> str:
+#: Сквозь них видно: своей модели такой материал не годится
+_SEE_THROUGH = ('glass', 'laser', 'lens', 'light', 'urine')
+
+
+def shape_only_material(areas: Dict[str, float], main: Optional[str]) -> str:
     """
     Материал, в который «только форма» сливает всю свою геометрию: главный
-    материал предмета, если он есть в модели, иначе самый частый. Превью
-    показывает ту же одну карточку - главную (PreviewSession._model_materials)
+    материал предмета, если он на модели заметен, иначе самый большой. По числу
+    треугольников у праздничной двустволки главными выходят лампочки, и своя
+    модель мигала бы вся
     """
-    if not material_names:
+    if not areas:
         return ''
 
     def key(name: str) -> str:
         return re.sub(r'\.(bmp|tga|vmt)$', '', name.strip().lower())
 
-    if main:
-        for name in material_names:
-            if key(name) == key(main):
-                return name
-    counts: Dict[str, int] = {}
-    for name in material_names:
-        counts[name] = counts.get(name, 0) + 1
-    return max(counts, key=counts.get)
+    total = sum(areas.values())
+    solid = [n for n in areas if not any(w in key(n) for w in _SEE_THROUGH)] or list(areas)
+    big = max(solid, key=areas.get)
+    found = next((n for n in solid if main and key(n) == key(main)), None)
+    if found and (areas[found] >= 0.2 * total or areas[big] < 0.45 * total):
+        return found
+    return big
+
+
+def shape_material(smd_path: str, qc_path: Optional[str] = None) -> str:
+    """`shape_only_material` игрового SMD - им же подписана карточка в превью"""
+    from src.data.weapon_quirks import is_own_material
+    from src.services import smd_mesh
+
+    stem = os.path.splitext(os.path.basename(smd_path))[0]
+    areas = {}
+    for name, tris in smd_mesh.read(smd_path).items():
+        p = tris.pos.reshape(-1, 3, 3)
+        if is_own_material(stem, name):
+            areas[name] = float(np.linalg.norm(
+                np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum())
+    return shape_only_material(areas, _main_material(qc_path, smd_path))
 
 
 def _main_material(qc_path: Optional[str], smd_path: str = '') -> Optional[str]:
@@ -303,6 +324,11 @@ class SMDService:
                 mapping = {**mapping, **{old: new for old, new, _n, _p in own}}
                 logger.info(f"[SMD] свои кости модели: {[name for _o, _n, name, _p in own]}")
 
+        # До записи: выход часто тот же файл, и главный материал считается по нему
+        target = '' if keep_user_materials else (
+            shape_material(original_smd_path, qc_path)
+            or next(iter(orig_parts.get('material_names', [])), ''))
+
         with open(output_smd_path, 'w', encoding='utf-8') as out:
             _wlines(out, orig_parts.get('version') or user_parts.get('version'))
             _wlines(out, nodes)
@@ -313,9 +339,7 @@ class SMDService:
             # Иначе вся геометрия - в ОДИН материал. Раньше треугольник N
             # получал материал N-го треугольника оригинала, и у шапки с двумя
             # материалами своя модель в игре делилась на них как попало
-            target = shape_only_material(orig_parts.get('material_names', []),
-                                         _main_material(qc_path, original_smd_path))
-            _orig_mat_names = [] if keep_user_materials or not target else [target]
+            _orig_mat_names = [target] if target else []
             # Кости сопоставляются по ИМЕНИ: номера у риггера свои, а порядок в
             # декомпиляции произвольный (у Детонатора weapon_bone,
             # weapon_bone_3, weapon_bone_4, weapon_bone_2). Что не опознали -

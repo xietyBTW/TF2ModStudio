@@ -240,6 +240,8 @@ class AppSession:
             lambda png, mat: self._put('australium', png=png, material=mat))
         c.render_hints.connect(lambda h: self._put('render_hints', hints=h or {}))
         c.scene_extra.connect(lambda *_scene: self.arms.refresh(anew=True))
+        # Имена рук приезжают после ткани, а свою картинку рук ищут по ним
+        c.materials.connect(lambda _m: self.arms.refresh())
         # «Только карточки»: текстура игровой модели без её геометрии
         c.cards_ready.connect(lambda tex: self._put('cards_ready', texture=tex))
         c.failed.connect(self._fail)

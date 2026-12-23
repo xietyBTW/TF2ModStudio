@@ -187,6 +187,7 @@ class BodygroupsEditor:
         части забываются
         """
         from src.services import mesh_import_service, part_model_import
+        from src.services.smd_service import shape_material
 
         h = self._host
         part, g = self._state(group, int(variant))
@@ -221,9 +222,9 @@ class BodygroupsEditor:
             if main:
                 # Перезагрузка карточки не пересобирает, а у формы на всё
                 # оружие материал один: остались бы карточки игровой модели
+                card = self._card({shape_material(part).lower()}) if texture else None
                 h.preview.reset_misc()
-            card = self._card(_materials(part)) if main and texture else None
-            if card is not None:
+            if main and card is not None:
                 place_displacing(h.preview, card, texture)
             if own:
                 h._after_model.append(

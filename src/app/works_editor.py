@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from src.app import shape_card
 from src.data.item_kinds import kind_of
 from src.domain.preview.vmt_edits import VmtEdits
 from src.services import work_keeper, work_store
@@ -48,6 +49,8 @@ class WorksEditor:
             if kind_of(getattr(host, '_mode', '')).styles_are_models:
                 restored = self._load_hat_styles(key, asked, restored) or restored
             self.mine = self.mine or restored
+            if restored and (host.preview.part_models or host.preview.shape_only):
+                host._after_model.append(lambda: shape_card.adopt_old_work(host))
         return restored
 
     def _load_hat_styles(self, key: str, asked: bool, restored: bool) -> bool:

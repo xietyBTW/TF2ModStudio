@@ -124,6 +124,7 @@ class Preview3DWorker(BaseWorker):
         #: Своя геометрия деталей {имя SMD детали без .smd: SMD человека}:
         #: снаряд в оружии своей модели (см. with_part_models)
         self.part_models: dict = dict(part_models or {})
+        self._many_materials = False
         #: Вид предмета (src/data/item_kinds.py)
         self.kind              = kind_of(mode)
         self.misc_vpk_path     = misc_vpk_path
@@ -157,6 +158,8 @@ class Preview3DWorker(BaseWorker):
         try:
             self._preview_dir = make_preview_dir("tf2sg_3d_")
 
+            from src.services.smd_to_obj_service import SmdToObjService
+
             # 1. SMD
             self.progress.emit(self._p['searching'])
             smd_path = self._get_reference_smd()
@@ -167,6 +170,8 @@ class Preview3DWorker(BaseWorker):
                 return
             if self.part_models:
                 from src.services.part_model_import import with_part_models
+                self._many_materials = len(SmdToObjService.scan_material_names(
+                    [smd_path, *self._find_bodygroup_smds(smd_path)])) > 1
                 copy = with_part_models(os.path.dirname(smd_path), self.part_models,
                                         os.path.join(self._preview_dir, 'model'))
                 smd_path = os.path.join(copy, os.path.basename(smd_path))
@@ -183,7 +188,6 @@ class Preview3DWorker(BaseWorker):
             # 2. OBJ
             self.progress.emit(self._p['converting'])
             obj_path = os.path.join(self._preview_dir, "model.obj")
-            from src.services.smd_to_obj_service import SmdToObjService
 
             # Ищем bodygroup SMDs в той же папке (например c_righthand_bodygroup.smd)
             bodygroup_smds = self._find_bodygroup_smds(smd_path)
@@ -541,13 +545,15 @@ class Preview3DWorker(BaseWorker):
             extra_cards: dict = {}
             extra_cards.update(fixed_extras)
             extra_cards.update(tg_extras)
-            if extra_cards:
+            # Своя модель слила несколько материалов в один: карточка остаётся
+            # под его именем, на нём лежит краска
+            if extra_cards or self._many_materials:
                 combined: dict = {}
                 main_name = mat_names[0] if mat_names else self.weapon_key
                 if first_tex:
                     combined[main_name] = first_tex
                 combined.update(extra_cards)
-                if len(combined) > 1:
+                if len(combined) > 1 or self._many_materials and combined:
                     self.multi_material.emit(combined)
             elif len(frame_paths) > 1:
                 self.animated.emit(frame_paths, framerate)
@@ -572,7 +578,7 @@ class Preview3DWorker(BaseWorker):
             # клинок и lights меняются по команде в РАЗНЫХ колонках
             # $texturegroup) - BLU строим как карту {материал: blu_png}.
             # Одиночный BLU тут наложил бы одну текстуру на всю модель
-            if len(card_names) > 1:
+            if len(card_names) > 1 or self._many_materials:
                 _model = self._model(self._decomp_dir)
                 if _model and _model.spec.team:
                     try:

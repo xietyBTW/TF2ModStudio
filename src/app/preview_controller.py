@@ -24,6 +24,7 @@ from src.domain.preview.session import PreviewSession
 from src.services.base_worker import Signal
 from src.shared.constants import Team
 from src.shared.logging_config import get_logger
+from src.shared.skin_rows import find_name
 
 logger = get_logger(__name__)
 
@@ -336,7 +337,7 @@ class Preview3DController:
         if not s.textures.material_names or s.textures.material_names == [SINGLE_TEX_KEY]:
             cards = [c.name for c in editable_material_cards(tex_map)]
             s.textures.material_names = cards
-            s.textures.main_material = cards[0] if cards else None
+            s.textures.main_material = cards[max(0, find_name(cards, s.shape_card))] if cards else None
             s.misc_materials = misc_material_names(tex_map, cards)
             s.misc_mode = False
             s.textures.vpk_red_tex_map.pop(SINGLE_TEX_KEY, None)

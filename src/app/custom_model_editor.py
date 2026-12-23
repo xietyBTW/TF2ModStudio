@@ -15,9 +15,11 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from src.app import shape_card
 from src.domain.preview import style_build
 from src.shared.constants import Team
 from src.shared.logging_config import get_logger
+from src.shared.skin_rows import find_name
 
 if TYPE_CHECKING:
     from src.app.session import AppSession
@@ -166,6 +168,9 @@ class CustomModelEditor:
             # геометрии» приедут теми же именами, но позже, а текстуру из
             # файла класть надо сейчас
             game_main = p.textures.stable_main()
+            names = p.textures.material_names
+            if not keep and (i := find_name(names, shape_card.material(self._host))) >= 0:
+                game_main = names[i]
             # Своя геометрия - свои треугольники: части прежней модели на ней
             # ничего не значат
             p.forget_parts_layout()
@@ -268,6 +273,8 @@ class CustomModelEditor:
             if p.custom_keep_materials:
                 p.textures.material_names = cards
                 p.textures.main_material = cards[0] if cards else None
+            else:
+                p.shape_card = shape_card.material(self._host)
 
         # Габариты считает та же дорожка, что и у игровой модели
         self._host.controller.stop()

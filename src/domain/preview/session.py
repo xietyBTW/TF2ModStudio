@@ -103,6 +103,8 @@ class PreviewSession:
     custom_fit: Optional[dict] = None
     #: Меши своей модели в кадре (Material.001…): у «только формы» - главная карточка
     custom_mesh_materials: List[str] = field(default_factory=list)
+    #: Игровой материал, который достанется «только форме» (app/shape_card)
+    shape_card: str = ''
     #: Что заняли картинки из файла своей модели: {материал: {placed, red, blu}}
     custom_displaced: Dict[str, Dict[str, str]] = field(default_factory=dict)
     #: Подгонка гирлянд: {вид: {scale, rotate, offset}} в осях SMD оружия.
@@ -1050,6 +1052,7 @@ class PreviewSession:
         self.custom_source_path = None
         self.custom_fit = None
         self.custom_mesh_materials = []
+        self.shape_card = ''
         self.custom_displaced = {}
 
     def reset_misc(self) -> None:

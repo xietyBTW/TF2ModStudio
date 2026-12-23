@@ -18,11 +18,30 @@ def _smd(path, materials):
 
 class ShapeOnlyOneMaterialTests(unittest.TestCase):
     def test_target_is_texturegroup_main_else_most_common(self):
-        names = ["lens", "lens", "lens", "hat"]
-        self.assertEqual(shape_only_material(names, "HAT"), "hat")
-        self.assertEqual(shape_only_material(names, None), "lens")
-        self.assertEqual(shape_only_material(names, "missing"), "lens")
-        self.assertEqual(shape_only_material([], "hat"), "")
+        areas = {"brim": 3.0, "hat": 1.0}
+        self.assertEqual(shape_only_material(areas, "HAT"), "hat")
+        self.assertEqual(shape_only_material(areas, None), "brim")
+        self.assertEqual(shape_only_material(areas, "missing"), "brim")
+        self.assertEqual(shape_only_material({}, "hat"), "")
+
+    def test_garland_and_glass_do_not_dress_the_whole_model(self):
+        # Двустволка: лампочек больше по числу, но площадь у них крошечная
+        gun = {"xms_colored_lights": 18.0, "c_xms_double_barrel": 82.0}
+        self.assertEqual(shape_only_material(gun, "xms_colored_lights"), "c_xms_double_barrel")
+        # Банка снайпера: самый большой материал - стекло
+        jar = {"c_urinejar_cap": 14.0, "c_urinejar_glass": 58.0, "c_urinejar_urine": 28.0}
+        self.assertEqual(shape_only_material(jar, "c_urinejar_cap"), "c_urinejar_cap")
+
+    def test_main_is_read_before_the_output_replaces_the_game_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game, user = os.path.join(tmp, "gun.smd"), os.path.join(tmp, "user.smd")
+            _smd(game, ["bulbs"] + ["gun"] * 9)
+            _smd(user, ["Material"] * 2)
+            with open(os.path.join(tmp, "gun.qc"), "w", encoding="utf-8") as f:
+                f.write('$body x "gun.smd"\n$texturegroup "skinfamilies"\n{\n{ "bulbs" "gun" }\n}\n')
+            SMDService.replace_model_sections(user, game, game)
+            with open(game, encoding="utf-8") as f:
+                self.assertNotIn("bulbs", f.read())
 
     def test_build_puts_every_triangle_into_the_main_material(self):
         with tempfile.TemporaryDirectory() as tmp:

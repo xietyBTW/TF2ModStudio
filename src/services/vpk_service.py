@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Callable, List, NamedTuple, Optional, Tuple
+from . import build_notes
 from .build_context import BuildContext, MaterialSlots, TextureBuildContext
 from .build_request import BuildRequest
 from .build_service import BuildService
@@ -161,6 +162,7 @@ class VPKService:
                     material_settings=r.material_settings,
                     strip_game_tint=r.strip_game_tint,
                     mod_variant=r.mod_variant,
+                    cancel_callback=cancel_callback,
                 )
                 emit_progress(100 if success else 0,
                               t.get('build_completed', 'Build completed') if success
@@ -179,7 +181,7 @@ class VPKService:
                     sub_progress_callback=emit_sub,
                     cancel_callback=cancel_callback,
                 )
-                if is_cancelled():
+                if is_cancelled() and not success:
                     return False, t.get('build_cancelled', 'Build cancelled by user'), True
                 emit_progress(100 if success else 0,
                               t.get('build_completed', 'Build completed') if success
@@ -213,7 +215,8 @@ class VPKService:
                 cancel_callback=cancel_callback,
             )
 
-            if is_cancelled():
+            # Мод уже на диске - сказать «отменено» было бы неправдой
+            if is_cancelled() and not success:
                 return False, t.get('build_cancelled', 'Build cancelled by user'), True
 
             if success:
@@ -366,10 +369,7 @@ class VPKService:
         success_message = t.get('vpk_success', 'VPK successfully created: {path}').format(path=vpk_path)
         # Показываем накопленные предупреждения (напр. не найденную игровую
         # текстуру) - иначе пользователь узнает о фиолете только в игре
-        if ctx.warnings:
-            _hdr = ("\n\nВнимание:" if language == "ru" else "\n\nWarnings:")
-            success_message += _hdr + "".join(f"\n- {w}" for w in ctx.warnings)
-        return success_message
+        return build_notes.with_notes(success_message, ctx.warnings, language)
 
     @staticmethod
     def _resolve_weapon_key(mode: str, hat_mdl_path: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
@@ -856,6 +856,8 @@ class VPKService:
                 part_specs = (_pm.specs_for_custom_model(
                     r.part_materials, _ref_smd, r.replace_keep_materials)
                     if _ref_smd else [])
+                if not _ref_smd:
+                    ctx.warn('Свои материалы частей в мод не попали: модель не разобралась')
             part_variants = _pm.apply_to_model(qc_path, part_specs, ctx.warn)
         return part_variants, part_specs
 
@@ -1286,6 +1288,7 @@ class VPKService:
             vmt_to_delete = None
             
             ctx = BuildContext.create(mode, weapon_key, debug_mode=debug_mode)
+            build_notes.send_to(ctx.warn)
             
             # Маски маскировки шпиона
             # Не нужен MDL, QC-патчинг или компиляция.

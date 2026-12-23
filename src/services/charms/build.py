@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from src.services import build_notes
 from src.services.charms import pendants, physics, pose
 from src.services.charms import rig as rig_mod
 from src.services.charms.model import Charm, load_all
@@ -122,7 +123,7 @@ def _models(charms: Sequence[Charm], misc_vpk: str, textures_vpk: str,
             out[i] = pendants.load(c.model, c.detail, misc_vpk, textures_vpk,
                                    str(data_dir() / "cache" / "charms"), tf2_root, c.paint)
         except pendants.PendantError as e:
-            logger.warning(f"[брелки] подвеска {c.model}: {e}")
+            build_notes.warn(f"Модель брелка не прочиталась, вместо неё кубик: {e}")
     return out
 
 
@@ -165,7 +166,7 @@ def write_models(vpkroot: Path, cd_dir: str, models: Dict[str, object]) -> None:
                 alpha = img.getextrema()[3][0] < 255
                 write_vtf(img, out / f"{name}.vtf", "DXT5" if alpha else "DXT1")
         except Exception as e:  # noqa: BLE001 - без картинки брелок белый, мод собирается
-            logger.warning(f"[брелки] текстура {m.image}: {e}")
+            build_notes.warn(f"Картинка брелка не прочиталась, он будет белым: {e}")
             base = _WHITE
         (out / f"{name}.vmt").write_text(vmt_text("metal", "#ffffff", base), encoding="utf-8")
 

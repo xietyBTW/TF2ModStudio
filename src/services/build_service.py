@@ -1,5 +1,6 @@
 import os
 from typing import List, Optional, Tuple
+from src.services import build_notes
 from src.services.vmt_service import VMTService
 from src.services.texture_service import TextureService
 from src.shared.constants import DirectoryPaths
@@ -114,7 +115,7 @@ class BuildService:
                         tf2_root = AppConfig.get_tf2_game_folder()
                         CritPcfService.ensure_colored_crit_pcf(tf2_root, mod_data_pcf_path)
                     except Exception as e:
-                        logger.warning(f"Не удалось сгенерировать crit.pcf: {e}", exc_info=True)
+                        logger.warning(f"crit.pcf: {e}", exc_info=True)
                 if mod_data_pcf_path.exists():
                     pcf_output_path = ctx.vpkroot_dir / "particles"
                     ensure_directory_exists(pcf_output_path)
@@ -122,10 +123,8 @@ class BuildService:
                     copy_file_safe(mod_data_pcf_path, pcf_dest_path)
                     logger.info(f"Скопирован PCF файл: {mod_data_pcf_path} -> {pcf_dest_path}")
                 else:
-                    logger.warning(
-                        f"PCF файл не найден и не сгенерирован: {mod_data_pcf_path} "
-                        "(укажите путь к TF2 в настройках и установите srctools)"
-                    )
+                    build_notes.warn('Файл эффекта крита не собран: цвет надписи в игре '
+                                     'останется прежним')
             success_msg = t.get('special_mode_success', 'Special mode textures created successfully')
             return True, success_msg, vmt_to_delete
         except Exception as e:

@@ -205,7 +205,9 @@ def run_extra_render_jobs(
     задача пишет свои ``{name}.vtf/.vmt`` - без shared-файлов, без чтения игрового
     VPK и без UI-callback, поэтому безопасна в пуле потоков. Сжатие VTF
     отпускает GIL, так что параллелизм реально ускоряет многоматериальные и
-    многостилевые сборки. Результаты логируются, функция ничего не возвращает
+    многостилевые сборки. Своя картинка не собралась - ошибка всей сборки, как
+    у главной текстуры: VMT материала уже смотрит на неё, и в игре он был бы
+    фиолетовым
     """
     if not jobs:
         return
@@ -237,7 +239,7 @@ def run_extra_render_jobs(
 
     for name, ok, err in results:
         if err is not None:
-            logger.warning(f"{log_prefix} '{name}' - ошибка: {err}", exc_info=False)
+            raise RuntimeError(f"Текстура материала {name} не собрана: {err}") from err
         elif ok:
             logger.info(f"{log_prefix}: {name}.vtf/vmt")
         else:

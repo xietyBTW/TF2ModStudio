@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from src.services import build_notes
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.file_utils import copy_file_safe, ensure_directory_exists
@@ -82,7 +83,8 @@ def build_fixed_extra_textures(
             handled.add(name)
             logger.info(f"Фикс. доп. текстура: {vtf_rel}; vmt={ex.get('vmt')}")
         except Exception as exc:
-            logger.warning(f"Фикс. доп. текстура '{name}' - ошибка: {exc}", exc_info=True)
+            logger.warning(f"Фикс. доп. текстура '{name}'", exc_info=True)
+            build_notes.warn(f"Текстура {name} не записана, в моде останется игровая: {exc}")
     return handled
 
 
@@ -237,7 +239,7 @@ def write_watch_screen(weapon_key: str, ctx, handled: set) -> None:
                 out.write(text)
             logger.info(f"Доп. файл мода записан: {rel}")
         except Exception as exc:
-            logger.warning(f"Не удалось записать доп. файл '{rel}': {exc}", exc_info=True)
+            build_notes.warn(f"Экран часов не записан ({rel}): {exc}")
 
 
 def _file_content_hash(path: str) -> Optional[str]:

@@ -306,4 +306,5 @@ def write_shoulder_iso_materials(shoulder_iso, ctx, slots, tex) -> None:
             game_source.put_silent_edit(_orig_name, _new_name, ctx, slots, own_texture=True)
             logger.info(f"[SHOULDER ISO] записан материал плеч: {_new_name}")
         except Exception as _e:
-            logger.error(f"[SHOULDER ISO] ошибка записи {_new_name}: {_e}", exc_info=True)
+            logger.error(f"[SHOULDER ISO] ошибка записи {_new_name}", exc_info=True)
+            ctx.warn(f"Текстура рукава {_orig_name} не записана, в игре он будет фиолетовым: {_e}")

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+from src.services import build_notes
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.file_utils import ensure_directory_exists
@@ -66,7 +67,7 @@ def build_material_maps(
             mat_vmt = vtf_output_path / f"{real_mat}.vmt"
             mat_base = panel_extra_textures.get(mat)
             if not mat_vmt.exists():
-                logger.warning(f"Карты материала '{mat}': VMT не найден ({mat_vmt.name}), пропуск")
+                build_notes.warn(f"Карты материала {mat} не добавлены: у него нет VMT")
                 continue
         if not VMTService.takes_maps(str(mat_vmt)):
             logger.warning(f"[{real_mat}] шейдер материала карт не читает, пропуск")
@@ -295,11 +296,12 @@ def _texture_map(job: _MapJob, map_id: str, spec: dict, cfg: dict,
 
     if not derive and (not image or not os.path.isfile(image)):
         if not job.params_only:
-            logger.warning(f"Карта '{map_id}' [{mat}]: нет файла и не derive, пропуск")
+            build_notes.warn(f"Карта {cfg['path_param']} материала {mat} не добавлена: нет картинки")
         return
     if derive and not job.has_base():
         if not job.params_only:
-            logger.warning(f"Карта '{map_id}' [{mat}]: derive невозможен - нет базы, пропуск")
+            build_notes.warn(f"Карта {cfg['path_param']} материала {mat} не добавлена: "
+                             f"её строят из своей текстуры, а она игровая")
         return
     if not job.params_only and not _render_map_vtf(job, map_id, spec, cfg, map_key, derive, image):
         return
@@ -354,7 +356,8 @@ def _render_map_vtf(job: _MapJob, map_id, spec, cfg, map_key, derive, image) -> 
             temp_png.unlink()
         return True
     except Exception as e:
-        logger.warning(f"Не удалось создать VTF карты '{map_id}' [{job.mat}]: {e}", exc_info=True)
+        logger.warning(f"VTF карты '{map_id}' [{job.mat}]", exc_info=True)
+        build_notes.warn(f"Карта {cfg['path_param']} материала {job.mat} не добавлена: {e}")
         return False
 
 

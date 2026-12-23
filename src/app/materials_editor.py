@@ -406,6 +406,10 @@ class MaterialsEditor:
         """Свои настройки материала или пусто, если он собирается как все"""
         key = self._host._card_key(material)
         return {'material': key,
+                # Рельеф у предметов игры строится главному материалу, у мода
+                # из VPK - любому
+                'normal': (kind_of(self._host._mode).is_mod
+                           or key == self._host._card_key('')),
                 'settings': dict(self._host.preview.texture_overrides.get(key, {}))}
 
     def set_texture_settings(self, material: str = '',

@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
-from src.services import qc_skin_parser
+from src.services import build_notes, qc_skin_parser
 from src.services.arm_wear import arms, fit, garment, materials, tuck
 from src.services.arm_wear.model import shown
 from src.services.arm_wear.part import holds, part
@@ -48,11 +48,11 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
         try:
             cloth = garment.read(reader, model)
         except garment.GarmentError as e:
-            logger.warning(f"[руки] {model}: {e}")
+            build_notes.warn(f"Вещь {Path(model).stem} на руки не вшита: {e}")
             continue
         piece = seat.seat(cloth)
         if piece is None:
-            logger.info(f"[руки] {model}: рук не касается")
+            build_notes.warn(f"Вещь {Path(model).stem} на руки не вшита: рук она не касается")
             continue
         for body in bodies:
             tuck.refine(body, piece)

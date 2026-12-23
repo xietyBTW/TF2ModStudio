@@ -295,13 +295,16 @@ async function enterTextureEdit(material) {
   // Пока ответ шёл, правку могли закрыть (второй щелчок по шестерёнке) или
   // перевести на другой материал: чужие настройки на общих контролах тихо
   // испортили бы следующую сборку
-  if (texEdit !== null && texEdit.key === key) applySettings(res.settings);
+  if (texEdit === null || texEdit.key !== key) return;
+  document.querySelector('.nmap').classList.toggle('is-off', res.normal === false);
+  applySettings(res.settings);
 }
 
 function exitTextureEdit() {
   if (texEdit === null) return;
   writeInputs(texEdit.inputs);
   texEdit = null;
+  document.querySelector('.nmap').classList.remove('is-off');
   editbar.hidden = true;
   markGear();
 }

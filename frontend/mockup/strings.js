@@ -1188,6 +1188,44 @@ export const EN = {
   'Материал части «{}» не собран: модель не та, на которой выбирали части': 'Part material “{}” was not built: this is not the model the parts were picked on',
   'Карты материала \'{}\' неоткрытого стиля в мод не попали: этот материал у стилей общий':
     'Material maps of \'{}\' from a style that isn’t open didn’t make it into the mod: the styles share this material',
+  'Вещь {} на руки не вшита: рук она не касается':
+    '{} was not put on the arms: it does not touch them',
+  'Вещь {} на руки не вшита: {}':
+    '{} was not put on the arms: {}',
+  'Модель брелка не прочиталась, вместо неё кубик: {}':
+    'The charm model could not be read, a cube is used instead: {}',
+  'Картинка брелка не прочиталась, он будет белым: {}':
+    'The charm picture could not be read, the charm will be white: {}',
+  'Файл эффекта крита не собран: цвет надписи в игре останется прежним':
+    'The crit effect file was not built: the text keeps its stock colour in the game',
+  'Материал гирлянды {} не найден в игре и остался прежним':
+    'The lights material {} was not found in the game and stays stock',
+  'Текстура рукава {} не записана, в игре он будет фиолетовым: {}':
+    'The sleeve texture {} was not written, the sleeve will be purple in the game: {}',
+  'Текстура {} не записана, в моде останется игровая: {}':
+    'The texture {} was not written, the mod keeps the stock one: {}',
+  'Экран часов не записан ({}): {}':
+    'The watch screen was not written ({}): {}',
+  'Рельеф материала {} не собран: {}':
+    'The normal map of {} was not built: {}',
+  'Карта {} материала {} не добавлена: нет картинки':
+    'The {} map of {} was not added: it has no picture',
+  'Карта {} материала {} не добавлена: её строят из своей текстуры, а она игровая':
+    'The {} map of {} was not added: it is built from your own texture, and this one is stock',
+  'Карта {} материала {} не добавлена: {}':
+    'The {} map of {} was not added: {}',
+  'Карты материала {} не добавлены: у него нет VMT':
+    'The maps of {} were not added: the material has no VMT',
+  '«Сделать командным» не сработало: синие увидят предмет как красные':
+    '“Make team-coloured” did not work: BLU will see the item as RED does',
+  'Рукава не отделены в {}: {}':
+    'The sleeves were not separated in {}: {}',
+  'Модель собрана без мимики: с ней компилятор падает':
+    'The model was built without facial animation: the compiler crashes with it',
+  'Текстура материала {} не собрана: {}':
+    'The texture of {} was not built: {}',
+  'Свои материалы частей в мод не попали: модель не разобралась':
+    'Your own part materials did not make it into the mod: the model could not be read',
   'Своя модель части {} не встала - в мод попадёт игровая. ({})':
     'The custom model of the part {} did not fit - the stock one goes into the mod. ({})',
   'Своя модель стиля {} не встала - в мод попадёт игровая':

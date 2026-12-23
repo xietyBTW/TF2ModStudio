@@ -10,6 +10,7 @@
 import os
 from dataclasses import dataclass
 
+from . import build_notes
 from .model_build_service import ModelBuildService
 from .smd_service import SMDService
 from .vpk_model_pipeline import VpkModelPipeline
@@ -20,6 +21,8 @@ from src.shared.logging_config import get_logger
 from src.shared.team_names import blue_name
 
 logger = get_logger(__name__)
+
+_NOT_TEAM = '«Сделать командным» не сработало: синие увидят предмет как красные'
 
 
 @dataclass
@@ -246,7 +249,7 @@ def _rename_in_qc_and_smds(qc_path, weapon_key, ref_smd, tg_structure, promo, re
             if n:
                 logger.info(f"[SHOULDER ISO] SMD {os.path.basename(sp)}: заменено {n} материалов")
         except Exception as e:
-            logger.warning(f"[SHOULDER ISO] не удалось переименовать в {sp}: {e}")
+            build_notes.warn(f"Рукава не отделены в {os.path.basename(sp)}: {e}")
 
 
 def apply_style_cells(qc_path, cells, table_qc: str = '') -> None:
@@ -308,14 +311,15 @@ def apply_force_team(force_team, mode, qc_path, weapon_key, ctx) -> None:
                 why = ("вторая строка скинов - стиль, а не пара команды"
                        if not _qsp.team_pairs_free(_rows)
                        else f"нет материалов меша для команды (меш={_mesh})")
-                logger.warning(f"[FORCE TEAM] команду не дописать: {why} "
-                               f"(строки={_rows}) - пропуск")
+                logger.warning(f"[FORCE TEAM] команду не дописать: {why} (строки={_rows})")
+                build_notes.warn(_NOT_TEAM)
                 return
             ModelBuildService.replace_texturegroup_in_qc(
                 qc_path, ModelBuildService.generate_renamed_texturegroup(_new, {}))
             logger.info(f"[FORCE TEAM] синие строки пар: {_new[1::2]}")
         except Exception as _fte:
-            logger.warning(f"[FORCE TEAM] не удалось синтезировать команду: {_fte}")
+            logger.warning(f"[FORCE TEAM] не удалось синтезировать команду: {_fte}", exc_info=True)
+            build_notes.warn(_NOT_TEAM)
 
 
 def main_image(image_path, main, extra_materials, panel_extra_textures):

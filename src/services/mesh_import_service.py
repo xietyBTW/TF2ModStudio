@@ -347,7 +347,7 @@ def _obj_textures(obj_path: str, mtllib: List[str], names: Dict[str, str]) -> Di
     by_raw = {raw: clean for clean, raw in names.items()}
     out: Dict[str, str] = {}
     for lib in mtllib or []:
-        mtl = os.path.join(base, lib)
+        mtl = beside(base, lib)
         if not os.path.isfile(mtl):
             continue
         current = None

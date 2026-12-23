@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 from typing import Dict, List, Optional, Tuple
-from src.services import qc_flex, qc_skin_parser
+from src.services import build_notes, qc_flex, qc_skin_parser
 from src.services.smd_service import NON_REFERENCE_SMD_KEYWORDS
 from src.shared.constants import ToolTimeouts
 from src.shared.logging_config import get_logger
@@ -1145,6 +1145,7 @@ class ModelBuildService:
             # не вырезаются: у остальных мимика в моде остаётся
             if qc_flex.drop(qc_path):
                 logger.warning(f'[QC] {os.path.basename(qc_path)}: сборка без флексов')
+                build_notes.warn('Модель собрана без мимики: с ней компилятор падает')
                 ModelBuildService._run_studiomdl(studiomdl_exe, game_dir, qc_path)
                 return
             # На ошибке - перезапускаем с захватом stdout для диагностики

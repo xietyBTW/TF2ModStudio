@@ -3,6 +3,7 @@
 import json
 import struct
 import time
+from unittest import mock
 
 import pytest
 
@@ -77,6 +78,18 @@ def test_obj_with_bom_and_a_picture_with_a_space(tmp_path):
 def test_picture_on_a_server_is_not_asked_for():
     assert mesh_import_service.beside('C:/m', '\\\\server\\share\\a.png') == ''
     assert mesh_import_service.beside('C:/m', '../a.png') == 'C:/m\\../a.png'
+
+
+def test_material_library_on_a_server_is_not_asked_for(tmp_path):
+    path = tmp_path / 'm.obj'
+    path.write_text('mtllib \\\\server\\share\\m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n',
+                    encoding='utf-8')
+    asked = []
+    real = mesh_import_service.os.path.isfile
+    with mock.patch.object(mesh_import_service.os.path, 'isfile',
+                           lambda p: asked.append(str(p)) or real(p)):
+        mesh_import_service.load_mesh(str(path))
+    assert asked and not [p for p in asked if 'server' in p]
 
 
 def _smd(material):

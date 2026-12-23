@@ -12,6 +12,7 @@ extract-class из ``VPKService``; методы статические, внут
 import os
 import tempfile
 import threading
+import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
@@ -443,10 +444,13 @@ class VpkModelPipeline:
                 return None
 
         other: list = []
+        # Предупреждения (build_notes) живут в контексте потока сборки
+        context = contextvars.copy_context()
         # Время классов уходит в studiomdl, а он однопоточный. Больше четырёх
         # сразу не быстрее
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix="hatcls") as pool:
-            for mdl_rel, built in zip(to_build, pool.map(one, to_build)):
+            for mdl_rel, built in zip(to_build, pool.map(
+                    lambda mdl: context.copy().run(one, mdl), to_build)):
                 label = _cls_of(mdl_rel) or Path(mdl_rel).stem
                 emit_sub(-1, tr(language, 'build_sub_class_model', name=label))
                 if not built:

@@ -370,8 +370,9 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         'texture_settings': not is_skybox,
         'flags_enabled': not is_crit,
         'gamma': allowed_flags is None,
-        'normal_map': model_like and not is_crit,
-        'material_maps': model_like and not is_crit,
+        # Маски сборка кладёт готовыми материалами, модель в мод не идёт
+        'normal_map': model_like and not (is_crit or is_spy_mask),
+        'material_maps': model_like and not (is_crit or is_spy_mask),
         'shoulders': is_hands,
         # Краски из игры - только у шапок: они красятся командным цветом через
         # VMT, и у оружия такой краски нет
@@ -391,7 +392,7 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         # часов с экраном модели в моде нет вовсе: кнопка обещала бы подмену,
         # которой в моде не будет
         'replace_model': ships_model and not (is_crit or is_skybox
-                                              or is_body or is_hands),
+                                              or is_body or is_hands or is_spy_mask),
         # Деление на части - про ГЕОМЕТРИЮ, а не про подмену модели: делить
         # можно всё, что приехало декомпиляцией, включая тела классов и руки
         # (у них своя геометрия и своя развёртка). Поэтому не вслед за

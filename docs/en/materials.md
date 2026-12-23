@@ -8,7 +8,7 @@ A texture sets the colors of a model. How those colors react to light is decided
 2. **Normal Map** in the build options: surface relief built from your texture's brightness.
 3. **The VMT editor**: the material as text, with ready blocks for common effects and a reference of parameters.
 
-All three are available for items with a model: weapons, cosmetics, class bodies and hands, projectiles, pickups and taunt props. Material maps and the normal map also work for a mod from a VPK. They apply to the material whose card is selected in the album.
+All three are available for items with a model: weapons, cosmetics, class bodies and hands, projectiles, pickups and taunt props. Material maps and the normal map also work for a mod from a VPK. Maps apply to the material whose card is selected in the album. For game items the normal map is built for the main material; in a mod from a VPK you can turn it on for each card.
 
 ## Material maps
 

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from src.data.translations import tr
+from src.services import build_notes
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -174,7 +175,7 @@ def write_materials(vpkroot_dir, entry: dict, model, ref: str, original_cd: List
                 text = '"VertexLitGeneric"\n{\n\t"$basetexture" ""\n}\n'
                 image = image or festive_decor._grey_png(str(work), name)
             else:
-                logger.info(f"[гирлянда] {stem}: VMT {name} не найден - пропуск")
+                build_notes.warn(f"Материал гирлянды {name} не найден в игре и остался прежним")
                 continue
             if image and os.path.isfile(image):
                 own = settings.get(name.lower()) or settings.get(red_of.get(name.lower(), ''))

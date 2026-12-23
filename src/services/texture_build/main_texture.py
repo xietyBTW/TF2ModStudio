@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.data.item_kinds import kind_of
-from src.services import normal_map, qc_skin_parser
+from src.services import build_notes, normal_map, qc_skin_parser
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
@@ -212,7 +212,7 @@ def _normal_from_game_vtf(vtf_bytes: bytes, texture_filename: str,
         return TextureService.write_normal_vtf(
             png, slots.vtf_output_path, texture_filename, fmt, options, stock) is not None
     except Exception as exc:                          # noqa: BLE001
-        logger.warning(f"[{texture_filename}] нормаль из игровой текстуры не вышла: {exc}")
+        build_notes.warn(f"Рельеф материала {texture_filename} не собран: {exc}")
         return False
     finally:
         if png.exists():

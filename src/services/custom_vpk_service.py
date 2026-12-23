@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Callable, Tuple
 
 from src.data.translations import tr
+from src.services import build_notes
 from src.services.mod_archive import MAX_TOTAL
 from src.shared.logging_config import get_logger
 from src.shared.team_names import is_blue, is_blue_of
@@ -203,6 +204,7 @@ class CustomVPKService:
         material_settings: Optional[Dict] = None,
         strip_game_tint: bool = False,
         mod_variant: Optional[Dict] = None,
+        cancel_callback: Optional[Callable[[], bool]] = None,
     ) -> Tuple[bool, str]:
         """
         Полный пайплайн редактирования кастомного мода:
@@ -226,7 +228,12 @@ class CustomVPKService:
 
         t = TRANSLATIONS.get(language, TRANSLATIONS['en'])
 
+        notes: List[str] = []
+        build_notes.send_to(notes.append)
+
         def emit(pct: int, label: str) -> None:
+            if cancel_callback and cancel_callback():
+                raise RuntimeError(tr(language, 'build_cancelled'))
             if sub_progress_callback:
                 sub_progress_callback(pct, label)
 
@@ -393,7 +400,8 @@ class CustomVPKService:
 
             msg = t.get('vpk_success', 'VPK successfully created: {path}').format(path=str(final))
             logger.info(msg)
-            return True, "\n".join([msg, *problems, *([decor_note] if decor_note else [])])
+            return True, build_notes.with_notes(
+                msg, [*problems, *notes, *decor_note.split('\n')], language)
 
         except Exception as e:
             logger.error(f"Критическая ошибка build_custom_mod: {e}", exc_info=True)

@@ -45,6 +45,8 @@ class Piece:
     material: np.ndarray                   # номер материала Garment
     over: List[Tuple[str, int]]            # детали рук поверх вещи: (файл, Body.part)
     limbs: Mapping[str, Limb] = field(default_factory=dict)     # {сторона: рука}
+    grown: Optional[np.ndarray] = None     # какие треугольники - продолжение рукава (tail)
+    joined: Optional[np.ndarray] = None    # точки, где кожа вещи срослась с родной (graft)
 
 
 def _axis_orders() -> np.ndarray:
@@ -210,9 +212,10 @@ class Skin:
         cloth, over = self._layers.hide(cloth)
         if not len(cloth.position):
             return None
+        own = len(cloth.material)
         cloth = cloth.join(tail.only(attached(tail, cloth)))
         return Piece(cloth.position, cloth.normal, cloth.uv, self._bend.follow(cloth.position, cloth.weight),
-                     cloth.material, over, self._limbs)
+                     cloth.material, over, self._limbs, np.arange(len(cloth.material)) >= own)
 
     def _side(self, own: np.ndarray) -> np.ndarray:
         """На какой руке угол, пусто - на кисти"""

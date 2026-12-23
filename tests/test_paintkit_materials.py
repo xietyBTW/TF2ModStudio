@@ -280,7 +280,7 @@ class UndoTests(unittest.TestCase):
         commits = []
         s._edits_commit = lambda: commits.append(1)
         from unittest.mock import Mock
-        s.works = Mock()
+        s.works = s.arms = Mock()
         s._edits_held = True
         s._autosave()
         s._autosave()

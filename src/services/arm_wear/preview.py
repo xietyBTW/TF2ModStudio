@@ -9,14 +9,15 @@ from __future__ import annotations
 import shutil
 import threading
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from src.services import qc_skin_parser
 from src.services.arm_wear import build, materials
 from src.services.arm_wear.model import shown
 
 _KEEP = 4
 _lock = threading.Lock()
-_ready: Dict[tuple, Tuple[Path, Dict[int, List[str]]]] = {}
+_ready: Dict[tuple, Tuple[Path, Dict[int, build.Worn]]] = {}
 
 
 class Dressed(NamedTuple):
@@ -31,15 +32,18 @@ class Dressed(NamedTuple):
 
 
 def dressed(arms_dir: str, weapon_key: str, tf2_class: str, wears_raw: Sequence[dict], reader,
-            out_dir: str) -> Optional[Dressed]:
-    """None - одевать нечего. `out_dir` - куда класть картинки"""
+            out_dir: str, own: Sequence[Mapping[str, str]] = ()) -> Optional[Dressed]:
+    """None - одевать нечего. `out_dir` - куда класть картинки, `own` - см. materials.paint"""
     wears = shown(wears_raw)
     if not wears:
         return None
     directory, used = _geometry(arms_dir, weapon_key, tf2_class, tuple(w.model for w in wears), reader)
     if not used:
         return None
-    return Dressed(str(directory), *materials.looks(materials.weave(used, wears, reader), reader, out_dir))
+    qc = str(next(directory.glob("*.qc")))
+    hands = materials.Look(reader, qc_skin_parser.parse_cdmaterials(qc))
+    skins = materials.paint(used, wears, reader, hands, qc_skin_parser.parse_texturegroup_rows(qc), "tf2sg", own)
+    return Dressed(str(directory), *materials.looks(materials.weave(used, wears, reader), skins, reader, out_dir))
 
 
 def _geometry(arms_dir: str, weapon_key: str, tf2_class: str, models: Tuple[str, ...], reader):

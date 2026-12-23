@@ -159,10 +159,10 @@ def keep_raw(src, spec: TintSpec, png_path: str):
         with open(_paint_json(png_path), "w", encoding="utf-8") as f:
             json.dump({"color": list(spec.color), "over": spec.over_base,
                        "whole": spec.whole}, f)
-    return _tinted(src, spec)
+    return tinted(src, spec)
 
 
-def _tinted(src, spec: TintSpec):
+def tinted(src, spec: TintSpec):
     """Формула шейдера на картинке RGBA: альфа - маска, на выходе непрозрачно.
     У краски на всю картинку (`whole`) маски нет, и альфа остаётся своей"""
     from PIL import Image, ImageChops
@@ -354,7 +354,7 @@ def painted(raw_png: str, spec: TintSpec, out_dir: str) -> Optional[str]:
             return out
         with Image.open(raw_png) as img:
             src = img.convert("RGBA")
-        fast_png.save(_tinted(src, spec), out)
+        fast_png.save(tinted(src, spec), out)
         return out
     except Exception as exc:
         logger.warning(f"[tint] покраска {raw_png} не удалась: {exc}")

@@ -37,6 +37,8 @@ _TIGHT = 1.0
 _SLIT = 1.5                 # щель короче - ткань легла неровно, а не зазор между ремнями
 _SCRAP = 0.5                # полоска родного рукава уже этого - крошки у кромки, а не манжета
 _PRESSES = 4
+_JOINT = 3.0
+_HAIR = 0.2
 _INNER = np.array([(i, j, 4 - i - j) for i in range(5) for j in range(5 - i)]) / 4.0
 #: Треугольники руки крупные: кромка ткани на них рвалась зубцами
 _FINE = 0.8
@@ -99,6 +101,9 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
         return np.ones(len(body.material), bool)
     inside = _inside(point, tri, body.material, above, ways, cloth, reach)
     deep = inside > _EDGE + _PEEK * opening
+    # У стыка кожа вещи лежит прямо на родной: видна была бы то одна, то другая
+    still = _joined(piece, point) & ~_sleeve(len(point), tri, body.material)
+    deep = np.where(still, inside > _HAIR, deep)
     loose = np.flatnonzero(deep & np.isfinite(depth) & ~covered)
     if len(loose):
         # На самом суставе доли участков смешаны, там рука под тканью не нужна
@@ -123,10 +128,19 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     _spread(sink, point, covered, share)
     _smooth(sink, point, np.flatnonzero((share > 0.0) & ~deep))
     keep = over | ~deep[tri].all(1)
-    _press(sink, point, tri[keep & covered[tri].all(1)], away, cloth)
+    sink[still] = 0.0
+    _press(sink, point, tri[keep & covered[tri].all(1) & ~still[tri].any(1)], away, cloth)
+    links = [body.links[c] if own_ else moved for c, own_, moved in zip(first, still, links)]
     for corner in np.flatnonzero((share[back] > 0) & np.repeat(keep, 3)):
         body.move(corner, body.position[corner] + sink[back[corner]], links[back[corner]])
     return keep
+
+
+def _joined(piece: Piece, point: np.ndarray) -> np.ndarray:
+    """Где кожа вещи сошла на родную: там рука остаётся на месте, иначе на стыке ступенька"""
+    if piece.joined is None:
+        return np.zeros(len(point), bool)
+    return nearest(point, piece.joined, 1)[1][:, 0] < _JOINT
 
 
 def _open(piece: Piece) -> Piece:

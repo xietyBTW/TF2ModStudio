@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
+from src.shared.constants import Team
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -40,6 +41,7 @@ class ArmWearEditor:
         self._host = host
         self._seq = 0
         self._slots: Dict[str, str] = {}    # {класс: слот, выбранный человеком}
+        self._own: Tuple[Dict[str, str], ...] = ({}, {})    # чьей кожей раскрашен кадр
 
     @property
     def tf2_class(self) -> str:
@@ -104,14 +106,32 @@ class ArmWearEditor:
 
         return [w.model for w in shown(self._host.preview.arm_wear)]
 
+    def refresh(self, anew: bool = False) -> None:
+        """Рисует кожу вещей заново, если человек сменил картинки рук. `anew` -
+        кадр только что собран, и кожа в нём игровая"""
+        from src.services.arm_wear.part import holds
+
+        if anew:
+            self._own = {}, {}
+        if any(map(holds, self.shape())) and self._pictures() != self._own:
+            self._repaint()
+
+    def _pictures(self) -> Tuple[Dict[str, str], ...]:
+        """{материал рук: картинка человека} у красных и синих"""
+        t = self._host.preview.textures
+        return tuple({mat: png for mat in t.material_names
+                      if (png := t.own_at(mat, 0, team) or t.inherited(mat, 0, team))}
+                     for team in (Team.RED, Team.BLU))
+
     def _repaint(self) -> None:
         self._seq += 1
+        self._own = self._pictures()
         paths = self._host.tf2_paths()
         if self.shape() and 'error' not in paths:
-            threading.Thread(target=self._recolor, args=(self._seq, self.tf2_class, paths),
+            threading.Thread(target=self._recolor, args=(self._seq, self.tf2_class, paths, self._own),
                              daemon=True, name='arm-wear').start()
 
-    def _recolor(self, seq: int, cls: str, paths: Dict[str, Any]) -> None:
+    def _recolor(self, seq: int, cls: str, paths: Dict[str, Any], own: Tuple[Dict[str, str], ...] = ()) -> None:
         """Другие картинки на ту же ткань: в кадре и в сцене с оружием"""
         from src.data import viewmodel_anims
         from src.services import model_decompile_service as mds
@@ -127,7 +147,7 @@ class ArmWearEditor:
                 return
             with GameVpkReader([paths['textures_vpk'], paths['misc_vpk']]) as reader:
                 cloth = preview.dressed(arms.directory, os.path.splitext(os.path.basename(mdl))[0], cls,
-                                        host.preview.arm_wear, reader, make_preview_dir('tf2sg_wear_look_'))
+                                        host.preview.arm_wear, reader, make_preview_dir('tf2sg_wear_look_'), own)
         except Exception:  # noqa: BLE001 - старые цвета в кадре лучше пустого кадра
             logger.exception('[руки] ткань не перекрашена')
             return

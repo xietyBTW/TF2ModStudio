@@ -47,6 +47,10 @@ class Body:
         self.links[corner] = links
         self.rows[corner] = row(position, self.normal[corner], self.uv[corner], links)
 
+    def wrap(self, corner: int, uv: Sequence[float]) -> None:
+        self.uv[corner] = uv
+        self.rows[corner] = row(self.position[corner], self.normal[corner], uv, self.links[corner])
+
     def refine(self, wanted: Callable[[np.ndarray, np.ndarray], np.ndarray], passes: int = 3) -> None:
         """Делит пополам рёбра, на которые указал `wanted(начала, концы)`
 

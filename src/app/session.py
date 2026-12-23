@@ -239,6 +239,7 @@ class AppSession:
         c.australium_ready.connect(
             lambda png, mat: self._put('australium', png=png, material=mat))
         c.render_hints.connect(lambda h: self._put('render_hints', hints=h or {}))
+        c.scene_extra.connect(lambda *_scene: self.arms.refresh(anew=True))
         # «Только карточки»: текстура игровой модели без её геометрии
         c.cards_ready.connect(lambda tex: self._put('cards_ready', texture=tex))
         c.failed.connect(self._fail)
@@ -257,6 +258,7 @@ class AppSession:
         v.animated.connect(
             lambda scene: self._put('fp_animated', scene=scene, rig=_viewmodel_rig()))
         v.materials.connect(lambda m: self._put('materials', materials=dict(m or {})))
+        v.materials.connect(lambda _m: self.arms.refresh(anew=True))
         v.editable.connect(lambda n: self._put('fp_editable', names=list(n)))
         v.actions.connect(lambda n: self._put('fp_actions', actions=list(n)))
         v.clip.connect(lambda c: self._put('fp_clip', clip=c or {}))
@@ -1393,6 +1395,7 @@ class AppSession:
             # открытом предмете стирал его работу, которую даже не вернули
             return
         self.works.autosave()
+        self.arms.refresh()
 
     # История правок предмета: Ctrl+Z / Ctrl+Y
 

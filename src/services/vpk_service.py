@@ -622,8 +622,8 @@ class VPKService:
             tf2_textures_vpk = TF2Paths.resolve_textures_vpk(r.tf2_root_dir)
             # «Сделать праздничным» и брелки - в меш оружия до компиляции
             from src.services.weapon_bake import bake_into_weapon
-            bake_into_weapon(ctx, r, qc_path, weapon_key, tools, tf2_textures_vpk,
-                             bypass_prefix)
+            finish_bake = bake_into_weapon(
+                ctx, r, qc_path, weapon_key, tools, tf2_textures_vpk, bypass_prefix)
 
             # Стадия 6: компиляция модели в фоне, текстуры параллельно
             compile_thread, compile_exc = VpkModelPipeline._start_model_compile(
@@ -658,6 +658,8 @@ class VPKService:
             VPKService._drop_stray_blue(
                 ctx, weapon_key, plan.blu_is_team, plan.texture_filename,
                 out.vtf_output_path, src.original_cdmaterials_path)
+            if finish_bake:
+                finish_bake()
             # Последним: до этого стадии читают и копируют игровые VTF
             from src.services.texture_build.game_links import link_to_game
             link_to_game(ctx.vpkroot_dir / "materials", ctx.game_textures)

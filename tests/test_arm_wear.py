@@ -7,9 +7,10 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from src.services import item_paint
-from src.services.arm_wear import arms, build, catalog, fit, garment, materials, model, surface, tail, tuck
+from src.services.arm_wear import arms, build, catalog, fit, garment, materials, model, part, surface, tail, tuck
 from src.shared.skin_rows import blue_row
 
 _BONES = [("bip_upperarm_l", -1, 0.0), ("bip_lowerarm_l", 0, 10.0), ("bip_hand_l", 1, 10.0),
@@ -554,7 +555,7 @@ def test_team_rows_get_their_own_materials():
     wears = [model.Wear("models/a/hat.mdl"), model.Wear("models/a/coat.mdl", paint=("#ff0000", "#0000ff"))]
     with patch.object(materials, "read", return_value=_garment(2, 0, 9)), \
             patch("src.services.material_resolver.MaterialResolver", Resolver):
-        got = materials.weave({1: ["coat"]}, wears, reader)
+        got = materials.weave({1: build.Worn(["coat"])}, wears, reader)
     assert got.rows == [["tf2sg_arm1_0_coat"], ["tf2sg_arm1_0_coat_blue"]]
     assert '"{ 255 0 0 }"' in got.vmts["tf2sg_arm1_0_coat"]
     assert "coat_blue" in got.vmts["tf2sg_arm1_0_coat_blue"] and '"{ 0 0 255 }"' in got.vmts["tf2sg_arm1_0_coat_blue"]
@@ -609,6 +610,82 @@ def test_hat_page_offers_only_classes_it_covers():
             patch.object(catalog, "covers", side_effect=lambda _r, m: True if m == "models/s.mdl" else None):
         assert catalog.classes("k", "root", "misc") == ["spy"]
         assert catalog.classes("unknown", "root", "misc") == []
+
+
+# Кожа в косметике
+
+_WORN_SKIN, _HAND_SKIN = (214, 134, 103), (190, 112, 92)
+
+
+def _picture(color, mark=None):
+    """Картинка одного цвета с тёмным квадратом посередине"""
+    out = Image.new("RGBA", (128, 128), (*color, 255))
+    if mark:
+        out.paste((*mark, 255), (48, 48, 80, 80))
+    return out
+
+
+def _wrapped(cloth, length=30.0):
+    """Развёртка вокруг трубы, без шва внутри треугольника"""
+    at = cloth.position.reshape(-1, 3, 3)
+    turn = np.arctan2(at[..., 2], at[..., 1]) / (2 * np.pi) % 1.0
+    turn += (turn.max(1, keepdims=True) - turn > 0.5)
+    return replace(cloth, uv=np.stack([turn * 0.96 + 0.02, at[..., 0] / length * 0.96 + 0.02], 2).reshape(-1, 2))
+
+
+def _parted(tmp_path, mark, *tubes, start=2.0, end=24.0):
+    """(вещь без снятой кожи, материалы кожи, руки) у копии руки с рисунком"""
+    _arm(tmp_path / "arm.smd", *tubes)
+    bodies = [arms.read(str(tmp_path / "arm.smd"))]
+    cloth = _wrapped(_garment(2.2, start, end))
+    piece = fit.Piece(cloth.position, cloth.normal, cloth.uv, [[(_owner(x), 1.0)] for x in cloth.position[:, 0]],
+                      cloth.material, lambda *_a: None, {}, np.zeros(len(cloth.material), bool))
+    pictures = {"coat": _picture(_WORN_SKIN, mark), "hands": _picture(_HAND_SKIN), "sleeve": _picture((40, 40, 160))}
+    left, skins = part.part(cloth, piece, bodies, "skin", lambda m: np.asarray(pictures[m], np.float32),
+                            lambda m: np.asarray(pictures[m], np.float32))
+    return left, skins, bodies[0], pictures
+
+
+def test_tattoo_is_printed_on_the_native_skin(tmp_path):
+    left, skins, body, pictures = _parted(tmp_path, (40, 40, 60))
+    assert not len(left.material) and [s.hand for s in skins] == ["hands"] and skins[0].printed
+    assert {"hands", skins[0].name} == set(body.material)
+    out = np.asarray(skins[0].picture("coat", np.asarray(pictures["coat"], np.float32), pictures["hands"]), float)
+    # Чистая кожа - родная, а рисунок темнее её
+    assert np.abs(out[20, 20, :3] - _HAND_SKIN).max() < 4
+    assert out[64, 64, :3].mean() < 0.5 * np.mean(_HAND_SKIN)
+
+
+def test_plain_copy_of_the_arm_leaves_the_native_one(tmp_path):
+    left, skins, body, _pictures = _parted(tmp_path, None)
+    assert not len(left.material) and skins == [] and set(body.material) == {"hands"}
+
+
+def test_skin_over_a_sleeve_grows_into_the_hand(tmp_path):
+    """Кисть голая с 20, а до неё родной рукав: там копия и нужна"""
+    left, skins, body, pictures = _parted(
+        tmp_path, None, (2.4, 0.0, 20.0, "sleeve", _owner), (1.6, 20.0, 30.0, "hands", _owner), end=21.0)
+    assert len(left.material) and [s.printed for s in skins] == [False] and "skin0" not in body.material
+    edge = left.position[left.position[:, 0] > 20.9]
+    assert np.abs(np.linalg.norm(edge[:, 1:], axis=1) - 1.6).max() < 0.15
+    out = np.asarray(skins[0].picture("coat", np.asarray(pictures["coat"], np.float32), pictures["hands"]), float)
+    assert np.abs(out[64, 64, :3] - _HAND_SKIN).max() < 8
+
+
+def test_own_hand_picture_repaints_the_skin(hands):
+    session, painted = hands
+    textures = session.preview.textures
+    textures.material_names = ["medic_red"]
+    session.arms.add({"model": "models/x/dec22_motley_sleeves.mdl"}, "ru")
+    session.arms.refresh()
+    assert painted == []
+    session.arms._pictures = lambda: ({"medic_red": "own.png"}, {})
+    session.arms.refresh()
+    assert painted == [1]
+    session.arms.add({"model": "models/x/coat.mdl"}, "ru")
+    session.arms.remove(0, "ru")
+    session.arms.refresh()
+    assert painted == [1]
 
 
 # Список в работе
@@ -709,7 +786,7 @@ def test_dressed_arm_carries_the_cloth_material(tmp_path):
             patch.object(build, "_player", return_value=_garment(2.0, 0, 30)), \
             patch.object(garment, "read", side_effect=[garment.GarmentError("нет"), _garment(2.3, 5, 18)]):
         used = build.dress("arm.qc", "c_medic_arms", "medic", ["models/lost.mdl", "models/coat.mdl"], None)
-    assert used == {1: ["coat"]}
+    assert used == {1: build.Worn(["coat"], [])}
     got = arms.read(str(tmp_path / "arm.smd"))
     assert set(got.material) == {"hands", "tf2sg_arm1_0_coat"}
     cloth = got.position.reshape(-1, 3, 3)[[m == "tf2sg_arm1_0_coat" for m in got.material]]

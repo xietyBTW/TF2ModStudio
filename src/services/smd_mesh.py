@@ -24,6 +24,8 @@ _START = re.compile(r"^[ \t]*triangles\b", re.MULTILINE | re.IGNORECASE)
 _END = re.compile(r"^[ \t]*end[ \t\r]*$", re.MULTILINE | re.IGNORECASE)
 #: Кость, точка, нормаль и развёртка есть у каждой вершины
 _FIXED = 9
+#: Связей с костями у одной вершины: движок берёт три самые сильные
+_LINKS = 32
 
 
 @dataclass
@@ -188,6 +190,7 @@ def _vertices(rows: List[List[str]]) -> Triangles:
     links = np.where(counts > _FIXED, values[np.minimum(start + _FIXED, last)], 0.0)
     room = (counts - _FIXED - 1) // 2
     links = np.where((links > 0) & (links <= room), links, 0.0).astype(int)
+    links = links.clip(max=_LINKS)
     wide = max(1, int(links.max(initial=0)))
     at = np.minimum(start[:, None] + _FIXED + 1 + 2 * np.arange(wide), last)
     weights = np.where(np.arange(wide) < links[:, None], values[at + 1], 0.0).clip(0.0)

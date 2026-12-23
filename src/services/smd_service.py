@@ -288,9 +288,9 @@ class SMDService:
                 _last_cb[0] = now
                 progress_cb(pct)
 
-        with open(user_smd_path, 'r', encoding='utf-8') as f:
+        with open(user_smd_path, 'r', encoding='utf-8-sig', errors='replace') as f:
             user_lines = f.readlines()
-        with open(original_smd_path, 'r', encoding='utf-8') as f:
+        with open(original_smd_path, 'r', encoding='utf-8-sig', errors='replace') as f:
             orig_lines = f.readlines()
 
         # Парсинг user-файла  -> 0..60 %
@@ -298,8 +298,8 @@ class SMDService:
         # Парсинг original-файла -> 60..80 %
         orig_parts = SMDService._parse_smd_lines(orig_lines, _cb, pct_start=60, pct_end=80)
 
-        if not user_parts or not orig_parts:
-            raise ValueError("Failed to parse one of the SMD files")
+        if not user_parts['triangles_data'] or not orig_parts['triangles_data']:
+            raise ValueError('В SMD нет ни одного треугольника')
 
         if output_smd_path is None:
             output_smd_path = user_smd_path
@@ -756,9 +756,10 @@ class SMDService:
 
         • lowercase - Source ищет пути материалов в нижнем регистре;
         • точки -> '_' - studiomdl трактует имя как файл и обрезает всё после
-          первой точки ('material.001' -> 'material'), что ломает скины и текстуры
+          первой точки ('material.001' -> 'material'), что ломает скины и текстуры;
+        • путь перед именем - прочь: по имени кладутся VTF и VMT
         """
-        return (name or '').strip().lower().replace('.', '_')
+        return re.split(r'[\\/:]', (name or '').strip())[-1].lower().replace('.', '_')
 
     @staticmethod
     def ordered_unique_materials(smd_path: str) -> List[str]:

@@ -404,7 +404,7 @@ def _to_srgb(c: float) -> float:
 def _proxy_name_re(name: str) -> "re.Pattern[str]":
     """Начало прокси `name`: «"Имя" {», и в одну строку, и с комментарием
     перед «{»"""
-    return re.compile(r'(?<![\w$])"?' + re.escape(name) + r'"?(?:\s|//[^\n]*)*\{',
+    return re.compile(r'(?<![\w$])"?' + re.escape(name) + r'"?(?:\s|//[^\n]*)*+\{',
                       re.IGNORECASE)
 
 
@@ -881,7 +881,7 @@ def _proxy(name: str, pairs: List[Tuple[str, str]], mark: str = _PROXY_MARK) -> 
     return f'\t\t"{name}"\n\t\t{{\n\t\t\t{mark}\n{body}\t\t}}\n'
 
 
-_PROXIES_RE = re.compile(r'^[ \t]*"?proxies"?(?:\s|//[^\n]*)*\{', re.IGNORECASE | re.MULTILINE)
+_PROXIES_RE = re.compile(r'^[ \t]*"?proxies"?(?:\s|//[^\n]*)*+\{', re.IGNORECASE | re.MULTILINE)
 
 
 def _match_brace(text: str, open_at: int) -> int:

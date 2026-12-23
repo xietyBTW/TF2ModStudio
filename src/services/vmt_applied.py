@@ -34,7 +34,7 @@ _FX_MARKS = {
     fx.SHEEN: (fx._SHEEN_MARK, (fx.MARK + "sheen",)),
 }
 _ROOT = re.compile(r'^\s*(?://[^\n]*\n\s*)*"?([\w]+)"?', re.IGNORECASE)
-_ENTRY = re.compile(r'^[ \t]*"?([\w]+)"?(?:\s|//[^\n]*)*\{', re.MULTILINE)
+_ENTRY = re.compile(r'^[ \t]*"?([\w]+)"?(?:\s|//[^\n]*)*+\{', re.MULTILINE)
 
 
 def _snippets() -> Dict[str, str]:

@@ -165,16 +165,11 @@ def _to_library(vpk_path: Path, work: Path, language: str) -> Path:
         if saved is None:
             raise ModArchiveError(f'Не скопировать {vpk_path.name}')
         return saved
-    import vpk as vpklib
+    from src.services.custom_vpk_service import CustomVPKService
 
     folder = work / f'unpack_{vpk_path.stem}'
-    pak = vpklib.open(str(vpk_path))
-    for inner in pak:
-        target = (folder / inner).resolve()
-        if folder.resolve() not in target.parents:
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(pak[inner].read())
+    if not CustomVPKService.extract_vpk_to_dir(str(vpk_path), str(folder)):
+        raise ModArchiveError(f'{vpk_path.name} повреждён, или рядом нет его частей _000.vpk')
     return _pack(folder, vpk_path.stem[:-len('_dir')], work, language)
 
 

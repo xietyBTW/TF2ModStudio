@@ -4,6 +4,11 @@ import math
 from typing import Iterable, Tuple
 
 
+#: Больше повторов бывает только у битой развёртки: на сетке в тысячи плиток
+#: рисование не кончилось бы
+_MAX_TILES = 32
+
+
 def draw_wrapped(draw, polygons: Iterable, size: Tuple[int, int]) -> None:
     """Треугольники развёртки на холсте. Выступ за край плитки 0..1 ложится
     с другой стороны - текстура в игре повторяется"""
@@ -19,4 +24,4 @@ def draw_wrapped(draw, polygons: Iterable, size: Tuple[int, int]) -> None:
 def _tiles(low: float, high: float) -> range:
     # Порог: касание края с погрешностью записи плиткой не считается
     first = math.floor(low + 1e-4)
-    return range(first, max(first + 1, math.ceil(high - 1e-4)))
+    return range(first, min(first + _MAX_TILES, max(first + 1, math.ceil(high - 1e-4))))

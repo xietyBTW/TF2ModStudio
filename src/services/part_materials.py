@@ -44,7 +44,8 @@ def model_name(material: str) -> str:
     (Source ищет материалы в нижнем регистре, а VPK - нет) и без точек
     (studiomdl обрезает имя на первой точке). Так же делает и подмена
     геометрии своей модели (SMDService._sanitize_material_name)"""
-    return str(material or '').strip().lower().replace('.', '_')
+    from src.services.smd_service import SMDService
+    return SMDService._sanitize_material_name(str(material or ''))
 
 
 def next_name(base: str, taken: Iterable[str],

@@ -33,7 +33,7 @@ TEXTURE_KEYS = frozenset({
     "$ambientoccltexture", "$tintmasktexture", "$iris", "$corneatexture",
 })
 
-_KEY_RE = re.compile(r'^\s*"?([$%][\w]+)"?\s+(.*?)\s*$')
+_KEY_RE = re.compile(r'^\s*"?([$%][\w]+)"?\s++(.*)$')
 
 
 @dataclass
@@ -162,7 +162,7 @@ def top_keys(text: str) -> Dict[str, Tuple[str, str]]:
     for line, depth, key in _lines(text):
         if depth == 1 and key:
             m = _KEY_RE.match(_code(line, braces=True))
-            found[key] = (m.group(1), m.group(2))
+            found[key] = (m.group(1), m.group(2).strip())
     return found
 
 

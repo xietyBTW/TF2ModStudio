@@ -22,6 +22,8 @@ def flatten_hierarchy(tree: list) -> List[str]:
 
 #: Сколько контрольных точек знает движок Source (MAX_PARTICLE_CONTROL_POINTS)
 MAX_CONTROL_POINTS = 64
+#: Узлов в дереве систем, дальше ветки не раскрываются
+_MAX_TREE = 20_000
 
 
 #: Имена атрибутов, которые НЕ являются номером контрольной точки, хотя и
@@ -137,7 +139,8 @@ def _self_set_control_points(mod: dict) -> set:
     fn = (mod.get("functionName") or "").lower()
     if fn == "set child control points from particle positions":
         first = num("first control point to set", 0)
-        return set(range(first, first + num("# of control points to set", 1)))
+        last = first + num("# of control points to set", 1)
+        return set(range(max(first, 0), min(last, MAX_CONTROL_POINTS)))
     if fn == "set control point positions":
         return {n for n in (num(f"{o} control point number", -1)
                             for o in ("first", "second", "third", "fourth"))
@@ -172,11 +175,17 @@ def system_hierarchy(systems: dict, order: Optional[List[str]] = None) -> list:
             if child != name:          # сам себе родителем не считается
                 referenced.add(child)
 
+    # У игровых файлов в дереве сотни узлов, глубина до десятка. В чужом
+    # файле цепочка из 30 систем с двойными ссылками раскрылась бы в миллиард
+    left = _MAX_TREE
+
     def subtree(name: str, path: frozenset) -> tuple:
+        nonlocal left
         kids = []
         for c in systems.get(name, {}).get("children") or []:
             child = c.get("childName")
-            if child in systems and child not in path:
+            if child in systems and child not in path and left > 0 and len(path) < 64:
+                left -= 1
                 kids.append(subtree(child, path | {child}))
         return (name, kids)
 

@@ -11,11 +11,20 @@ from pathlib import Path
 from typing import Dict, List, Optional, Callable, Tuple
 
 from src.data.translations import tr
+from src.services.mod_archive import MAX_TOTAL
 from src.shared.logging_config import get_logger
 from src.shared.team_names import is_blue, is_blue_of
 from src.shared.validators import sanitize_path
 
 logger = get_logger(__name__)
+
+
+def _in_materials(vpkroot_dir: Path, texture: str) -> Optional[Path]:
+    """VTF мода по пути из его VMT; None - путь ведёт из мода наружу"""
+    try:
+        return Path(sanitize_path(f"{texture}.vtf", str(vpkroot_dir / 'materials')))
+    except ValueError:
+        return None
 
 
 class CustomVPKService:
@@ -30,7 +39,9 @@ class CustomVPKService:
 
         vpk.exe здесь не годится: на модах из библиотеки он распаковывал ноль
         файлов. Мод чужой, поэтому имя с «..» или диском отказывает весь архив
-        до первой записи
+        до первой записи, как и объём сверх пределов ZIP. Файл не читается или
+        короче заявленного - мод недокачан: собранный из него выглядел бы
+        готовым, а предмет в игре пропал бы
         """
         import vpk as vpklib
 
@@ -52,18 +63,22 @@ class CustomVPKService:
                 logger.error(f"VPK не распакован: путь внутри ведёт наружу ({name!r})")
                 return False
 
-        extracted = errors = 0
+        if sum(pak.get_file_meta(name)['file_length'] for name in names) > MAX_TOTAL:
+            logger.error(f"VPK не распакован: внутри больше {MAX_TOTAL} байт")
+            return False
         for name, dest in targets:
             try:
-                data = pak[name].read()
+                with pak[name] as file:
+                    data, size = file.read(), file.length
+                if len(data) != size:
+                    raise ValueError(f"{len(data)}/{size}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(data)
-                extracted += 1
-            except Exception as e:  # noqa: BLE001 - один битый файл не валит мод
-                logger.warning(f"Пропуск файла {name}: {e}")
-                errors += 1
-        logger.info(f"VPK: распаковано {extracted} файлов (пропущено {errors}) в {output_dir}")
-        return extracted > 0
+            except Exception as e:  # noqa: BLE001 - чужой архив
+                logger.error(f"VPK повреждён, файл {name}: {e}")
+                return False
+        logger.info(f"VPK: распаковано {len(targets)} файлов в {output_dir}")
+        return bool(targets)
 
     @classmethod
     def discover_textures(cls, extract_dir: str) -> List[Dict]:
@@ -270,7 +285,7 @@ class CustomVPKService:
                 return (CustomVPKService._mod_normal(tex, vpkroot_dir)
                         if _settings(tex)[3].get('normal') else None)
 
-            def _replace(src_img: str, tex: Dict, stock) -> bool:
+            def _replace(src_img: str, tex: Dict, stock) -> None:
                 """Конвертирует src_img в VTF и заменяет VTF-файл текстуры"""
                 vmt_dir = Path(tex['vmt_dir'])
                 # Имя файла - реальное имя VTF, а не уникализированный ключ карточки
@@ -287,23 +302,18 @@ class CustomVPKService:
                 vtf_dest.parent.mkdir(parents=True, exist_ok=True)
                 tex_size, tex_format, tex_flags, tex_opts = _settings(tex)
 
-                try:
-                    if custom_vtf_path and tex is all_textures[0]:
-                        # Первая текстура + пользователь загрузил готовый VTF - копируем напрямую
-                        copy_file_safe(custom_vtf_path, str(vtf_dest))
-                        fps, is_normal = None, False
-                    else:
-                        fps, is_normal = TextureService.render_image_to_vtf(
-                            src_img, vtf_dest.parent, vtf_dest,
-                            vtf_dest.parent / f"{tex_name}.png", tex_name,
-                            tex_size, tex_format, tex_flags, tex_opts, stock)
-                    replaced[tex['name']] = (src_img, fps, is_normal)
-                    written.append(vtf_dest)
-                    logger.info(f"Текстура заменена: {vtf_dest}")
-                    return True
-                except Exception as e:
-                    logger.error(f"Ошибка замены {tex_name}: {e}", exc_info=True)
-                    return False
+                if custom_vtf_path and tex is all_textures[0]:
+                    # Первая текстура + пользователь загрузил готовый VTF - копируем напрямую
+                    copy_file_safe(custom_vtf_path, str(vtf_dest))
+                    fps, is_normal = None, False
+                else:
+                    fps, is_normal = TextureService.render_image_to_vtf(
+                        src_img, vtf_dest.parent, vtf_dest,
+                        vtf_dest.parent / f"{tex_name}.png", tex_name,
+                        tex_size, tex_format, tex_flags, tex_opts, stock)
+                replaced[tex['name']] = (src_img, fps, is_normal)
+                written.append(vtf_dest)
+                logger.info(f"Текстура заменена: {vtf_dest}")
 
             # 4. Замена текстур
             from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
@@ -440,9 +450,9 @@ class CustomVPKService:
         if not bump:
             return None
         bump = bump[:-4] if bump.endswith('.vtf') else bump
-        vtf = vpkroot_dir / 'materials' / f"{bump}.vtf"
+        vtf = _in_materials(vpkroot_dir, bump)
         # ponytail: нормаль из игры (не из мода) не ищем, рельеф тогда без основы
-        return normal_map.rgba_from_vtf(vtf.read_bytes()) if vtf.is_file() else None
+        return normal_map.rgba_from_vtf(vtf.read_bytes()) if vtf and vtf.is_file() else None
 
     @staticmethod
     def _apply_material_extras(all_textures: List[Dict], replaced: Dict, material_maps: Dict,
@@ -599,8 +609,8 @@ class CustomVPKService:
         alive = all_references(texts)
         for texture in textures:
             key = texture_key(texture)
-            vtf = vpkroot_dir / 'materials' / f"{key}.vtf"
-            if key not in alive and vtf.is_file():
+            vtf = _in_materials(vpkroot_dir, key)
+            if key not in alive and vtf and vtf.is_file():
                 vtf.unlink()
                 logger.info(f"Custom VPK: снятая карта убрана из мода: {key}.vtf")
 

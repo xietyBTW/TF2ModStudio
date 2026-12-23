@@ -9,6 +9,7 @@ from typing import Dict, Optional
 from src.services.particle_editor.pcf_format import Element, ValueType, norm_mat
 from src.shared.file_utils import write_bytes_atomic
 from src.shared.logging_config import get_logger
+from src.shared.validators import sanitize_path
 
 logger = get_logger(__name__)
 
@@ -59,8 +60,17 @@ def active_custom_files(pcf) -> Dict[str, bytes]:
         if k in used_mats:
             active_paths.add(f"materials/{e['tex_rel']}.vtf")
             active_paths.add(f"materials/{k}")  # оригинальный VMT материала
-    return {rel: data for rel, data in pcf.custom_files.items()
-            if rel in active_paths}
+    out = {}
+    for rel, data in pcf.custom_files.items():
+        if rel not in active_paths:
+            continue
+        try:
+            sanitize_path(rel, tempfile.gettempdir())
+        except ValueError:      # имя материала из чужого PCF ведёт из папки мода
+            logger.warning(f"Своя текстура {rel} вне папки мода, пропущена")
+            continue
+        out[rel] = data
+    return out
 
 
 MANIFEST = "particles/particles_manifest.txt"

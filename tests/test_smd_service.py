@@ -148,9 +148,10 @@ class SMDServiceTests(unittest.TestCase):
             orig_path = base / "orig.smd"
             user_path.write_text("bad", encoding="utf-8")
             orig_path.write_text("bad", encoding="utf-8")
-            result = SMDService.replace_model_sections(str(user_path), str(orig_path))
-            self.assertEqual(result, str(user_path))
-            self.assertEqual(user_path.read_text(encoding="utf-8"), "triangles")
+            # Файл без треугольников дал бы в игре невидимое оружие
+            with self.assertRaises(ValueError):
+                SMDService.replace_model_sections(str(user_path), str(orig_path))
+            self.assertEqual(user_path.read_text(encoding="utf-8"), "bad")
 
     def test_find_reference_smd(self):
         with tempfile.TemporaryDirectory() as tmp:

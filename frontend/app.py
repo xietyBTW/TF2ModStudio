@@ -125,6 +125,28 @@ def _drop_request_hooks() -> None:
     edgechromium.EdgeChrome.on_webview_ready = on_webview_ready
 
 
+def _may_close() -> bool:
+    """
+    Закрытие окна: правки частиц живут только в памяти, о них спрашиваем
+
+    Предметы сохраняет автосохранение, частицы - только кнопка. Окно вопроса
+    системное: страница в этот миг может и не отвечать
+    """
+    from src.app.session import session
+
+    if not session().particles.particle_history().get('unsaved'):
+        return True
+    import ctypes
+
+    from src.config.app_config import AppConfig
+    ru = AppConfig.load_config().get('language', 'en') == 'ru'
+    text = ('Правки частиц не сохранены. Закрыть программу без них?' if ru else
+            'Your particle edits are not saved. Close the program without them?')
+    yes_no, warning, second, front = 0x4, 0x30, 0x100, 0x50000
+    return ctypes.windll.user32.MessageBoxW(
+        None, text, TITLE, yes_no | warning | second | front) == 6
+
+
 def _open_pywebview(url: str, look: dict) -> bool:
     """Настоящее окно приложения. False - pywebview не установлен или окну
     нечем рисовать (нет WebView2)"""
@@ -162,6 +184,7 @@ def _open_pywebview(url: str, look: dict) -> bool:
     window = webview.create_window(TITLE, url, width=1440, height=900,
                                    min_size=(900, 600),
                                    background_color=BACKGROUND[look['theme']])
+    window.events.closing += _may_close
     api.set_folder_picker(lambda start: _system_dialog(window, True, start))
     api.set_file_picker(lambda start, types: _system_dialog(window, False, start, types))
     if titlebar is not None:

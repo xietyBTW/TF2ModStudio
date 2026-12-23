@@ -10,9 +10,12 @@
 
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from src.shared.file_utils import write_json_atomic
 from src.shared.logging_config import get_logger
 from src.shared.text_search import TypoIndex, plain as _plain
 from src.shared.validators import vpk_file_name
@@ -94,6 +97,21 @@ def _weight(row: Dict[str, Any], w: str) -> float:
     return 0
 
 
+def _picks_file() -> Path:
+    from src.services import work_store
+    return work_store.work_dir() / 'sounds.json'
+
+
+def _kept_picks() -> Dict[str, str]:
+    """Выбор прошлого запуска. Файлы, которых уже нет, в нём не нужны: сборка
+    на них остановилась бы, а в списке их не найти"""
+    try:
+        data = json.loads(_picks_file().read_text(encoding='utf-8'))
+        return {w: p for w, p in data.items() if os.path.isfile(p)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
 class SoundsEditor:
     """Каталог звуков игры и свои файлы вместо игровых"""
 
@@ -104,7 +122,7 @@ class SoundsEditor:
         #: записей (`bat_miss.wav` - промах у девяти оружий), и хранить
         #: выбор по записи значило бы врать остальным восьми, что они
         #: нетронуты
-        self._wave_picks: Dict[str, str] = {}
+        self._wave_picks: Dict[str, str] = _kept_picks()
         #: Строки каталога на языке `_sound_lang` - разбор скриптов игры дорог
         self._sound_cache: List[Dict[str, Any]] = []
         self._sound_lang: Optional[str] = None
@@ -563,9 +581,13 @@ class SoundsEditor:
             fit = [w for w in row['waves'] if w.lower().endswith('.' + kind)]
             skipped = len(row['waves']) - len(fit)
             self._wave_picks.update({w: path for w in fit})
+        self._keep_picks()
         return {'name': name, **self._own_state(row),
                 'total': self._picked_total(), 'files': len(self._wave_picks),
                 'skipped': skipped, 'affected': self._affected(row['waves'])}
+
+    def _keep_picks(self) -> None:
+        write_json_atomic(_picks_file(), self._wave_picks)
 
     def _affected(self, waves: List[str]) -> Dict[str, Dict[str, Any]]:
         """Состояние всех записей, где стоят эти файлы, включая чужие
@@ -593,6 +615,7 @@ class SoundsEditor:
     def clear_sounds(self) -> Dict[str, Any]:
         """Снимает все свои звуки разом"""
         self._wave_picks.clear()
+        self._keep_picks()
         return {'total': 0, 'files': 0}
 
     def _set_wave(self, name: str, wave: str,
@@ -610,6 +633,7 @@ class SoundsEditor:
             if trouble:
                 return {'error': f'Файл не подойдёт: {trouble}'}
             self._wave_picks[wave] = path
+        self._keep_picks()
         return {'name': name, 'wave': wave, **self._own_state(row),
                 'total': self._picked_total(), 'files': len(self._wave_picks),
                 'affected': self._affected([wave])}

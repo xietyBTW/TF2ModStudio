@@ -1226,6 +1226,7 @@ export const EN = {
     'The texture of {} was not built: {}',
   'Свои материалы частей в мод не попали: модель не разобралась':
     'Your own part materials did not make it into the mod: the model could not be read',
+  'Правки частиц не сохранены и пропадут.': 'Your particle edits are not saved and will be lost.',
   'Своя модель части {} не встала - в мод попадёт игровая. ({})':
     'The custom model of the part {} did not fit - the stock one goes into the mod. ({})',
   'Своя модель стиля {} не встала - в мод попадёт игровая':

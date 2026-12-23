@@ -890,5 +890,18 @@ class BuildTests(unittest.TestCase):
             builder.build({}, 'empty.vpk')
 
 
+def test_chosen_sounds_survive_a_restart(tmp_path):
+    from src.app import sounds_editor
+
+    mine, gone = tmp_path / 'mine.wav', tmp_path / 'gone.wav'
+    mine.write_bytes(b'x')
+    editor = sounds_editor.SoundsEditor(None)
+    editor._wave_picks = {'a.wav': str(mine), 'b.wav': str(gone)}
+    editor._keep_picks()
+    assert sounds_editor.SoundsEditor(None)._wave_picks == {'a.wav': str(mine)}
+    editor.clear_sounds()
+    assert sounds_editor.SoundsEditor(None)._wave_picks == {}
+
+
 if __name__ == '__main__':
     unittest.main()

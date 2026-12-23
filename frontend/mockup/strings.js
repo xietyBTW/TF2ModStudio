@@ -262,8 +262,8 @@ export const EN = {
   'Формат VTF': 'VTF format',
   'Имя VPK': 'VPK name',
   // Ключ - то, что видно в узле: сущности разметки браузер уже раскрыл
-  'Не более 50 символов, без \\ / : * ? " < > |':
-    'Up to 50 characters, no \\ / : * ? " < > |',
+  'Не более 100 символов, без \\ / : * ? " < > |':
+    'Up to 100 characters, no \\ / : * ? " < > |',
   'Флаги VTF': 'VTF flags',
   'Особые флаги': 'Advanced flags',
   'Найти автоматически': 'Detect automatically',

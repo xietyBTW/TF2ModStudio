@@ -67,9 +67,20 @@ function inTriangle(p, a, b, c) {
   return !(d.some((x) => x < 0) && d.some((x) => x > 0));
 }
 
+//: Кнопка под последним нажатием и та, чьё меню это нажатие закрыло. Иначе
+//: щелчок по открывшей кнопке закрывал меню и тут же открывал его снова
+let pressed = null;
+let shutBy = null;
+document.addEventListener('mousedown', (ev) => {
+  pressed = ev.target.closest?.('button') || null;
+  shutBy = null;
+}, true);
+
 /** Показывает меню в точке события, отдаёт значение пункта или null */
 export function contextMenu(e, items) {
   e.preventDefault();
+  if (shutBy && shutBy === pressed) return Promise.resolve(null);
+  const opener = pressed;
   return new Promise((resolve) => {
     //: Где курсор был при прошлом движении - вершина «безопасного треугольника»
     let lastPt = null;
@@ -112,7 +123,11 @@ export function contextMenu(e, items) {
       timers[level] = setTimeout(() => { if (hovered[level] === b) act(); }, AIM_DELAY);
     };
     const inside = (t) => menuEl.contains(t) || subs.some((s) => s && s.contains(t));
-    const onAway = (ev) => { if (!inside(ev.target)) close(null); };
+    const onAway = (ev) => {
+      if (inside(ev.target)) return;
+      if (ev.button === 0 && pressed === opener) shutBy = opener;
+      close(null);
+    };
     // Escape - только меню: иначе он доходил до страницы и заодно прятал панель
     const onKey = (ev) => {
       if (ev.key !== 'Escape') return;

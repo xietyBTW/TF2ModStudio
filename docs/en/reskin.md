@@ -96,7 +96,7 @@ The bottom bar shows a summary of what will be built: size, VTF format, the esti
 |---|---|
 | **Resolution** | 256, 512, 1024 or 2048 pixels per side. 512 is the default. 1024 looks noticeably sharper up close, 2048 is worth it for large, detailed items. The summary shows the cost: one DXT5 texture is about 1.3 MB at 1024 and about 5.3 MB at 2048. |
 | **VTF format** | `DXT1` is compressed and has no transparency. `DXT5` is compressed and keeps the alpha channel. `RGBA8888` is uncompressed, the best quality at four times the size. Most items get the full list of VTF formats; for the crit text and skyboxes it's narrowed to the formats that work there. |
-| **VPK name** | The file name of the mod. The app suggests one based on the item, for example `scattergun_mod.vpk`, and stops suggesting once you type your own. Up to 50 characters, and none of `\ / : * ? " < > \|`. |
+| **VPK name** | The file name of the mod. The app suggests one based on the item, for example `scattergun_mod.vpk`, and stops suggesting once you type your own. Up to 100 characters, and none of `\ / : * ? " < > \|`. |
 | **VTF flags** and **Options** | Leave them as they are unless you know you need them. They are explained in the [interface tour](usage.md#build-settings). |
 
 **One texture, its own settings.** Each card has a small settings button in its corner (two sliders). Clicking it switches the build panel to that material only: a bar with its name appears on top, and whatever you change applies to this material alone. A badge on the card shows that it has its own settings. **Done** returns to the common settings, **Reset** drops the material's own settings. Use it when, say, a small detail doesn't need 2048 while the main texture does.

@@ -194,7 +194,7 @@ The build settings apply to the whole mod. Some of them are locked or hidden for
 |---|---|
 | **Resolution** | 256, 512, 1024 or 2048 pixels per side. |
 | **VTF format** | The texture format. `DXT1` (no alpha) and `DXT5` (with alpha) are compressed and cover almost every case. `RGBA8888` and `BGRA8888` are uncompressed. The crit text accepts only formats with alpha (`DXT5`, `RGBA8888`, `DXT3`), and skyboxes only formats without it (`DXT1`, `BGR888`). |
-| **VPK name** | The mod's file name, 50 characters at most, without `\ / : * ? " < > \|`. The app suggests a name from the item until you type your own. |
+| **VPK name** | The mod's file name, 100 characters at most, without `\ / : * ? " < > \|`. The app suggests a name from the item until you type your own. |
 
 ### VTF flags
 

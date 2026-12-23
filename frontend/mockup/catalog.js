@@ -420,6 +420,7 @@ export async function pickSection(name) {
   if (sel.section === 'sounds') {
     if (было !== 'sounds') {
       leaveScene();
+      showParticleFrame(false);
       await api.stopPreview();
       if (mine !== navTurn) return;
       clearPreview();

@@ -59,6 +59,11 @@ class MergeVpkGuardTests(unittest.TestCase):
             res = self._session(tmp).tools.merge_vpk(['a.vpk', 'b.vpk'], '  ')
             self.assertIn('error', res)
 
+    def test_merge_refuses_a_name_windows_cannot_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = self._session(tmp).tools.merge_vpk(['a.vpk', 'b.vpk'], 'a|b')
+            self.assertIn('Недопустимый символ', res['error'])
+
     def test_missing_files_are_named(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'a.vpk').write_bytes(b'')

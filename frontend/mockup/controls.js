@@ -78,6 +78,8 @@ const ITEM_ONLY = new Set(['replace', 'load', 'firstperson', 'taunt', 'wear', 'm
 //: инструментов сверяются с ним, чтобы не показать то, что режим запретил
 export let modeControls = {};
 
+const formatOf = {};
+
 export function applyControls(c, hasItem = true) {
   modeControls = { ...c, has_item: hasItem };
   // Выбран ли предмет - признаком на корне: сборка и её сводка читают его, не
@@ -105,13 +107,17 @@ export function applyControls(c, hasItem = true) {
     if (!ok && r.checked) document.querySelector('input[name="res"]').checked = true;
   });
 
-  // Формат: список сужается режимом
+  // Формат: у неба и крита список короче. Выбор помним у каждого списка свой:
+  // иначе DXT1 от неба оставался у оружия и съедал прозрачность
   const fmt = document.getElementById('fmt');
-  if (c.formats) {
-    const keep = fmt.value;
+  const list = (c.formats || []).join();
+  if (list && list !== fmt.dataset.list) {
+    formatOf[fmt.dataset.list] = fmt.value;
+    const keep = formatOf[list] || fmt.value;
     fmt.innerHTML = '';
     for (const f of c.formats) fmt.append(new Option(f, f));
     if (c.formats.includes(keep)) fmt.value = keep;
+    fmt.dataset.list = list;
   }
 
   // Имя VPK предлагает Python по предмету (scattergun_mod.vpk). Своё имя

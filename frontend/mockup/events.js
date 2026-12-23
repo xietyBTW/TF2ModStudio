@@ -323,6 +323,7 @@ api.subscribe((ev) => {
 
     case 'failed':
       withViewer((w) => w.stopLoading());
+      say('');
       // У спец-режима есть запасной кадр: не собралась настоящая сцена -
       // показываем прежнего человечка, а не пустоту с ошибкой
       if (!specialSceneFailed(ev.error)) showFailure(ev);

@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.shared.logging_config import get_logger
+from src.shared.validators import validate_vpk_filename, vpk_file_name
 
 if TYPE_CHECKING:
     from src.app.session import AppSession
@@ -369,8 +370,10 @@ class ToolsEditor:
         name = name.strip()
         if not name:
             return {'error': 'Задайте имя выходного файла'}
-        if not name.lower().endswith('.vpk'):
-            name += '.vpk'
+        name = vpk_file_name(name, name)
+        good, trouble = validate_vpk_filename(name)
+        if not good:
+            return {'error': trouble}
         if self._tool_busy():
             return {'error': 'Объединение уже идёт'}
         missing = [p.name for p in paths if not p.is_file()]

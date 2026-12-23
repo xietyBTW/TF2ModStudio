@@ -28,8 +28,7 @@ def test_map_without_a_picture_is_reported(tmp_path, notes):
     vmt = tmp_path / 'w.vmt'
     vmt.write_text('"VertexLitGeneric"\n{\n\t"$basetexture" "w/w"\n}\n', encoding='utf-8')
     build_material_maps({'w': {'detail': {'enabled': True, 'image': str(tmp_path / 'gone.png')}}},
-                        tmp_path, 'w', vmt, 'w\\', (64, 64), base_image_path=None,
-                        is_normal_map=False)
+                        tmp_path, 'w', vmt, 'w\\', (64, 64), base_image_path=None)
     assert notes == ['Карта $detail материала w не добавлена: нет картинки']
 
 

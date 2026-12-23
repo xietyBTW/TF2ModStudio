@@ -917,7 +917,7 @@ class VPKService:
 
         # Главная текстура: RED-резолв -> VTF (custom/готовый/рендер) ->
         # оригинальный VMT с перенаправлением $basetexture
-        image_path, animated_fps, is_normal_map, vmt_to_delete = (
+        image_path, animated_fps, vmt_to_delete = (
             VpkTextureBuilder._build_main_material(
                 plan.image_path, texture_filename, out.vtf_filename, out.vtf_temp_png,
                 src.original_cdmaterials_path, plan.game_vmt_name, r.mode,
@@ -974,7 +974,7 @@ class VPKService:
         VpkTextureBuilder._build_blu_row_textures(
             plan.blu_row, plan.tg_structure, texture_filename, out.vtf_filename, ctx,
             slots, tex_ctx, extra_texture_callback, weapon_key,
-            animated_fps, is_normal_map, extra_materials_vtf_paths,
+            animated_fps, extra_materials_vtf_paths,
         )
         tex_ctx.jobs.finish()
         tex_ctx.jobs = None   # дальше шаги читают VTF сразу после записи
@@ -997,7 +997,7 @@ class VPKService:
         # их зашитому пути, не по cdmaterials. Возвращает обработанные имена
         VpkTextureBuilder._build_secondary_textures(
             weapon_key, panel_extra_textures, ctx, slots, tex_ctx,
-            r.material_maps or {}, texture_filename, image_path, is_normal_map,
+            r.material_maps or {}, texture_filename, image_path,
             plan.has_skins, plan.skin_build_data, _eff,
             part_variants=part_variants, part_specs=part_specs,
             # Синий у исходного материала части: в его строках у части
@@ -1272,8 +1272,9 @@ class VPKService:
         ctx = None
         try:
             # Проверяем что все на месте, иначе потом будет больно (валидация параметров)
+            # Главной картинки у масок нет: красят любую из девяти
             validation_error = validate_build_params(
-                EXTRA_TEX_USE_GAME_ORIGINAL if decor_only else image_path,
+                EXTRA_TEX_USE_GAME_ORIGINAL if decor_only or kind_of(mode).is_spy_mask else image_path,
                 mode, filename, size, format_type, tf2_root_dir, t, custom_vtf_path
             )
             if validation_error:

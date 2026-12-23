@@ -87,6 +87,7 @@ class SleeveMapsTests(unittest.TestCase):
             detail = {"detail": {"image": "d.png"}}
             slots = SimpleNamespace(
                 vtf_output_path=out, vmt_path=out / "pyro_hands_red.vmt",
+                vtf=lambda n: out / f"{n}.vtf",
                 patched_cdmaterials_path="console/x", original_cdmaterials_paths=[],
                 tf2_textures_vpk=None, tf2_misc_vpk=None)
             tex = SimpleNamespace(size=(4, 4), format_type="DXT1", flags=[], vtf_options={},
@@ -96,7 +97,7 @@ class SleeveMapsTests(unittest.TestCase):
                 panel_extras.build_secondary_textures(
                     "c_pyro_arms", {"pyro_red": "mine.png", "Other": "o.png"},
                     SimpleNamespace(vpkroot_dir=Path(d)), slots, tex,
-                    {"pyro_red": detail}, "pyro_hands_red", "main.png", False, False, None, _settings,
+                    {"pyro_red": detail}, "pyro_hands_red", "main.png", False, None, _settings,
                     blu_of={"pyro_red": "pyro_blue"},
                     shoulders=[("vm_pyro_red", "pyro_red", "mine.png"),
                                ("vm_pyro_blue", "pyro_blue", None)])

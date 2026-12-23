@@ -28,7 +28,6 @@ def build_material_maps(
     patched_cdmaterials_path: str,
     size: Tuple[int, int],
     base_image_path: Optional[str] = None,
-    is_normal_map: bool = False,
     panel_extra_textures: Optional[dict] = None,
     read_texture: Optional[Callable[[str], Optional[bytes]]] = None,
     blue_of: Optional[Dict[str, str]] = None,
@@ -75,12 +74,12 @@ def build_material_maps(
             continue
         red = apply_maps_for_material(
             maps, real_mat, mat_vmt, mat_base, vtf_output_path,
-            patched_cdmaterials_path, size, is_normal_map, read_texture=read_texture,
+            patched_cdmaterials_path, size, read_texture=read_texture,
         )
         if blu_vmt := blue_vmt(real_mat, blue_of, vtf_output_path):
             apply_maps_for_material(
                 maps, real_mat, blu_vmt, mat_base, vtf_output_path,
-                patched_cdmaterials_path, size, is_normal_map, params_only=True,
+                patched_cdmaterials_path, size, params_only=True,
                 read_texture=read_texture, red=red,
             )
     return unlit
@@ -103,7 +102,6 @@ class _MapJob:
     out_dir: Path
     cdmaterials: str
     size: Tuple[int, int]
-    is_normal_map: bool
     params_only: bool
     read_texture: Optional[Callable[[str], Optional[bytes]]]
     red: Optional[dict]
@@ -137,7 +135,6 @@ def apply_maps_for_material(
     vtf_output_path: Path,
     patched_cdmaterials_path: str,
     size: Tuple[int, int],
-    is_normal_map: bool = False,
     params_only: bool = False,
     read_texture: Optional[Callable[[str], Optional[bytes]]] = None,
     red: Optional[dict] = None,
@@ -162,7 +159,7 @@ def apply_maps_for_material(
         base_image_path = next((s['derive_base'] for s in material_maps.values()
                                 if s.get('derive_base')), base_image_path)
     job = _MapJob(material_maps, mat, vmt_path, base_image_path, vtf_output_path,
-                  patched_cdmaterials_path, size, is_normal_map, params_only,
+                  patched_cdmaterials_path, size, params_only,
                   read_texture, red)
     doc = job.doc()
     orig_bump = doc.path("$bumpmap")
@@ -215,8 +212,7 @@ def _envmask_prepass(job: _MapJob, orig_bump, result: dict) -> bool:
     if not spec or spec.get("mod") or spec.get("off"):
         return False
     doc = job.doc()
-    uses_normal = (job.is_normal_map
-                   or (job.out_dir / f"{mat}_normal.vtf").exists()
+    uses_normal = ((job.out_dir / f"{mat}_normal.vtf").exists()
                    or doc.get("$bumpmap") is not None
                    or doc.flag("$phong")
                    or bool((maps.get("rimlight") or {}).get("enabled"))
@@ -231,7 +227,10 @@ def _envmask_prepass(job: _MapJob, orig_bump, result: dict) -> bool:
     if not uses_normal:
         return False
     env_params = {"$envmap": "env_cubemap", "$normalmapalphaenvmapmask": "1"}
-    if job.params_only:
+    blue = job.vmt_path.stem
+    if job.params_only and (job.out_dir / f"{blue}_normal.vtf").exists():
+        mat = blue        # у синей свой рельеф, маска нужна и в его альфе
+    elif job.params_only:
         # BLU-дубль: нормаль с маской уже создана для RED. Не вышла
         # у красного или у синего своя нормаль - синий не трогаем
         # (и нерабочий $envmapmask ему тоже не пишем)

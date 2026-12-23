@@ -55,7 +55,7 @@ def test_build_points_war_paint_vmt_at_mod_texture(tmp_path):
     with EditedVMTService.use(VmtEdits({'c_scattergun_blue': edit}, {})):
         _write_main_vmt(str(game_vmt), out, 'c_scattergun_blue',
                         'console/models/weapons/c_models/c_scattergun', 'scout_c_scattergun',
-                        True, None, False)
+                        True, None)
     built = out.read_text(encoding='utf-8')
     assert '"$phongexponent" "255"' in built
     assert 'console/models/weapons/c_models/c_scattergun/c_scattergun_blue' in built

@@ -212,7 +212,7 @@ def build_extra_styles(
                         VMTService.remove_paint_proxies(str(slots.vmt(name)))
                 # Модели классов одного стиля делят материал: второй раз
                 # рельеф лёг бы на VMT, где маска блеска уже снята
-                Relief({name: image for name, (image, _) in relief.items()
+                Relief({name: (image, None) for name, (image, _) in relief.items()
                         if not slots.vtf(f"{name}_normal").exists()},
                        '', slots, lambda name, made=relief: made[name][1],
                        not entry.get('replace_smd'), str.lower, lambda name: None).apply()

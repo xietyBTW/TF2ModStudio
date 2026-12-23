@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.data.item_kinds import kind_of
-from src.services import build_notes, normal_map, qc_skin_parser
+from src.services import qc_skin_parser
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
@@ -33,9 +33,8 @@ def build_main_material(
     ``_eff`` - замыкание эффективных пер-текстурных настроек
 
     Returns:
-        (image_path, animated_fps, is_normal_map, vmt_to_delete)
+        (image_path, animated_fps, vmt_to_delete)
     """
-    is_normal_map = False
     animated_fps = None
     # RED не загружен - сначала спрашиваем пользователя
     # через существующий extra_texture_callback (стандартный диалог).
@@ -59,11 +58,6 @@ def build_main_material(
                 slots.put_game_vtf(Path(vtf_filename).stem, _orig_red)
                 slots.game_copies.add(texture_filename.lower())
                 logger.info(f"Оригинальная RED VTF из игры: {vtf_filename}")
-                # Normal Map без своей текстуры - рельеф из игровой: превью
-                # его показывает, и мод без него расходился бы с превью
-                is_normal_map = _normal_from_game_vtf(
-                    _orig_red.data, texture_filename, original_cdmaterials_path,
-                    _game_vmt_name, ctx, slots, tex, _eff)
             else:
                 ctx.warn(
                     f"Не найдена игровая текстура '{texture_filename}' - "
@@ -87,8 +81,7 @@ def build_main_material(
     # Оригинальный VMT по пути из QC (до патчинга), по ИГРОВОМУ имени
     # (c_sd_cleaver.vmt) - чтобы сохранить родной код материала
     # (phong/прокси); _write_main_vmt переставит $basetexture на
-    # texture_filename. Берётся ДО рендера: по нему видно, есть ли у
-    # материала родная нормаль, поверх которой ляжет рельеф картинки
+    # texture_filename
     renamed = texture_filename.lower() != _game_vmt_name.lower()
     # Своя модель бывает и с игровыми материалами, но в другом порядке
     vmt_file = renamed and game_source.find_original_vmt(texture_filename, ctx, slots)
@@ -103,11 +96,7 @@ def build_main_material(
     if image_path and not tex.custom_vtf_path \
             and not str(image_path).lower().endswith('.vtf'):
         _ms, _mf, _mfl, _mo = _eff(texture_filename)
-        vmt_text = _vmt_text(texture_filename, vmt_file)
-        _mo = normal_map.options_for(vmt_text, _mo)
-        stock = (_stock_normal(texture_filename, vmt_text, slots)
-                 if _mo.get('normal') and tex.stock_normal_ok else None)
-        animated_fps, is_normal_map = TextureService.render_image_to_vtf(
+        animated_fps, _ = TextureService.render_image_to_vtf(
             image_path,
             vtf_output_path=slots.vtf_output_path,
             out_vtf_path=slots.vtf_output_path / vtf_filename,
@@ -117,15 +106,14 @@ def build_main_material(
             format_type=_mf,
             flags=_mfl,
             vtf_options=_mo,
-            stock_normal=stock,
             jobs=tex.jobs,
         )
 
     vmt_to_delete = _write_main_vmt(
         vmt_file, slots.vmt_path, texture_filename, slots.patched_cdmaterials_path,
-        mode, hat_apply_game_paints, animated_fps, is_normal_map,
+        mode, hat_apply_game_paints, animated_fps,
     )
-    return image_path, animated_fps, is_normal_map, vmt_to_delete
+    return image_path, animated_fps, vmt_to_delete
 
 
 def _write_main_vmt(
@@ -136,7 +124,6 @@ def _write_main_vmt(
     mode: str,
     hat_apply_game_paints: bool,
     animated_fps: Optional[float],
-    is_normal_map: bool,
 ) -> Optional[str]:
     """
     Записывает главный VMT текстуры и возвращает vmt_to_delete
@@ -145,7 +132,7 @@ def _write_main_vmt(
 
     Приоритет источника: отредактированный пользователем VMT -> извлечённый
     из игры -> шаблон по $cdmaterials. Затем: снятие красок (шапки),
-    анимация ($basetexture) и $bumpmap (normal-map)
+    анимация $basetexture
     """
     vmt_to_delete = None
     # Правка человека важнее игрового: то же правило, что у любого материала
@@ -170,73 +157,7 @@ def _write_main_vmt(
 
     if animated_fps:
         VMTService.enable_animated_basetexture(str(vmt_path), animated_fps)
-
-    # Если normal map включена, обновляем VMT файл для добавления $bumpmap
-    # (это нужно для бампмаппинга, иначе нормалмап не загрузится)
-    if is_normal_map:
-        normal_weapon_key = f"{texture_filename}_normal"
-        VMTService.update_vmt_bumpmap_path(str(vmt_path), patched_cdmaterials_path, normal_weapon_key)
-        logger.info(f"Обновлен VMT файл для добавления $bumpmap: {normal_weapon_key}")
-        # С $basemapalphaphongmask игра нормаль не читает: маска блеска уже
-        # в альфе нашей нормали (normal_map.options_for), параметр долой
-        normal_map.take_phong_mask(vmt_path)
-        if animated_fps:
-            # Бамп многокадровый (гифка + normal) - тот же fps, что у базы
-            VMTService.enable_animated_bumpmap(str(vmt_path), animated_fps)
     return vmt_to_delete
-
-
-def _normal_from_game_vtf(vtf_bytes: bytes, texture_filename: str,
-                          original_cdmaterials_path, game_vmt_name,
-                          ctx, slots, tex, _eff) -> bool:
-    """Нормаль из игровой текстуры материала, если галка Normal Map стоит"""
-    from PIL import Image
-
-    size, fmt, _flags, options = _eff(texture_filename)
-    if not (options or {}).get('normal'):
-        return False
-    rgba = normal_map.rgba_from_vtf(vtf_bytes)
-    if rgba is None:
-        return False
-    png = slots.vtf_output_path / f"{texture_filename}_normal_src.png"
-    try:
-        # С альфой: в ней бывает маска блеска, которую заберёт нормаль
-        Image.fromarray(normal_map.fit(rgba, size[0], size[1], Image.LANCZOS), 'RGBA').save(png)
-        vmt_file = game_source.extract_original_vmt(
-            original_cdmaterials_path, game_vmt_name,
-            slots.tf2_textures_vpk, slots.tf2_misc_vpk, ctx.decompile_dir)
-        vmt_text = _vmt_text(texture_filename, vmt_file)
-        options = normal_map.options_for(vmt_text, options)
-        stock = (_stock_normal(texture_filename, vmt_text, slots)
-                 if tex.stock_normal_ok else None)
-        return TextureService.write_normal_vtf(
-            png, slots.vtf_output_path, texture_filename, fmt, options, stock) is not None
-    except Exception as exc:                          # noqa: BLE001
-        build_notes.warn(f"Рельеф материала {texture_filename} не собран: {exc}")
-        return False
-    finally:
-        if png.exists():
-            png.unlink()
-
-
-def _vmt_text(texture_filename: str, vmt_file) -> Optional[str]:
-    """Текст VMT, который уйдёт в мод: тот же, что выберет _write_main_vmt -
-    правка человека, иначе игровой"""
-    source = game_source.edited_vmt(texture_filename) or vmt_file
-    if not (source and Path(source).exists()):
-        return None
-    try:
-        return Path(source).read_text(encoding='utf-8', errors='replace')
-    except OSError:
-        return None
-
-
-def _stock_normal(texture_filename: str, vmt_text: Optional[str], slots):
-    """Родная нормаль материала (RGBA) по его VMT. Нет $bumpmap или файла - None"""
-    stock = normal_map.stock_normal(vmt_text, [slots.tf2_textures_vpk, slots.tf2_misc_vpk])
-    if stock is not None:
-        logger.info(f"[{texture_filename}] рельеф ляжет поверх родной нормали")
-    return stock
 
 
 def maybe_build_blu_team_texture(

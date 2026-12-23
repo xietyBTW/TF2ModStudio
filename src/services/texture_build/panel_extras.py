@@ -24,7 +24,7 @@ logger = get_logger(__name__)
 
 def build_secondary_textures(
     weapon_key, panel_extra_textures, ctx, slots, tex,
-    material_maps, texture_filename, image_path, is_normal_map,
+    material_maps, texture_filename, image_path,
     has_skins, skin_build_data, _eff,
     part_variants=None, part_specs=None, blu_of=None, strip_paints=False,
     shoulders=(), relief=None,
@@ -41,7 +41,7 @@ def build_secondary_textures(
     `strip_paints` - снять краски шапки, как у главного VMT)
 
     `shoulders` - рукава модели рук: (имя в модели, имя в игре, своя картинка)
-    `relief` - {карточка: картинка} рельефа (BuildRequest.relief)
+    `relief` - из чего строить рельеф материалов (BuildRequest.relief)
     """
     fixed_handled = fixed_extras.build_fixed_extra_textures(
         weapon_key, panel_extra_textures, ctx, tex.size,
@@ -95,7 +95,7 @@ def build_secondary_textures(
         unlit = mat_maps.build_material_maps(
             store, slots.vtf_output_path, texture_filename, slots.vmt_path,
             slots.patched_cdmaterials_path, tex.size,
-            base_image_path=image_path, is_normal_map=is_normal_map,
+            base_image_path=image_path,
             panel_extra_textures=bases, read_texture=read_texture, blue_of=blue_of,
         )
         if unlit:

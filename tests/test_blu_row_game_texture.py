@@ -41,7 +41,7 @@ def build(folder, game_texture, red_row=("c_gun",), blu_row=("c_gun_blue",), ask
             patch.object(game_source, "find_original_vtf", return_value=copy):
         VpkTextureBuilder._build_blu_row_textures(
             list(blu_row), {"red_row": list(red_row)}, "c_gun", "c_gun.vtf", None, slots, None,
-            answer, "c_gun", None, False, {})
+            answer, "c_gun", None, {})
     vmt = vmt_parse.parse(slots.vmt("c_gun_blue").read_text()).get("basetexture")
     return vmt, slots.vtf("c_gun_blue").exists()
 

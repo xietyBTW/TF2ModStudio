@@ -1501,7 +1501,7 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
                   "extra_materials": [], "all_rows": [["c_scattergun"], ["c_scattergun_blue"]]}
             ok, msg, vtfs = self._run_build(
                 base, tg=tg, extra_texture_callback=lambda *a: str(base / "blu.png"),
-                vtf_options={"normal": True},
+                relief={"": (str(base / "img.png"), str(base / "blu.png"))},
                 extra_patches={
                     "src.services.texture_service.TextureService.create_vtf": {"side_effect": slow_vtf},
                     "src.services.texture_service.TextureService.write_normal_png": {}})
@@ -1771,16 +1771,11 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
                   "extra_materials": red[1:5], "all_rows": [red, blu]}
 
             def render(img, **k):
-                # Рельеф строится только у главного, как в сборке
-                out = Path(k["out_vtf_path"])
-                out.write_bytes(self.VTF)
-                if out.stem == "c_scattergun":
-                    out.with_name("c_scattergun_normal.vtf").write_bytes(self.VTF)
-                return None, True
+                Path(k["out_vtf_path"]).write_bytes(self.VTF)
+                return None, False
             ok, msg, _ = self._run_build(
                 base, tg=tg,
                 extra_texture_callback=lambda name, *a: answers.get(name),
-                vtf_options={"normal": True},
                 extra_patches={orig: {"side_effect": lambda name, *a, **k:
                                       scope if name == "c_scattergun_scope" else None},
                                "src.services.texture_service.TextureService.render_image_to_vtf":
@@ -1791,19 +1786,13 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
         # не попадают: их VMT смотрят на игру (game_links)
         game = None
 
-        def vmt(normal=None):
-            bump = (f'\t"$bumpmap" "models/weapons/c_scattergun/{normal}"\n'.encode()
-                    if normal else b"")
-            return b'"VertexLitGeneric"\r\n{\r\n' + bump + b'}\r\n'
-        main = vmt("c_scattergun_normal")
+        def vmt():
+            return b'"VertexLitGeneric"\r\n{\r\n}\r\n'
         expected = {
-            # Дополнительные пишутся со своего игрового VMT, а не с главного:
-            # рельеф главного к ним не относится
-            "c_lens": (vmt(), self.VTF), "c_scattergun": (main, self.VTF),
-            "c_scattergun_blue": (vmt("c_scattergun_blue_normal"), self.VTF),
+            "c_lens": (vmt(), self.VTF), "c_scattergun": (vmt(), self.VTF),
+            "c_scattergun_blue": (vmt(), self.VTF),
             "c_scattergun_more": (vmt(), self.VTF), "c_scattergun_more2": (vmt(), self.VTF),
             "c_scattergun_scope": (vmt(), game),
-            "c_scattergun_normal": (None, self.VTF), "c_scattergun_blue_normal": (None, self.VTF),
             "c_scattergun_scope_blue": (vmt(), game),
             "c_scattergun_shell": (vmt(), self.VTF),
             "c_scattergun_shell_blue": (vmt(), self.VTF),

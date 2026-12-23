@@ -24,7 +24,7 @@ logger = get_logger(__name__)
 
 def build_blu_row_textures(
     blu_row, tg_structure, texture_filename, vtf_filename, ctx, slots, tex,
-    extra_texture_callback, weapon_key, animated_fps, is_normal_map,
+    extra_texture_callback, weapon_key, animated_fps,
     extra_materials_vtf_paths,
 ) -> None:
     """
@@ -67,7 +67,7 @@ def build_blu_row_textures(
                 _shared_column(blu_tex_name, ask, main_vtf, ctx, slots, tex, animated_fps)
         else:
             _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
-                         animated_fps, is_normal_map, extra_materials_vtf_paths)
+                         animated_fps, extra_materials_vtf_paths)
 
 
 def _variant_column(blu_tex_name, col_idx, ask, main_vtf, texture_filename,
@@ -196,7 +196,7 @@ def _shared_column(blu_tex_name, ask, main_vtf, ctx, slots, tex, animated_fps) -
 
 
 def _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
-                 animated_fps, is_normal_map, extra_materials_vtf_paths) -> None:
+                 animated_fps, extra_materials_vtf_paths) -> None:
     """Командный столбец: своё синее имя у RED-материала"""
     logger.info(f"Создаем текстуры для BLU команды: {blu_tex_name} (RED: {red_tex_name})")
     blu_vtf_path = slots.vtf(blu_tex_name)
@@ -271,16 +271,3 @@ def _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
                                    slots.patched_cdmaterials_path, own_texture=not game_tex)
     if animated_fps:
         VMTService.enable_animated_basetexture(str(blu_vmt_path), animated_fps)
-
-    # Normal map для BLU
-    if is_normal_map:
-        tex.wait_vtfs()
-        red_normal_vtf = slots.vtf(f"{red_tex_name}_normal")
-        # Рельеф строится только у главного, а флаг приходит и дополнительным:
-        # без красной нормали ссылка вела бы на файл, которого в моде нет
-        if red_normal_vtf.exists():
-            copy_file_safe(red_normal_vtf, slots.vtf(f"{blu_tex_name}_normal"))
-            blu_normal_key = f"{blu_tex_name}_normal"
-            VMTService.update_vmt_bumpmap_path(str(blu_vmt_path), slots.patched_cdmaterials_path,
-                                               blu_normal_key)
-            logger.info(f"Скопирован normal VTF для BLU: {blu_normal_key}.vtf")

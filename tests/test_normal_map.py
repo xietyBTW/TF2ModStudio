@@ -135,25 +135,3 @@ def test_a_stock_normal_the_game_never_draws_is_not_a_base():
     with mock.patch('src.services.game_vpk_reader.GameVpkReader') as reader:
         assert normal_map.stock_normal(text, ['tf2_textures_dir.vpk']) is None
     reader.assert_not_called()
-
-
-def test_main_vmt_loses_the_param_when_the_normal_is_added(tmp_path):
-    from src.services.texture_build import main_texture
-
-    game = tmp_path / 'game.vmt'
-    game.write_text(PHONG, encoding='utf-8')
-    out = tmp_path / 'out' / 'gun.vmt'
-    out.parent.mkdir()
-    with mock.patch('src.services.edited_vmt_service.EditedVMTService.get_edited_vmt',
-                    return_value=None):
-        assert normal_map.phong_mask_in_base(main_texture._vmt_text('gun', str(game)))
-        main_texture._write_main_vmt(str(game), out, 'gun', 'models/w', 'scout_gun',
-                                     False, None, True)
-        text = out.read_text(encoding='utf-8')
-        assert '"$bumpmap" "models/w/gun_normal"' in text
-        assert 'basemapalphaphongmask' not in text
-
-        # Без галки Normal Map материал остаётся как в игре
-        main_texture._write_main_vmt(str(game), out, 'gun', 'models/w', 'scout_gun',
-                                     False, None, False)
-        assert 'basemapalphaphongmask' in out.read_text(encoding='utf-8')

@@ -11,10 +11,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 
 if TYPE_CHECKING:
     from src.app.session import AppSession
+
+#: Картинки красной и синей стороны
+Sides = Tuple[Optional[str], Optional[str]]
 
 #: Больше в превью не разглядеть, а ползунок силы ждать нельзя
 _PREVIEW_SIDE = 1024
@@ -26,61 +29,88 @@ class ReliefEditor:
         self._shown: List[str] = []             # картинки, что сейчас в превью
         self._stock: Dict[str, Any] = {}        # текст VMT -> родная нормаль
 
-    def plan(self, common: Optional[Dict[str, Any]], screen: Optional[Dict[str, Any]] = None,
-             editing: Optional[str] = None) -> Dict[str, str]:
+    def plan(self, common: Optional[Dict[str, Any]],
+             extra: Optional[Dict[str, str]] = None) -> Dict[str, Sides]:
         """
-        {карточка: картинка, из которой строить}
+        {карточка: (картинка красной, картинка синей)} для сборки, None -
+        сторона остаётся без рельефа
 
-        Рельеф получают карточки со своей картинкой и те, кому его включили
+        ``common`` - общие настройки, ``extra`` - картинки материалов без своей
+        карточки (золото), у них и у строк стилей рельеф свой
+        """
+        from src.shared.constants import Team
+
+        t = self._host.preview.textures
+        out: Dict[str, Sides] = {}
+        for key, card, _options, stock in self._cards(common):
+            red, blue = (t.game_base(card, team) if stock else self._own(card, 0, team)
+                         for team in (Team.RED, Team.BLU))
+            if red or blue:
+                out[key] = (red, blue)
+        if (common or {}).get('normal'):
+            for name, image in {**self._style_rows(), **(extra or {})}.items():
+                if name not in out and os.path.isfile(image or ''):
+                    out[name] = (image, None)
+        return out
+
+    def _cards(self, common: Optional[Dict[str, Any]], screen: Optional[Dict[str, Any]] = None,
+               editing: Optional[str] = None) -> Iterator[Tuple[str, str, Dict[str, Any], bool]]:
+        """
+        (ключ настроек, карточка, настройки, строить ли из игровой текстуры)
+        у карточек, которым положен рельеф
+
+        Его получают карточки со своей картинкой и те, кому его включили
         шестерёнкой. Своих картинок нет ни у одной - все: рельеф строят и по
-        игровой текстуре. ``common`` - общие настройки сборки, ``screen`` -
-        настройки карточки ``editing``, которую правят прямо сейчас
+        игровой текстуре. ``screen`` - настройки карточки ``editing``, которую
+        правят прямо сейчас
         """
         from src.data.weapon_quirks import WEAPON_EXTRA_TEXTURES
         from src.domain.preview.texture_state import SINGLE_TEX_KEY, is_decor
-        from src.shared.constants import Team
 
         p = self._host.preview
         t = p.textures
         now = None if editing is None else self._host._card_key(editing)
         # Экраны часов рисует интерфейс, света на них нет
         flat = {ex['name'] for ex in WEAPON_EXTRA_TEXTURES.get(p.weapon_key, ())}
-        found, painted = [], False
-        for card in dict.fromkeys([*t.material_names, *p.misc_materials, *t.part_cards]):
-            if is_decor(card) or t.is_variant_material(card) or card in flat:
-                continue
+        cards = [c for c in dict.fromkeys([*t.material_names, *p.misc_materials, *t.part_cards])
+                 if not (is_decor(c) or t.is_variant_material(c) or c in flat)]
+        slots = [*t.textures.values(), *t.skin_overrides.values()]
+        mine = {c for c in cards if any(os.path.isfile(slot.get(c) or '') for slot in slots)}
+        for card in cards:
             key = '' if card == SINGLE_TEX_KEY else card
-            red, blue = (t.textures.get(team, {}).get(card) for team in (Team.RED, Team.BLU))
-            mine = any(path and os.path.isfile(path) for path in (red, blue))
-            painted = painted or mine
             own = (p.texture_overrides.get(key) or {}).get('options')
-            options = screen if key == now else common if own is None else own
-            if (options or {}).get('normal'):
-                found.append((key, card, red, mine, key == now or own is not None))
-        out = {}
-        for key, card, red, mine, asked in found:
+            options = (screen if key == now else common if own is None else own) or {}
+            asked = key == now or own is not None
             # Мод из VPK строит рельеф только заменённым текстурам
-            if not (mine or not p.custom_vpk_mode and (asked or not painted)):
-                continue
-            # Из красной: синяя в сборке получает ту же нормаль
-            src = red if red and os.path.isfile(red) else t.game_base(card, Team.RED)
-            if src and os.path.isfile(src) and self._lit(card):
-                out[key] = src
-        return out
+            stock = card not in mine and (asked or not mine) and not p.custom_vpk_mode
+            if options.get('normal') and (card in mine or stock) and self._lit(card):
+                yield key, card, options, stock
 
-    def for_build(self, common: Optional[Dict[str, Any]], extra: Dict[str, str]) -> Dict[str, str]:
-        """План сборки: к карточкам - материалы без своей карточки (золото,
-        строки стилей). У них своя картинка, а настройки только общие"""
-        from src.shared.team_names import is_blue
+    def _own(self, card: str, row: int, team: str) -> Optional[str]:
+        """
+        Своя картинка стороны, у «Как красная» - красная
 
-        out = self.plan(common)
-        if (common or {}).get('normal'):
-            p = self._host.preview
-            cards = {c.lower() for c in (*p.textures.material_names, *p.misc_materials,
-                                         *p.textures.part_cards)}
-            out.update({name: image for name, image in extra.items()
-                        if name.lower() not in cards and not is_blue(name)
-                        and os.path.isfile(image or '')})
+        Сторона, оставленная игровой, рельефа не получает: рисунок другой
+        команды выступал бы на ней
+        """
+        from src.shared.constants import Team
+
+        t = self._host.preview.textures
+        own = t.own_at(card, row, team)
+        if not own and t.inherited(card, row, team):
+            own = t.own_at(card, t.red_row(row), Team.RED)
+        # Игровой стиль своей геометрии мимо развёртки: там картинка базы
+        return own or (self._own(card, 0, team) if row and t.custom_geometry() else None)
+
+    def _style_rows(self) -> Dict[str, str]:
+        """{материал строки стиля: его своя картинка}"""
+        t = self._host.preview.textures
+        out = {}
+        for name in {name for row in t.table.rows for name in row}:
+            slot = t.build_slot(name)
+            image = self._own(*slot) if slot and slot[1] else None
+            if image:
+                out[name] = image
         return out
 
     def _lit(self, card: str) -> bool:
@@ -100,20 +130,24 @@ class ReliefEditor:
         тогда странице есть что предлагать галкой «Заменить родной рельеф»
         """
         common = screen if common is None else common
-        now = None if editing is None else self._host._card_key(editing)
+        from src.domain.preview.texture_state import SINGLE_TEX_KEY
+
+        p = self._host.preview
+        t = p.textures
+        row, team = t.style_row, t.active_team
         maps, stocked = [], False
-        for key, src in self.plan(common, screen, editing).items():
-            own = (self._host.preview.texture_overrides.get(key) or {}).get('options')
-            options = screen if key == now else common if own is None else own
+        for key, card, options, from_game in self._cards(common, screen, editing):
+            src = self._own(card, row, team)
+            if from_game and not row:
+                src = t.game_base(card, team)
+            if not (src and os.path.isfile(src)):
+                continue
             stock = self._stock_normal(key)
             stocked = stocked or stock is not None
-            # Меш назван по материалу OBJ (у одноматериальной модели карточка -
-            # служебный ключ): по этому имени вьювер и кладёт нормаль, не
-            # задевая руки и тело в сценах
-            card = key or self._host.preview.textures.stable_main() or ''
-            found = self._host.parts._parts_model(card)
-            maps.append({'png': self._png(src, options, stock),
-                         'material': found[1] if isinstance(found, tuple) else card})
+            png = self._png(src, options, stock)
+            # Служебный ключ одноматериальной модели - «все меши предмета»
+            maps += [{'png': png, 'material': '' if mesh == SINGLE_TEX_KEY else mesh}
+                     for mesh in p.scene_names(card)]
         # Прошлые картинки не нужны: ползунок иначе оставлял по файлу в
         # 2-3 МБ на каждое положение
         fresh = [m['png'] for m in maps]

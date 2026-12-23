@@ -291,7 +291,7 @@ class BuildEditor:
             material_settings=(style_build.own_row_keys(
                 self._host.preview, mode, self._host.preview.texture_overrides) or None),
             relief=(None if self._host.preview.custom_vpk_mode else style_build.own_row_keys(
-                self._host.preview, mode, self._host.relief.for_build(params.get('options'), {
+                self._host.preview, mode, self._host.relief.plan(params.get('options'), {
                     **images.extra, **(images.styles or {}).get('variant_files', {})}))),
             # Показанный мод из VPK: сборка берёт его содержимое за основу
             custom_vpk_source_path=(self._host._vpk_mod_path

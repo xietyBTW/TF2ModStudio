@@ -25,8 +25,7 @@ class MapSettingsTests(unittest.TestCase):
         self.vmt.write_text(GOLD_VMT, encoding='utf-8')
 
     def apply(self, maps):
-        VpkTextureBuilder._apply_settings(normalize_maps(maps), 'm9', self.vmt, self.tmp,
-                                          'models/w', (16, 16), None, False, False)
+        VpkTextureBuilder._apply_settings(normalize_maps(maps), 'm9', self.vmt, 'models/w')
         return self.vmt.read_text(encoding='utf-8')
 
     def test_untouched_settings_keep_material(self):
@@ -130,20 +129,11 @@ class MapSettingsTests(unittest.TestCase):
         self.assertIsNone(doc.get('$envmapfresnel'))
         self.assertFalse(doc.flag('$phong'))                  # маску мода не ломаем
 
-    def test_glow_edge_needs_normal(self):
+    def test_glow_edge_takes_the_flat_normal_of_the_game(self):
         self.write('"VertexLitGeneric"\n{\n\t"$basetexture" "models/w/m9"\n}\n')
         doc = vmt_parse.parse(self.apply({'selfillum': {'derive': True, 'glow_edge': 'on'}}))
-        self.assertIsNone(doc.get('$selfillumfresnel'))       # нет нормали - не пишем впустую
-
-    def test_glow_edge_on_blue_follows_red_normal(self):
-        self.write('"VertexLitGeneric"\n{\n\t"$basetexture" "models/w/m9_blue"\n}\n')
-        (self.tmp / 'm9_normal.vtf').write_bytes(b'n')
-        VpkTextureBuilder._apply_settings(
-            normalize_maps({'selfillum': {'derive': True, 'glow_edge': 'on'}}), 'm9', self.vmt,
-            self.tmp, 'models/w', (16, 16), None, False, True)
-        doc = vmt_parse.parse(self.vmt.read_text(encoding='utf-8'))
-        self.assertEqual(doc.path('$bumpmap'), 'models/w/m9_normal')
         self.assertTrue(doc.flag('$selfillumfresnel'))
+        self.assertEqual(doc.path('$bumpmap'), 'models/effects/flat_normal')
 
     def test_editor_strip_keeps_glow_proxies(self):
         from src.services import vmt_effects

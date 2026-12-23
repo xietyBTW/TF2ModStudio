@@ -100,6 +100,23 @@ class EngineMapsTests(unittest.TestCase):
                           {'rimlight': {'enabled': True}})
         self.assertEqual(vmt_parse.parse(text).get('$phongfresnelranges'), '[1.5 .5 3]')
 
+    def test_mask_and_rim_do_not_invent_relief(self):
+        """У материала без нормали она ровная, и своя картинка для маски не нужна"""
+        plain = '"VertexLitGeneric"\n{\n\t"$basetexture" "models/w/m9"\n\t"$phong" "1"\n}\n'
+        mask = self.tmp / 'mask.png'
+        Image.new('L', (16, 16), 90).save(mask)
+        with_picture = self.base
+        for self.base in (with_picture, self.tmp / 'нет.png'):
+            (self.tmp / 'm9_normal.vtf').unlink(missing_ok=True)
+            doc = vmt_parse.parse(self.build(plain, {'envmapmask': {'image': str(mask)}}))
+            self.assertTrue(doc.flag('$normalmapalphaenvmapmask'))
+            self.assertIsNone(doc.get('$envmapmask'))
+            self.assertEqual(self.normal().reshape(-1, 4).tolist(), [[128, 128, 255, 90]] * 256)
+        self.base = with_picture
+        (self.tmp / 'm9_normal.vtf').unlink()
+        self.assertIsNone(vmt_parse.parse(
+            self.build(plain, {'rimlight': {'enabled': True}})).get('$bumpmap'))
+
     def test_detail_releases_burning_proxies(self):
         vmt = ('"VertexLitGeneric"\n{\n\t"$basetexture" "models/w/m9"\n'
                '\t"$detail" "effects/tiledfire/fireLayeredSlowTiled512"\n'

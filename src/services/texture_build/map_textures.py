@@ -62,8 +62,8 @@ def normal_with_mask(mask_png: Path, mat: str, vmt_path: Path, out_dir: Path,
 
     RGB нормали - по старшинству: уже собранная нами (галка Normal Map,
     рельеф поверх родного), родная нормаль материала (`read_texture` по
-    его $bumpmap - из мода или игры), иначе построенная из базы. Так маска
-    не стирает рельеф предмета, как стёрла бы «нормаль из диффуза»
+    его $bumpmap - из мода или игры), иначе построенная из базы, а без базы
+    ровная. Так маска не стирает рельеф предмета и не выдумывает нового
     """
     import numpy as np
     from PIL import Image
@@ -87,11 +87,12 @@ def normal_with_mask(mask_png: Path, mat: str, vmt_path: Path, out_dir: Path,
             data = read_texture(bump) if bump else None
             rgba = normal_map.rgba_from_vtf(data) if data else None
         if rgba is None:
-            if not (base_image_path and os.path.isfile(base_image_path)):
-                return False
-            with Image.open(base_image_path) as base:
-                rgb = np.asarray(base.convert("RGB").resize(tuple(size), Image.LANCZOS))
-            rgba = normal_map.encode(normal_map.from_image(rgb), None)
+            if base_image_path and os.path.isfile(base_image_path):
+                with Image.open(base_image_path) as base:
+                    rgb = np.asarray(base.convert("RGB").resize(tuple(size), Image.LANCZOS))
+                rgba = normal_map.encode(normal_map.from_image(rgb), None)
+            else:
+                rgba = np.full((size[1], size[0], 4), (128, 128, 255, 255), np.uint8)
         rows, cols = rgba.shape[:2]
         with Image.open(mask_png) as mask:
             alpha = np.asarray(mask.convert("L").resize((cols, rows), Image.LANCZOS))
@@ -142,41 +143,6 @@ def mask_params(vmt_path: Path, cdmaterials: str, mat: str, extra: dict,
     if extra:
         VMTService.add_material_map_params(str(vmt_path), cdmaterials, None, None, extra)
     return True
-
-
-def ensure_derived_normal(
-    base_image_path: str,
-    vtf_output_path: Path,
-    texture_filename: str,
-    vmt_path: Path,
-    patched_cdmaterials_path: str,
-    size: Tuple[int, int],
-    is_normal_map: bool,
-) -> None:
-    """
-    Гарантирует наличие карты нормалей для phong (без неё блик не считается)
-
-    Если normal уже сгенерирован (галочка Normal Map) или файл уже есть -
-    ничего не делает. Иначе строит {texture}_normal.vtf из базовой текстуры
-    (normal_map, формат DXT5) и прописывает $bumpmap в VMT
-    """
-    normal_vtf = vtf_output_path / f"{texture_filename}_normal.vtf"
-    if is_normal_map or normal_vtf.exists():
-        return
-    try:
-        norm_png = vtf_output_path / f"{texture_filename}_normal.png"
-        TextureService.process_image(base_image_path, str(norm_png), size)
-        TextureService.write_normal_png(norm_png, norm_png)
-        TextureService.create_vtf(str(norm_png), str(vtf_output_path), "DXT5", ["NORMAL"], {})
-        if norm_png.exists():
-            norm_png.unlink()
-        if normal_vtf.exists():
-            VMTService.update_vmt_bumpmap_path(
-                str(vmt_path), patched_cdmaterials_path, f"{texture_filename}_normal"
-            )
-            logger.info(f"Авто-нормаль для phong создана: {normal_vtf.name}")
-    except Exception as e:
-        logger.warning(f"Не удалось создать авто-нормаль для phong: {e}", exc_info=True)
 
 
 def compose_exponent(mat: str, vmt_path: Path, out_dir: Path,

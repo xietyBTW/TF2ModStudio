@@ -1582,6 +1582,21 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
             "materials/console/models/weapons/c_items/ttg_watch.vmt",
             "materials/models/weapons/c_items/ttg_watch.vmt"])
 
+    def test_watch_maps_reach_the_material_the_game_reads(self):
+        # Часы рисует родная модель, и читает она только зеркало: копия, снятая
+        # до карт, оставляла мод без блеска и детализации
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            Image.new("RGB", (4, 4)).save(base / "detail.png")
+            ok, msg, _ = self._run_build(
+                base, mode="spy_c_pocket_watch", weapon_key="c_pocket_watch",
+                cdmat="models/weapons/c_items", patched_cdmat="console/models/weapons/c_items",
+                material_maps={"c_pocket_watch": {"detail": {"image": str(base / "detail.png")}}})
+        self.assertTrue(ok, msg)
+        mirror = self.tree["materials/models/weapons/c_items/c_pocket_watch.vmt"]
+        self.assertIn(b"$detail", mirror)
+        self.assertEqual(mirror, self.tree["materials/console/models/weapons/c_items/c_pocket_watch.vmt"])
+
     def test_snapshot_pocket_watch_hud_inserts(self):
         # Вставки циферблата по фиксированному пути: одна и та же картинка в
         # двух слотах конвертируется один раз, VMT рядом с VTF
@@ -1685,7 +1700,6 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
         self.assertEqual(self.tree, {
             c + "engineer_handl.vmt": self.VMT, c + "engineer_handl.vtf": self.VTF,
             c + "engineer_handl_blue.vmt": self.VMT, c + "engineer_handl_blue.vtf": self.VTF,
-            c + "engineer_red.vmt": self.VMT, c + "engineer_red.vtf": self.VTF,
             c + "vm_engineer_red.vmt": self.VMT, c + "vm_engineer_red.vtf": self.VTF,
             m + "engineer_handl.vmt": self.VMT, m + "engineer_handl_blue.vmt": self.VMT,
             m + "vm_engineer_red.vmt": self.VMT,
@@ -1861,7 +1875,7 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
         self.assertEqual(self.mocks[apply_].call_args.args[1], [{"name": "p1"}])
         self.assertEqual(self.mocks[sec].call_args.kwargs, {
             "part_variants": {"p1": "c_scattergun_p1"}, "part_specs": [{"name": "p1"}],
-            "blu_of": None, "strip_paints": False})
+            "blu_of": None, "strip_paints": False, "shoulders": []})
 
     def test_snapshot_attachment_only_moves_cdmaterials(self):
         P = "src.services.vpk_service."

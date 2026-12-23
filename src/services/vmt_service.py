@@ -540,6 +540,16 @@ class VMTService:
         return content[:end] + f'\t"{param}" "{value}"\n' + content[end:]
 
     @staticmethod
+    def takes_maps(vmt_path: str) -> bool:
+        """Читает ли шейдер материала карты: их знает только VertexLitGeneric"""
+        from src.services import vmt_parse
+        if not os.path.exists(vmt_path):
+            return False
+        # Шейдер разбором: перед ним бывают комментарий и BOM
+        content, _encoding = _read_vmt(vmt_path)
+        return vmt_parse.parse(content.lstrip('\ufeff')).shader.lower() == 'vertexlitgeneric'
+
+    @staticmethod
     def add_material_map_params(vmt_path: str, cdmaterials_path: str, map_texture_key: str,
                                 path_param: str, extra_vmt: dict = None) -> bool:
         """
@@ -553,15 +563,9 @@ class VMTService:
         Работает только на VertexLitGeneric. Возвращает True, если VMT изменён.
         Не пишет результат, если он не прошёл валидацию синтаксиса
         """
-        if not os.path.exists(vmt_path):
+        if not VMTService.takes_maps(vmt_path):
             return False
-
-        from src.services import vmt_parse
-
         content, encoding = _read_vmt(vmt_path)
-        # Шейдер разбором: перед ним бывают комментарий и BOM
-        if vmt_parse.parse(content.lstrip('﻿')).shader.lower() != 'vertexlitgeneric':
-            return False
 
         # path_param=None - карта без своей текстуры (только параметры, напр. rim light)
         if path_param:

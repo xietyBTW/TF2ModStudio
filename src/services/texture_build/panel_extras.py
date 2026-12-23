@@ -25,6 +25,7 @@ def build_secondary_textures(
     material_maps, texture_filename, image_path, is_normal_map,
     has_skins, skin_build_data, _eff,
     part_variants=None, part_specs=None, blu_of=None, strip_paints=False,
+    shoulders=(),
 ) -> None:
     """
     Вторичные текстуры после главной+BLU: фиксированные доп. текстуры/файлы,
@@ -36,6 +37,8 @@ def build_secondary_textures(
     последними: их VMT (с игровых VMT строк скина), затем их свои картинки
     по командам и их карты (`blu_of` - синий материал для исходного,
     `strip_paints` - снять краски шапки, как у главного VMT)
+
+    `shoulders` - рукава модели рук: (имя в модели, имя в игре, своя картинка)
     """
     fixed_handled = fixed_extras.build_fixed_extra_textures(
         weapon_key, panel_extra_textures, ctx, tex.size,
@@ -60,7 +63,17 @@ def build_secondary_textures(
     extras, _ = split(panel_extra_textures)
     maps, part_maps = split(material_maps)
 
-    render_panel_extras(extras, fixed_handled, ctx, slots, _eff)
+    # Рукава уже записаны под именем, что стоит в модели
+    renamed = {game.lower(): own for own, game, _image in shoulders}
+
+    def in_model(name):
+        return renamed.get(name.lower(), name)
+
+    bases = {**extras, **{own: image for own, _game, image in shoulders if image}}
+    maps = {in_model(k): v for k, v in maps.items()}
+    blue_of = {in_model(r).lower(): in_model(b) for r, b in (blu_of or {}).items() if r and b}
+    render_panel_extras({k: v for k, v in extras.items() if k.lower() not in renamed},
+                        fixed_handled, ctx, slots, _eff)
 
     # Пер-текстурные файловые карты (detail/selfillum/phong/warp)
     # Теперь VMT всех материалов (главный + доп. + BLU) созданы, поэтому
@@ -70,14 +83,16 @@ def build_secondary_textures(
         ctx.vpkroot_dir, [slots.tf2_textures_vpk, slots.tf2_misc_vpk])
 
     def build_maps(store, bases):
-        mat_maps.build_material_maps(
+        unlit = mat_maps.build_material_maps(
             store, slots.vtf_output_path, texture_filename, slots.vmt_path,
             slots.patched_cdmaterials_path, tex.size,
             base_image_path=image_path, is_normal_map=is_normal_map,
-            panel_extra_textures=bases, read_texture=read_texture,
+            panel_extra_textures=bases, read_texture=read_texture, blue_of=blue_of,
         )
+        if unlit:
+            ctx.warn(f"Карты не добавлены, этот материал игра рисует без света: {', '.join(unlit)}")
 
-    build_maps(maps, extras)
+    build_maps(maps, bases)
     if has_skins:
         _style_variants(skin_build_data, slots, tex)
     if part_variants:

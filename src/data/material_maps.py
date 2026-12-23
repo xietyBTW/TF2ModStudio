@@ -180,10 +180,6 @@ MATERIAL_MAPS = {
                               "show_if": {"rim_mask": "auto"}},
             "rim_image": {"file": True, "show_if": {"rim_mask": "file"}},
         },
-        # Rim считается phong-шейдером, а phong требует $bumpmap - без карты
-        # нополей эффект НЕ виден. Поэтому гарантируем нормаль (не затирая
-        # существующую): генерим из базы, если в VMT ещё нет $bumpmap
-        "derive_auto_normal": True,
     },
     # Warp-карты (градиенты-lookup)
     # Это не обычные текстуры, а градиенты: lightwarp ремапит освещённость,

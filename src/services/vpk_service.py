@@ -983,16 +983,6 @@ class VPKService:
                       slots.original_cdmaterials_paths,
                       (slots.tf2_textures_vpk, slots.tf2_misc_vpk))
 
-        # Зеркальные VMT по оригинальному пути (руки / spy-watch и т.п.).
-        # Для all-class %s-шапок зеркало НЕ создаём (его заменила пер-классовая
-        # сборка, иначе затёрлась бы текстура у невыбранных классов)
-        VPKService._write_hand_mirror_vmts(
-            ctx, r.mode, weapon_key, src.original_cdmaterials_path, out.vtf_output_path)
-        # Рукава - после зеркал: по родному пути лежит VMT тела, и мод рук
-        # перебивал бы чужой мод на него
-        VpkTextureBuilder._write_blacklisted_materials(
-            plan.sleeves, panel_extra_textures, ctx, slots)
-
         if r.debug_mode:
             DebugService.save_patched_stage(ctx, ctx.decompile_dir)
 
@@ -1012,7 +1002,19 @@ class VPKService:
                              plan.tg_structure.get('blu_row') or []))
                     if plan.blu_is_team else None),
             strip_paints=strip_paints,
+            # Командный вариант кисти пишется там же, но красный у неё прежний
+            shoulders=[s for s in plan.shoulder_iso if s[0].startswith("vm_")],
         )
+        # Зеркальные VMT по оригинальному пути (руки / spy-watch и т.п.)
+        # после карт материала: часы игра читает только оттуда.
+        # Для all-class %s-шапок зеркало НЕ создаём (его заменила пер-классовая
+        # сборка, иначе затёрлась бы текстура у невыбранных классов)
+        VPKService._write_hand_mirror_vmts(
+            ctx, r.mode, weapon_key, src.original_cdmaterials_path, out.vtf_output_path)
+        # Рукава - после зеркал: по родному пути лежит VMT тела, и мод рук
+        # перебивал бы чужой мод на него
+        VpkTextureBuilder._write_blacklisted_materials(
+            plan.sleeves, panel_extra_textures, ctx, slots)
         # Служебные материалы, которые в игре делят текстуру с собранным
         # (руки хэви - с телом), смотрят на текстуру мода
         VpkTextureBuilder._follow_shared_textures(ctx, slots)

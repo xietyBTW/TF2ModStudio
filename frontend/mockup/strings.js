@@ -2043,6 +2043,7 @@ export const EN = {
   'отменено': 'cancelled',
   'установщик не найден: {}': 'installer not found: {}',
   'установка поддерживается только на Windows': 'installing is only supported on Windows',
+  'Карты не добавлены, этот материал игра рисует без света: {}': 'Maps not added, the game draws this material without lighting: {}',
   // Гирлянды: причина подставляется в «Гирлянда {} не собралась: {}»
   'Гирлянда {} не собралась: {}': "The {} garland didn't build: {}",
   '{} нет в игре': '{} is not in the game',

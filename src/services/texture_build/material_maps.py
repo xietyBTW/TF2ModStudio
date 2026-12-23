@@ -6,7 +6,7 @@ envmap, detail, свечение) в VMT каждого выбранного м�
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
@@ -30,7 +30,8 @@ def build_material_maps(
     is_normal_map: bool = False,
     panel_extra_textures: Optional[dict] = None,
     read_texture: Optional[Callable[[str], Optional[bytes]]] = None,
-) -> None:
+    blue_of: Optional[Dict[str, str]] = None,
+) -> List[str]:
     """
     Генерит файловые карты материала ПЕР-ТЕКСТУРНО
 
@@ -42,14 +43,15 @@ def build_material_maps(
     ЕГО VMT:
       • главный (== texture_filename) -> vmt_path, база = base_image_path;
       • прочие -> {mat}.vmt (создан extra/panel_extra), база = panel_extra_textures[mat].
-    Если есть {mat}_blue.vmt - параметры дублируются туда (команда наследует).
-    Ошибка одной карты не валит сборку
+    Синий материал (`blue_of` по таблице скинов, иначе {mat}_blue) получает те
+    же параметры. Ошибка одной карты не валит сборку
+
+    Возвращает материалы, чей шейдер карт не читает
     """
-    if not material_maps:
-        return
+    unlit = []
     from src.services.part_materials import model_name
     panel_extra_textures = panel_extra_textures or {}
-    for mat, maps in material_maps.items():
+    for mat, maps in (material_maps or {}).items():
         if not maps:
             continue
         # Пустой ключ '' = главный материал (UI не всегда знает texture_filename).
@@ -66,17 +68,24 @@ def build_material_maps(
             if not mat_vmt.exists():
                 logger.warning(f"Карты материала '{mat}': VMT не найден ({mat_vmt.name}), пропуск")
                 continue
+        if not VMTService.takes_maps(str(mat_vmt)):
+            logger.warning(f"[{real_mat}] шейдер материала карт не читает, пропуск")
+            unlit.append(real_mat)
+            continue
         red = apply_maps_for_material(
             maps, real_mat, mat_vmt, mat_base, vtf_output_path,
             patched_cdmaterials_path, size, is_normal_map, read_texture=read_texture,
         )
-        _blu_vmt = vtf_output_path / f"{real_mat}_blue.vmt"
-        if _blu_vmt.exists():
+        pair = (blue_of or {}).get(real_mat.lower())
+        names = [n for n in (pair, f"{real_mat}_blue") if n and n.lower() != real_mat.lower()]
+        blu_vmt = next((p for n in names if (p := vtf_output_path / f"{n}.vmt").exists()), None)
+        if blu_vmt:
             apply_maps_for_material(
-                maps, real_mat, _blu_vmt, mat_base, vtf_output_path,
+                maps, real_mat, blu_vmt, mat_base, vtf_output_path,
                 patched_cdmaterials_path, size, is_normal_map, params_only=True,
                 read_texture=read_texture, red=red,
             )
+    return unlit
 
 
 @dataclass
@@ -177,8 +186,7 @@ def apply_maps_for_material(
         base_image_path, read_texture, params_only, red, result)
     map_settings.apply_settings(
         {k: v for k, v in material_maps.items() if not (v.get("mod") or v.get("off"))},
-        mat, vmt_path, vtf_output_path, patched_cdmaterials_path, size,
-        base_image_path, is_normal_map, params_only, was_phong)
+        mat, vmt_path, patched_cdmaterials_path, was_phong)
     return result
 
 
@@ -228,9 +236,11 @@ def _envmask_prepass(job: _MapJob, orig_bump, result: dict) -> bool:
     combined = False
     mask_png = map_textures.mask_png(spec, "envmapmask", job.base_image_path, job.out_dir,
                                      f"{mat}_envmask_src", job.size)
+    # Рельеф из картинки просит только «Авто-блеск», сама маска его не меняет
+    relief = job.base_image_path if (maps.get("phongexp") or {}).get("derive") else None
     if mask_png and map_textures.normal_with_mask(
             mask_png, mat, job.vmt_path, job.out_dir, job.cdmaterials,
-            job.size, job.base_image_path, job.read_texture):
+            job.size, relief, job.read_texture):
         combined = map_textures.mask_params(job.vmt_path, job.cdmaterials, mat,
                                             env_params, job.out_dir)
     if mask_png and mask_png.exists():
@@ -270,23 +280,8 @@ def _vmt_only_map(job: _MapJob, map_id: str, spec: dict, cfg: dict) -> None:
     if not spec.get("enabled"):
         return
     extra = _with_defaults(job, cfg, _map_params(cfg, spec))
-    # Rim/phong не считаются без $bumpmap. Если в VMT его ещё нет -
-    # генерим нормаль из базы (существующую НЕ трогаем). params_only
-    # (дубль в BLU-VMT) только пишет параметры, VTF уже создан
-    if not job.params_only and cfg.get("derive_auto_normal") and job.has_base():
-        try:
-            vmt_txt = Path(job.vmt_path).read_text(encoding="utf-8", errors="ignore").lower()
-        except OSError:
-            vmt_txt = ""
-        # Живая строка, а не комментарий: у 240 материалов игры
-        # $bumpmap есть только в «//»
-        if not VMTService.has_live_param(vmt_txt, "$bumpmap"):
-            map_textures.ensure_derived_normal(
-                job.base_image_path, job.out_dir, job.mat, job.vmt_path,
-                job.cdmaterials, job.size, job.is_normal_map,
-            )
     VMTService.add_material_map_params(str(job.vmt_path), job.cdmaterials, None, None, extra)
-    logger.info(f"Карта '{map_id}' [{job.mat}] → VMT-параметры (+нормаль при необходимости)")
+    logger.info(f"Карта '{map_id}' [{job.mat}] → VMT-параметры")
 
 
 def _texture_map(job: _MapJob, map_id: str, spec: dict, cfg: dict,

@@ -573,11 +573,8 @@ class CustomVPKService:
                     # $phongboost 0 от «сильнее по краю» гасил бы их блик
                     kept = {k: v for k, v in record.items() if v.get('mod')}
                     if kept:
-                        for target, only in ((vmt, False), (blue_vmt, True)):
-                            if target:
-                                map_settings.apply_settings(
-                                    kept, mat, Path(target), vtf_dir, cdmat, size, image,
-                                    has_normal, only)
+                        for target in filter(None, (vmt, blue_vmt)):
+                            map_settings.apply_settings(kept, mat, Path(target), cdmat)
             except Exception as e:                          # noqa: BLE001
                 logger.warning(f"Custom VPK: рельеф/карты '{tex['name']}' не вышли: {e}",
                                exc_info=True)

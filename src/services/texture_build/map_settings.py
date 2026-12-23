@@ -17,6 +17,8 @@ logger = get_logger(__name__)
 
 #: Метка наших прокси свечения: по ней их снимает повторная сборка
 _GLOW_MARK = "// tf2sg glow"
+#: Ровная нормаль из самой игры
+_FLAT_NORMAL = "models/effects/flat_normal"
 
 
 def _vmt_io_read(path: str):
@@ -59,10 +61,8 @@ def _native(vmt_path, name: str):
     return [n / 255.0 for n in nums] if "{" in raw else nums
 
 
-def apply_settings(entries: dict, mat: str, vmt_path: Path, out_dir: Path,
-                   cdmaterials: str, size: Tuple[int, int],
-                   base_image_path: Optional[str], is_normal_map: bool,
-                   params_only: bool, was_phong: Optional[bool] = None) -> None:
+def apply_settings(entries: dict, mat: str, vmt_path: Path, cdmaterials: str,
+                   was_phong: Optional[bool] = None) -> None:
     """
     Свои настройки отражения и свечения (MATERIAL_MAPS[…]["settings"]).
     Пустое поле - «как у материала»: в VMT ничего не пишется
@@ -82,8 +82,7 @@ def apply_settings(entries: dict, mat: str, vmt_path: Path, out_dir: Path,
     glow = entries.get("selfillum") or {}
     _glow_tint(glow, mat, vmt_path)
     if glow.get("glow_edge") == "on":
-        _glow_edge(glow, mat, vmt_path, out_dir, cdmaterials, size,
-                   base_image_path, is_normal_map, params_only)
+        _glow_edge(glow, mat, vmt_path, cdmaterials)
     _envmap_tint(env, mat, vmt_path, cdmaterials, was_phong)
 
 
@@ -157,27 +156,15 @@ def _glow_tint(glow: dict, mat: str, vmt_path: Path) -> None:
     _vmt_io_write(str(vmt_path), text, encoding)
 
 
-def _glow_edge(glow: dict, mat: str, vmt_path: Path, out_dir: Path, cdmaterials: str,
-               size, base_image_path, is_normal_map: bool, params_only: bool) -> None:
+def _glow_edge(glow: dict, mat: str, vmt_path: Path, cdmaterials: str) -> None:
     """Затухание свечения к краю ($selfillumfresnel, нужен $bumpmap)"""
     bright = float(glow.get("edge_bright", 5))
     sharp = float(glow.get("edge_sharp", 8))
     doc = _doc(vmt_path)
     if doc.get("$bumpmap") is None:
-        # Вики Valve: $selfillumfresnel требует $bumpmap. Синий - на
-        # нормаль красного, если она собрана
-        if params_only:
-            if (Path(out_dir) / f"{mat}_normal.vtf").exists():
-                VMTService.update_vmt_bumpmap_path(str(vmt_path), cdmaterials,
-                                                   f"{mat}_normal")
-        elif base_image_path and os.path.isfile(base_image_path):
-            map_textures.ensure_derived_normal(
-                base_image_path, out_dir, mat, vmt_path, cdmaterials, size, is_normal_map)
-        doc = _doc(vmt_path)
-    if doc.get("$bumpmap") is None:
-        logger.warning(f"[{mat}] затухание свечения пропущено: нет карты нормалей "
-                       f"и не из чего её построить")
-        return
+        # Вики Valve: $selfillumfresnel требует $bumpmap
+        VMTService.add_material_map_params(str(vmt_path), cdmaterials, None, None,
+                                           {"$bumpmap": _FLAT_NORMAL})
     if doc.flag("$normalmapalphaenvmapmask") or doc.get("$envmapmask") is not None:
         logger.warning(f"[{mat}] затухание свечения отключает маску отражения "
                        f"(вики Valve, $selfillumfresnel)")

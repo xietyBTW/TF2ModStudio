@@ -68,6 +68,21 @@ class ReliefEditor:
                 out[key] = src
         return out
 
+    def for_build(self, common: Optional[Dict[str, Any]], extra: Dict[str, str]) -> Dict[str, str]:
+        """План сборки: к карточкам - материалы без своей карточки (золото,
+        строки стилей). У них своя картинка, а настройки только общие"""
+        from src.shared.team_names import is_blue
+
+        out = self.plan(common)
+        if (common or {}).get('normal'):
+            p = self._host.preview
+            cards = {c.lower() for c in (*p.textures.material_names, *p.misc_materials,
+                                         *p.textures.part_cards)}
+            out.update({name: image for name, image in extra.items()
+                        if name.lower() not in cards and not is_blue(name)
+                        and os.path.isfile(image or '')})
+        return out
+
     def _lit(self, card: str) -> bool:
         """Освещён ли материал: рельеф читает только VertexLitGeneric"""
         from src.services import vmt_parse

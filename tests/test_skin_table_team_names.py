@@ -94,3 +94,16 @@ def test_part_of_a_prefixed_base_keeps_its_column():
     rows, variants = add_part_columns([["c_hat"], ["c_hat_blue"]], [("p1", "models/x/c_hat")])
     assert rows[0][-1] == "p1"
     assert rows[1][-1] != "p1" and variants[rows[1][-1]] == "c_hat_blue"
+
+
+def test_single_card_does_not_paint_hidden_materials(tmp_path):
+    from src.domain.preview.texture_state import SINGLE_TEX_KEY, PreviewTextureState
+    from src.shared.constants import Team
+    own = tmp_path / "own.png"
+    own.write_bytes(b"x")
+    t = PreviewTextureState()
+    t.material_names = [SINGLE_TEX_KEY]
+    t.textures[Team.RED][SINGLE_TEX_KEY] = str(own)
+    t.skin_info = {"rows": [["c_sapper_xmas", "c_sapper", "v_sapper_glass"]]}
+    assert t.build_answer("c_sapper_xmas") == str(own)
+    assert t.build_answer("v_sapper_glass") is None

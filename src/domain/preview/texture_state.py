@@ -476,19 +476,21 @@ class PreviewTextureState:
             return material, 0, Team.RED
         # Строка стиля раньше базы: у гильотины `c_sd_cleaver_bloody` - и
         # второй меш базы, и материал стиля Bloody, а правка лежит в стиле
+        # Единственная карточка - первый столбец, остальных в кадре не видно
         table = self.table
+        single = self.material_names == [SINGLE_TEX_KEY]
         for row, col in table.cells(material):
-            if not table.is_team_row(row):
-                red = table.red_row(row)
-                return self._card_at(col), row, Team.BLU if red != row else Team.RED
-        if table.col_of(material) >= 0:
-            return self._card_at(table.col_of(material)), 0, Team.RED
+            if not table.is_team_row(row) and not (single and col):
+                return self._card_at(col), row, Team.BLU if table.red_row(row) != row else Team.RED
+        col = table.col_of(material)
+        if col == 0 or (col > 0 and not single):
+            return self._card_at(col), 0, Team.RED
         base, blue = team_form(material)
         # Синее имя, которое синтезирует «сделать командным», - синяя сторона
         # карточки: без слота сборка не знала выбора и спрашивала человека
         if blue and (self.blu_frames or self.force_team):
             card = next((m for m in self.material_names if m.lower() == base), None)
-            if card or self.material_names == [SINGLE_TEX_KEY]:
+            if card or single:
                 return self._card_of(card or base), 0, Team.BLU
         return None
 
@@ -514,8 +516,7 @@ class PreviewTextureState:
 
     def _card_at(self, col: int) -> str:
         """Карточка столбца таблицы скинов (у одноматериальной - служебный ключ)"""
-        names = self.material_names
-        return SINGLE_TEX_KEY if names == [SINGLE_TEX_KEY] else name_in(names, self.table.rows[0][col])
+        return self._card_of(name_in(self.material_names, self.table.rows[0][col]))
 
     def red_of_blu(self, blu_mat: str) -> Optional[str]:
         """Красная карточка синего материала базы сборки, иначе None"""

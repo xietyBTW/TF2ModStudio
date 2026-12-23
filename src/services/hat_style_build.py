@@ -10,7 +10,7 @@ import os
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from src.data.translations import tr
 from src.services import model_decompile_service as mds
@@ -21,6 +21,7 @@ from src.services.model_service import ModelService
 from src.services.part_materials import overlay_vmt
 from src.services.smd_service import SMDService
 from src.services.texture_build import game_source, panel_extras, style_maps
+from src.services.texture_build.relief import Relief
 from src.services.tf2_vpk_extract_service import TF2VPKExtractService
 from src.services.vmt_service import VMTService
 from src.services.vpk_model_pipeline import VpkModelPipeline, materials_of
@@ -195,11 +196,12 @@ def build_extra_styles(
                 shared = {p.stem.lower() for p in vtf_dir.glob('*.vmt')}
                 slots = MaterialSlots(vtf_dir, base_vmt_path, patched_cd, cds,
                                       textures_vpk, tf2_misc_vpk)
+                relief: Dict[str, tuple] = {}
                 count = write_style_textures(
                     qc_p, entry, img, tex_name, vtf_dir,
                     _style_look(slots, tex_name, st_root / "orig_vmt"), patched_cd,
                     size, format_type, flags, vtf_options,
-                    written_textures=written, ctx=ctx, label=wk,
+                    written_textures=written, ctx=ctx, label=wk, relief=relief,
                 )
                 kept = VpkModelPipeline.keep_untouched_materials(
                     qc_p, cds, vtf_dir, textures_vpk, tf2_misc_vpk,
@@ -208,6 +210,12 @@ def build_extra_styles(
                 for name in names:
                     if strip_paints and slots.vmt(name).exists():
                         VMTService.remove_paint_proxies(str(slots.vmt(name)))
+                # Модели классов одного стиля делят материал: второй раз
+                # рельеф лёг бы на VMT, где маска блеска уже снята
+                Relief({name: image for name, (image, _) in relief.items()
+                        if not slots.vtf(f"{name}_normal").exists()},
+                       '', slots, lambda name, made=relief: made[name][1],
+                       not entry.get('replace_smd'), str.lower, lambda name: None).apply()
                 style_maps.apply_style_maps(
                     entry, tex_name, img, vtf_dir, patched_cd, size, read_texture,
                     st_root, shared, mapped, ctx.warn)
@@ -239,6 +247,7 @@ def write_style_textures(
     written_textures: Optional[dict] = None,
     ctx=None,
     label: str = "",
+    relief: Optional[Dict[str, tuple]] = None,
 ) -> int:
     """
     Пишет ВСЕ текстуры одного стиля: каждый его материал и командный вариант
@@ -251,7 +260,8 @@ def write_style_textures(
 
     Правки пользователя хранятся по имени RED-материала, поэтому синяя
     картинка пишется под именем ЕГО командной пары из $texturegroup. `look` -
-    с какого VMT писать материал
+    с какого VMT писать материал. В `relief` складывает материалы, которым
+    нужен рельеф: {имя: (картинка, настройки)}
 
     Returns:
         Сколько текстур записано
@@ -298,10 +308,13 @@ def write_style_textures(
                     f"выглядеть по-разному, в мод попадёт одна текстура."
                 )
             return False    # открытый стиль главнее остальных
-        return bool(panel_extras.render_extra_texture(
-            name, img, vtf_dir, look(name), patched_cd,
-            *vtf_settings(size, format_type, flags, vtf_options,
-                          own_settings(overrides, card or name, main_tex or ''))))
+        settings = vtf_settings(size, format_type, flags, vtf_options,
+                                own_settings(overrides, card or name, main_tex or ''))
+        done = panel_extras.render_extra_texture(
+            name, img, vtf_dir, look(name), patched_cd, *settings)
+        if done and relief is not None and settings[3].get('normal'):
+            relief[name.lower()] = (img, settings)
+        return bool(done)
 
     written = 0
     for mat in mats:

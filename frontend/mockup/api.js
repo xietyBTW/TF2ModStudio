@@ -437,7 +437,8 @@ export const addPartRegion = (material, triangles) =>
 export const removePartRegion = (material, region) =>
   call('remove_part_region', { material, region });
 export const loadSkybox   = (sky_name, restore = false) => call('load_skybox', { sky_name, restore });
-export const setTexture   = (material, path) => call('set_texture', { material, path });
+export const setTexture   = (material, path, item = null) =>
+  call('set_texture', { material, path, item });
 export const setBluChoice = (material, choice) => call('set_blu_choice', { material, choice });
 export const setVariantChoice = (choice) => call('set_variant_choice', { choice });
 export const gildFromBase = () => call('gild_from_base');

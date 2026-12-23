@@ -34,6 +34,9 @@ class PaintkitEditor:
         #: Какие материалы модели красятся War Paint: {модель: ...}
         self._paintable_by_model: Dict[str, Any] = {}
         self._paintkit_preview_lock = threading.Lock()
+        #: Картинки ложатся на обе команды, показанной на это время становится
+        #: вторая. Переключение команды человеком ждёт (session.set_team)
+        self.laying = threading.Lock()
 
     def _kit_team(self, team: Optional[str] = None) -> str:
         """Команда словом War Paint ('red'/'blue'), по умолчанию - показанная:
@@ -576,6 +579,10 @@ class PaintkitEditor:
         set_texture кладёт в показанную команду, поэтому на время второй
         показанной становится она. Страница в это время ждёт paintkit_ready
         """
+        with self.laying:
+            return self._lay_sides(by_side, sides, keeps)
+
+    def _lay_sides(self, by_side, sides, keeps) -> Tuple[bool, str, int]:
         t = self._host.preview.textures
         active = sides[0]
         applied = 0

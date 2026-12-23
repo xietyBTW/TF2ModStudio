@@ -123,7 +123,7 @@ def _own_part_model(smd: Optional[str], own: Own) -> Optional[str]:
     """Своя модель части - с основой и записью подгонки рядом
     (part_model_import): без них подгонку после перезапуска не пересчитать"""
     kept = own(smd)
-    if kept and os.path.abspath(kept) != os.path.abspath(smd or ''):
+    if kept and os.path.isfile(smd) and os.path.abspath(kept) != os.path.abspath(smd):
         from src.services import part_model_import
         part_model_import.keep_with(smd, kept, own)
     return kept
@@ -178,6 +178,27 @@ def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
             shutil.copy2(side, copy)
     _copies[_same(path), str(files_dir)] = str(target)
     return str(target)
+
+
+def mended(edits: Dict[str, object], key: str) -> Tuple[Optional[dict], list]:
+    """(правки с копиями вместо пропавших исходников, пропавшие без копии).
+    Вместо правок None - менять нечего"""
+    files_dir = str(WORK_DIR / key / 'files') if key else ''
+    swapped, lost = [], []
+
+    def own(path: Optional[str]) -> Optional[str]:
+        if not path or os.path.isfile(path):
+            return path
+        copy = _existing(_copies.get((_same(path), files_dir)))
+        (swapped if copy else lost).append(path)
+        return copy or path
+
+    # Без этих сборка обойдётся: первое - запас для «Убрать свою модель»,
+    # второе - для подгонки
+    spare = {name: edits[name] for name in ('custom_displaced', 'custom_source_path')
+             if name in edits}
+    fixed = _own_paths({**edits, **dict.fromkeys(spare)}, own)
+    return ({**fixed, **spare} if swapped else None), lost
 
 
 def _own_paths(edits: Dict[str, object], own: Own) -> Dict[str, object]:

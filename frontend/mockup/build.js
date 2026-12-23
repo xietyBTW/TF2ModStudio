@@ -181,7 +181,19 @@ document.getElementById('buildstop').addEventListener('click', async () => {
   setStatus('Останавливаю сборку…', true);
   await api.cancelBuild();
 });
+// Ответ сборки идёт до секунды: второй щелчок за это время завёл бы ещё одну
+let starting = false;
 buildBtn.addEventListener('click', async () => {
+  if (starting) return;
+  starting = true;
+  try {
+    await startBuild();
+  } finally {
+    starting = false;
+  }
+});
+
+async function startBuild() {
   // У частиц своя сборка: PCF плюс заменённые текстуры, и перед ней -
   // проверка, потому что типовые ошибки эффекта видно только в игре
   if (root.dataset.section === 'particles') { await buildParticles(); return; }
@@ -222,7 +234,7 @@ buildBtn.addEventListener('click', async () => {
   if (dockFx.heard() !== heard) return;
   setBusy(true);
   dockFx.start();
-});
+}
 
 /**
  * Вопрос перед сборкой: игра перекрасит предмет по альфе текстуры

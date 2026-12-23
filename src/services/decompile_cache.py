@@ -551,14 +551,16 @@ def clear_cache(weapon_key: Optional[str] = None) -> int:
     cache_dir = get_cache_dir()
     count = 0
     try:
-        if weapon_key is None:
-            targets = [e for e in cache_dir.iterdir() if e.is_dir()]
-        else:
-            targets = [e for e, meta in _entries(cache_dir)
-                       if meta.get("weapon_key") == weapon_key]
-        for entry in targets:
-            _remove_entry(entry)
-            count += 1
+        # Запись, которую сейчас собирают, лежит здесь же единственной копией
+        with _SAVE_LOCK:
+            if weapon_key is None:
+                targets = [e for e in cache_dir.iterdir() if e.is_dir()]
+            else:
+                targets = [e for e, meta in _entries(cache_dir)
+                           if meta.get("weapon_key") == weapon_key]
+            for entry in targets:
+                _remove_entry(entry)
+                count += 1
     except Exception as e:
         logger.warning(f"Ошибка при очистке кэша: {e}")
     return count

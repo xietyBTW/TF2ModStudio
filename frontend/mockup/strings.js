@@ -2269,4 +2269,13 @@ export const EN = {
   'Некоторые эффекты в превью выглядят не так, как в игре. Проверяйте результат в игре.':
     'Some effects look different in the preview than in the game. Check the result in the game.',
   'Понятно': 'Got it',
+  'Файл не найден: {}. Верните его на место или выберите заново':
+    'File not found: {}. Put it back or choose it again',
+  'В SMD нет ни одного треугольника': 'The SMD has no triangles',
+  'Правка QC не сохранена': 'The QC edit is not saved',
+  'Карты не сохранены': 'The maps were not saved',
+  'Картинку несли на другой предмет': 'The picture was meant for another item',
+  'Файл модели повреждён: {}': 'The model file is damaged: {}',
+  '{} повреждён, или рядом нет его частей _000.vpk':
+    '{} is damaged, or its _000.vpk parts are not next to it',
 };

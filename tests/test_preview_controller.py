@@ -243,18 +243,14 @@ class MultiMaterialTests(unittest.TestCase):
         self.assertNotIn(SINGLE_TEX_KEY, c._session.textures.material_names)
 
 
-    def test_records_red_originals_once(self):
+    def test_reload_replaces_the_red_originals(self):
+        """Папку давней загрузки удаляют: старые пути вели бы в никуда. Синяя
+        сторона не мешает - её текстуры приходят своим сигналом"""
         c = _controller()
         c._on_multi_material({"a": "first.png"})
-        c._on_multi_material({"a": "second.png"})
-        self.assertEqual(c._session.textures.vpk_red_tex_map, {"a": "first.png"})
-
-    def test_does_not_record_while_on_blu(self):
-        """На BLU сюда приходят синие текстуры - они затёрли бы красные"""
-        c = _controller()
         c._session.textures.active_team = Team.BLU
-        c._on_multi_material({"a": "blue.png"})
-        self.assertEqual(c._session.textures.vpk_red_tex_map, {})
+        c._on_multi_material({"a": "second.png"})
+        self.assertEqual(c._session.textures.vpk_red_tex_map, {"a": "second.png"})
 
 
 class WorkerLifecycleTests(unittest.TestCase):

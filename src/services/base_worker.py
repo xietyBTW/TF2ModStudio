@@ -15,6 +15,7 @@ isInterruptionRequested / stop / deleteLater, Signal.connect / emit)
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from typing import Callable, Optional, Tuple
 
@@ -55,10 +56,12 @@ def _deliver(slot: Callable, args: tuple) -> None:
 class _BoundSignal:
     """Сигнал конкретного экземпляра: список слотов + emit"""
 
-    def __init__(self, name: str):
+    def __init__(self, name: str, gate=None):
         self._name = name
         self._slots: list = []
         self._lock = threading.Lock()
+        #: Замок доставки воркера, см. BaseWorker.cancel
+        self._gate = gate or contextlib.nullcontext()
 
     def connect(self, slot: Callable) -> None:
         with self._lock:
@@ -81,7 +84,9 @@ class _BoundSignal:
         with self._lock:
             slots = tuple(self._slots)
         for slot in slots:
-            _deliver(slot, args)
+            with self._gate:
+                if slot in self._slots:      # отключили, пока ждали очереди
+                    _deliver(slot, args)
 
     def __repr__(self) -> str:
         return f"<Signal {self._name} slots={len(self._slots)}>"
@@ -113,7 +118,8 @@ class Signal:
         bound = obj.__dict__.get(key)
         if bound is None:
             # setdefault атомарен: при гонке лишний объект просто отбросится
-            bound = obj.__dict__.setdefault(key, _BoundSignal(self._name))
+            bound = obj.__dict__.setdefault(
+                key, _BoundSignal(self._name, obj.__dict__.get('_gate')))
         return bound
 
 
@@ -181,6 +187,7 @@ class BaseWorker(threading.Thread):
         # super().__init__(parent) в наследниках
         super().__init__(daemon=True, name=type(self).__name__)
         self._interrupt = threading.Event()
+        self._gate = threading.RLock()
 
     # Отмена
     def requestInterruption(self) -> None:
@@ -223,11 +230,17 @@ class BaseWorker(threading.Thread):
         держал запрос до трёх секунд. Отключённый, он доработает шаг молча и
         выйдет на ближайшей проверке, не дотянувшись ни до сеанса, ни до
         страницы (иначе на экран возвращался прошлый предмет)
+
+        Обработчик, который уже выполняется, дожидаемся: он дописал бы
+        текстуры прошлого предмета в состояние нового. Секунда - предел: замок
+        сеанса, которого ждёт обработчик, может быть занят этим же запросом
         """
         self.requestInterruption()
         for value in list(self.__dict__.values()):
             if isinstance(value, _BoundSignal):
                 value.disconnect()
+        if self._gate.acquire(timeout=1.0):
+            self._gate.release()
 
     def deleteLater(self) -> None:
         """No-op ради совместимости с местами вызова

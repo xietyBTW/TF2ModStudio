@@ -480,9 +480,12 @@ export function applyView(st) {
  */
 async function acceptTexture(mat, file) {
   if (!file) return;
+  // Пока файл едет, могут открыть другой предмет: карточки у них зовутся
+  // одинаково, и картинка легла бы на него
+  const item = lastView?.item ?? null;
   say('Загрузка текстуры…');
   try {
-    const view = await api.setTexture(mat, await api.upload(file));
+    const view = await api.setTexture(mat, await api.upload(file), item);
     if (view.error) throw new Error(view.error);
     applyView(view);
     say('');

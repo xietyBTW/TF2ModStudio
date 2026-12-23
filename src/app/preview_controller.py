@@ -340,11 +340,10 @@ class Preview3DController:
             s.textures.main_material = cards[max(0, find_name(cards, s.shape_card))] if cards else None
             s.misc_materials = misc_material_names(tex_map, cards)
             s.misc_mode = False
-            s.textures.vpk_red_tex_map.pop(SINGLE_TEX_KEY, None)
-        # Игровые оригиналы RED запоминаем ОДИН раз и только на своей команде:
-        # на BLU сюда приходят синие текстуры, и они затёрли бы красные
-        if s.textures.active_team == Team.RED and not s.textures.vpk_red_tex_map:
-            s.textures.vpk_red_tex_map = dict(tex_map)
+        # Каждый раз заново: картинки лежат в папке этой загрузки, а папки
+        # давних загрузок удаляются (make_preview_dir). Синие приходят своим
+        # сигналом
+        s.textures.vpk_red_tex_map = dict(tex_map)
         self.materials.emit(tex_map)
 
     def _on_blu_multi_material(self, payload) -> None:

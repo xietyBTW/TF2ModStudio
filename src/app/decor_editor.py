@@ -391,11 +391,10 @@ class DecorEditor:
         logger.warning(f"гирлянда не собралась: {key}/{kind}: {message}")
 
     def _stop_decor(self) -> None:
-        # Ждём воркер БЕЗ замка: его `_on_decor` сам берёт замок, и остановка
-        # под ним простояла бы все три секунды
+        # БЕЗ замка: отмена дожидается `_on_decor`, а он сам берёт замок
         w, self._decor_worker = self._decor_worker, None
         if w is not None:
-            w.stop(3000)
+            w.cancel()
 
     def forget(self) -> None:
         """Новый предмет: гирлянда прошлого к нему не относится

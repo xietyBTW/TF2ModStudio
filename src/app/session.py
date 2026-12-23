@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import queue
 import threading
@@ -111,6 +112,15 @@ def _skybox_mode():
 #: Сколько событий держим, если их никто не разбирает. Страница может быть
 #: закрыта или перезагружаться - тогда очередь не должна расти бесконечно
 MAX_PENDING = 500
+
+
+def _opens_item(method):
+    """Открытие предмета: по одному за раз, см. AppSession._load_lock"""
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with self._load_lock:
+            return method(self, *args, **kwargs)
+    return run
 
 
 class AppSession:
@@ -216,6 +226,11 @@ class AppSession:
         #: load_preview разом: оба гасили прошлый воркер, оба запускали свой,
         #: и в кадр приезжали обе модели, а сеанс помнил вперемешку
         self._load_lock = threading.Lock()
+        #: Который по счёту предмет открыт: правка, начатая на прежнем
+        #: (большая картинка проверяется треть секунды), на новый не ляжет
+        self._item_turn = 0
+        #: Шаги отмены по одному: пересборка склеек идёт вне замка сеанса
+        self._undo_lock = threading.Lock()
         #: Покраска частей модели: своя картинка или цвет на куске геометрии
         self.parts = PartsEditor(self)
         self.animations = TextureAnimations(self)
@@ -464,15 +479,14 @@ class AppSession:
         незачем, а страница должна показать её на месте
         """
         with self._load_lock:
-            self._hat_id = hat_id
             return self._load_preview(mode, lang, model_key, per_class, style,
-                                      restore, hat)
+                                      restore, hat, hat_id)
 
     def _load_preview(self, mode: str, lang: str,
                       model_key: Optional[str],
                       per_class: Optional[Dict[str, str]],
                       style: Optional[int], restore: bool,
-                      hat: str) -> Dict[str, Any]:
+                      hat: str, hat_id: str) -> Dict[str, Any]:
         from src.domain.preview.model_key import model_key_for
 
         paths = self.tf2_paths()
@@ -487,27 +501,28 @@ class AppSession:
         # невозможно.
         # Мультиклассовая шапка приходит шаблоном (…_%s.mdl): показать такой
         # путь нельзя, поэтому берём модель первого класса, а весь набор
-        # запоминаем для сборки.
-        # Смена стиля - до подмены моделей: снимок делается ПРОШЛЫМ набором
+        # запоминаем для сборки
+        from src.data.weapons import SPECIAL_MODES
         kind = kind_of(mode)
+        models = dict(per_class or {}) if kind.class_models else {}
+        if model_key and '%s' in model_key and models:
+            model_key = next(iter(models.values()))
+        weapon_key = model_key or model_key_for(mode)
+        if not weapon_key and mode not in set(SPECIAL_MODES):
+            return {'error': f'Для режима «{mode}» 3D-модели нет'}
+
         # Правки VMT - на всю шапку: со стилем той же шапки они переходят
         carried = (self.preview.vmt if kind.styles_are_models and style is not None
                    and hat == self._hat_key and not restore else None)
+        self._leave_item()
+        # Смена стиля - до подмены моделей: снимок делается ПРОШЛЫМ набором
         self._remember_hat_style(style if kind.styles_are_models else None,
                                  hat if kind.styles_are_models else '')
-        self._hat_models = dict(per_class or {}) if kind.class_models else {}
-        if model_key and '%s' in model_key and self._hat_models:
-            model_key = next(iter(self._hat_models.values()))
-
-        weapon_key = model_key or model_key_for(mode)
+        self._hat_models, self._hat_id = models, hat_id
         if not weapon_key:
-            # Спрей и эффекты смерти - это ОДНА картинка без модели. Отсутствие
-            # 3D здесь не ошибка: показывать надо пустой кадр под текстуру, а
-            # не сообщение о поломке
-            from src.data.weapons import SPECIAL_MODES
-            if mode in set(SPECIAL_MODES):
-                return self._load_texture_only(mode, restore, lang)
-            return {'error': f'Для режима «{mode}» 3D-модели нет'}
+            # Крит и эффекты смерти - это ОДНА картинка без модели: показывать
+            # надо пустой кадр под текстуру, а не сообщение о поломке
+            return self._load_texture_only(mode, restore, lang)
 
         # Состояние сеанса чистит переход, а не контроллер: правила «что
         # забыть» живут в домене. Смена ПРЕДМЕТА забывает и пользовательские
@@ -530,7 +545,6 @@ class AppSession:
             # модель, пока новая ещё грузится. У скайбокса и спрея модели нет
             # вовсе, и там он висел бы до конца сеанса
             self._obj_path = ''
-        self._leave_item()
 
         # Правки возвращаем ДО запуска воркера: они лягут на карточки, как
         # только приедут материалы, и человек не увидит пустой альбом там, где
@@ -657,7 +671,6 @@ class AppSession:
         """
         from src.domain.preview.texture_state import SINGLE_TEX_KEY
 
-        self._leave_item()
         with self._lock:
             self.preview.begin_item(mode, mode)
             self.preview.begin_game_model()
@@ -1030,6 +1043,7 @@ class AppSession:
             return
         self._put_skybox()
 
+    @_opens_item
     def load_skybox(self, sky_name: str, restore: bool = False) -> Dict[str, Any]:
         """Готовит грани стокового неба для показа кубмапой. `restore` -
         открыть с сохранённой работой по этому небу"""
@@ -1041,7 +1055,6 @@ class AppSession:
 
         self._leave_item()
         self._forget_hat()
-        self._mode = SKYBOX_MODE
         # Какое небо перекрывать - знает сборка: без имени мод собрался бы
         # пустым (см. validate_skybox_request). «Все карты» - ключ, а не
         # небо: сборка развернёт его в полный список, а превью показывает
@@ -1056,6 +1069,7 @@ class AppSession:
             # переключатель RED/BLU
             self.preview.reset_team_frames()
             self._forget_model()
+            self._mode = SKYBOX_MODE
         if restore:
             self.works.load(asked=True)
         self._edits_reset()
@@ -1069,7 +1083,8 @@ class AppSession:
             self.skybox.split(pano)
         return {'started': True, 'sky': sky_name}
 
-    def set_texture(self, material: str, path: Optional[str]) -> Dict[str, Any]:
+    def set_texture(self, material: str, path: Optional[str],
+                    item: Optional[int] = None) -> Dict[str, Any]:
         """
         Кладёт пользовательскую текстуру на материал (или снимает, path=None)
 
@@ -1077,12 +1092,18 @@ class AppSession:
         переопределения, нейтральный материал дублируется в обе команды, а под
         «сделать командным» дублирование запрещено. Эти правила накопились по
         багам, повторять их здесь нельзя
+
+        `item` - номер предмета, на который бросили картинку (view_state)
         """
+        if item is not None and int(item) != self._item_turn:
+            return {'error': 'Картинку несли на другой предмет'}
         # Покрашенная карточка: текстура становится основой под мазками, а не
         # заменой склейки (иначе мазки числились бы, а на модели их не было)
         under = self.parts.set_base(material, path)
         if under is None:
             with self._lock:
+                if item is not None and int(item) != self._item_turn:
+                    return {'error': 'Картинку несли на другой предмет'}
                 self.preview.textures.set_texture(material, path)
         elif 'error' in under:
             return under
@@ -1257,6 +1278,7 @@ class AppSession:
     # War Paint - src/app/paintkit_editor.py (self.paintkits)
 
 
+    @_opens_item
     def load_vpk_mod(self, path: str = '', lang: str = 'ru',
                      model: str = '') -> Dict[str, Any]:
         """
@@ -1291,12 +1313,13 @@ class AppSession:
 
         self._leave_item()
         self._forget_hat()
-        self._vpk_mod_path = path
-        # Показанный мод - это и есть предмет: приложение так же переключает
-        # категорию на «Кастомный мод» и ставит режим 'custom'
-        self._mode = 'custom'
-        # Мод опознаётся файлом в библиотеке - по нему и находится работа
-        self.preview.forget_user_edits()
+        with self._lock:
+            self.preview.forget_user_edits()
+            # Показанный мод - это и есть предмет: приложение так же переключает
+            # категорию на «Кастомный мод» и ставит режим 'custom'. Опознаётся
+            # он файлом в библиотеке - по нему и находится работа
+            self._vpk_mod_path = path
+            self._mode = 'custom'
         self.works.load()
         self._edits_reset()
         self.vpk_mod.load(path, paths['misc_vpk'], paths['textures_vpk'], lang=lang,
@@ -1431,6 +1454,10 @@ class AppSession:
         другая подгонка), склейки частей (их файлы живут недолго - пересобрать
         дешевле, чем хранить) и грани неба
         """
+        with self._undo_lock:
+            return self._undo_edits(delta, lang)
+
+    def _undo_edits(self, delta: int, lang: str) -> Dict[str, Any]:
         from src.data.skyboxes import SKYBOX_MODE, SKY_PANO_KEY
         from src.services import mesh_import_service
 
@@ -1504,9 +1531,11 @@ class AppSession:
                 self._put_skybox()
 
         # Склейки пересобраны под новыми именами - снимок должен знать их,
-        # иначе следующая же правка легла бы в историю дважды
+        # иначе следующая же правка легла бы в историю дважды. Правка, которую
+        # успели сделать за время пересборки, - уже другой шаг
         with self._lock:
-            self.history.refresh(pos, self._edit_snapshot())
+            if self.history.pos == pos:
+                self.history.refresh(pos, self._edit_snapshot())
         self._autosave()
         return {**self.view_state(), **self.edit_history()}
 
@@ -1670,6 +1699,7 @@ class AppSession:
         """
         from src.data.skyboxes import SKY_PANO_KEY, SKYBOX_MODE
 
+        self.works.missing_files()
         t = self.preview.textures
         sky = self._sky_state() if getattr(self, '_mode', '') == SKYBOX_MODE else None
         is_hands = kind_of((self.preview.current_object or ('', '', ''))[0]).is_hands
@@ -1677,6 +1707,7 @@ class AppSession:
         scene = self._painted(self.preview.scene_textures())
 
         return {
+            'item': self._item_turn,
             'textures': shown,
             'stamps': _stamps(shown, scene),
             # Анимированные материалы: кадры для вьювера, сам он ни гифку, ни
@@ -1895,7 +1926,7 @@ class AppSession:
         from src.shared.constants import Team
 
         wanted = Team.BLU if str(team).upper() == Team.BLU.upper() else Team.RED
-        with self._lock:
+        with self.paintkits.laying, self._lock:
             self.preview.textures.active_team = wanted
         return self.view_state()
 
@@ -2079,9 +2110,16 @@ class AppSession:
     def _leave_item(self) -> None:
         """Уход к другому предмету, общий для всех путей открытия"""
         self.stop_preview()
-        self._vpk_mod_path = None
-        self._bodygroups = {}          # состояние - свойство показанной модели
-        self._after_model = []         # ждали модель прошлого предмета
+        if self.preview.has_user_edits():
+            self.works.autosave()      # запись последней правки могла ещё ждать очереди
+        with self._lock:
+            self._item_turn += 1
+            # Пока предмет меняется, ключа у работы нет: опоздавшая запись
+            # иначе стёрла бы работу прежнего пустыми правками нового
+            self._mode = ''
+            self._vpk_mod_path = None
+            self._bodygroups = {}      # состояние - свойство показанной модели
+            self._after_model = []     # ждали модель прошлого предмета
 
     def _forget_hat(self) -> None:
         """Открыли не шапку: её стили и модели записались бы в чужую работу"""

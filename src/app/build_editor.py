@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
@@ -81,6 +82,12 @@ class BuildEditor:
         (`_build_request`) -> воркер (`_start_build`). Любой шаг до воркера
         может вернуть ответ странице: ошибку или вопрос
         """
+        # Вместе с открытием предмета - по одному: два нажатия разом запускали
+        # две сборки, а смена предмета посреди подготовки смешала бы их правки
+        with getattr(self._host, '_load_lock', None) or contextlib.nullcontext():
+            return self._prepare(params)
+
+    def _prepare(self, params: Dict[str, Any]) -> Dict[str, Any]:
         if self._build is not None and self._build.isRunning():
             return {'error': 'Сборка уже идёт'}
 
@@ -95,6 +102,10 @@ class BuildEditor:
         good, trouble = validate_vpk_filename(vpk_file_name(params.get('filename'), 'mod.vpk'))
         if not good:
             return {'error': trouble}
+
+        lost = self._host.works.missing_files() if hasattr(self._host, 'works') else []
+        if lost:
+            return {'error': f"Файл не найден: {', '.join(lost)}. Верните его на место или выберите заново"}
 
         images = self._build_images(mode, paths, params)
         if isinstance(images, dict):
@@ -385,7 +396,6 @@ class BuildEditor:
         # Ответы сборке - по предмету, который собирается. Тело класса идёт
         # полминуты, и открытый за это время другой предмет отдавал ей свои
         # картинки: синие голова и медали солдата получали текстуру маски
-        import contextlib
         import copy
         with getattr(self._host, '_lock', None) or contextlib.nullcontext():
             self._answers = copy.deepcopy(self._host.preview.textures)

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional
 
 from src.app import shape_card
@@ -33,16 +34,42 @@ class WorksEditor:
     def autosave(self) -> None:
         if not work_keeper.is_enabled():
             return
-        host, key = self._host, self._host._work_key()
-        kept_old = not self.mine and bool(key) and work_store.holds_edits(key)
-        saved = work_keeper.save(host.preview, key, host._style_snapshots(),
-                                 host._item_id(), mine=self.mine)
+        host = self._host
+        # Ключ и правки берутся вместе: предмет, сменённый между ними, писал
+        # бы в работу прежнего правки нового
+        with host._lock:
+            self._mend()
+            key = host._work_key()
+            kept_old = not self.mine and bool(key) and work_store.holds_edits(key)
+            saved = work_keeper.save(host.preview, key, host._style_snapshots(),
+                                     host._item_id(), mine=self.mine)
+            if saved is not None:
+                self.mine = saved
         if saved is None:
             host._put('work_unsaved')
-            return
-        self.mine = saved
-        if self.mine and kept_old:
+        elif saved and kept_old:
             host._put('work_aside')
+
+    def _mend(self) -> list:
+        """ПОД ЗАМКОМ: исходник картинки или модели переложили, пока предмет
+        открыт, - сеанс переходит на копию из папки работы. Ответ - файлы,
+        которых нет и там"""
+        host, p = self._host, self._host.preview
+        edits, lost = work_store.mended(p.user_edits(), host._work_key())
+        if edits:
+            obj, smd = p.custom_obj_path, p.custom_smd_path
+            p.forget_user_edits()
+            p.apply_user_edits(edits)
+            if smd:
+                p.custom_obj_path = obj
+            host.history.refresh(host.history.pos, host._edit_snapshot())
+        return lost
+
+    def missing_files(self) -> list:
+        """Имена файлов, без которых мод вышел бы с игровой текстурой.
+        Переложенный исходник заменяет копия из папки работы"""
+        with self._host._lock:
+            return sorted({os.path.basename(path) for path in self._mend()})
 
     def load(self, asked: bool = False) -> bool:
         """Возвращает сохранённые правки предмета"""

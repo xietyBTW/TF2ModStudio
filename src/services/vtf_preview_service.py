@@ -10,6 +10,7 @@ import os
 import struct
 import tempfile
 import threading
+import uuid
 from collections import OrderedDict
 from typing import List, Optional
 
@@ -116,7 +117,7 @@ def _decode_pngs(data: bytes, tmp_dir: str, label: str, all_frames: bool) -> Lis
     from src.services.vtflib_wrapper import VTFLib
 
     os.makedirs(tmp_dir, exist_ok=True)
-    tmp_vtf = os.path.join(tmp_dir, f"_tmp_{label}.vtf")
+    tmp_vtf = os.path.join(tmp_dir, f"_tmp_{label}_{uuid.uuid4().hex[:8]}.vtf")
     try:
         with open(tmp_vtf, "wb") as f:
             f.write(data)

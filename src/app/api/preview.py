@@ -242,13 +242,15 @@ def load_skybox(sky_name: str, restore: bool = False) -> Dict[str, object]:
 
 
 @endpoint
-def set_texture(material: str, path: Optional[str] = None) -> Dict[str, object]:
-    """Кладёт пользовательскую текстуру на материал (path=None - снимает)"""
+def set_texture(material: str, path: Optional[str] = None,
+                item: Optional[int] = None) -> Dict[str, object]:
+    """Кладёт пользовательскую текстуру на материал (path=None - снимает).
+    `item` - предмет, на который её бросили (view_state)"""
     from src.app.session import session
     from src.services import picture_check
     if path and (trouble := picture_check.trouble(path)):
         return {'error': trouble}
-    return session().set_texture(material, path)
+    return session().set_texture(material, path, item)
 
 
 @endpoint

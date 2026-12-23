@@ -79,8 +79,12 @@ def save_mod_shot(name: str = '', png: str = '') -> Dict[str, object]:
     """Снимок модели из вьювера - обложкой мода. png - base64 без префикса"""
     import base64
     import binascii
+    from src.app.session import session
     from src.services import mod_library_service
 
+    # Открыли уже другое: снимок чужой модели стал бы обложкой этого мода
+    if Path(getattr(session(), '_vpk_mod_path', None) or '').stem != Path(name).stem:
+        return {}
     try:
         data = base64.b64decode(png, validate=True)
     except (binascii.Error, ValueError):

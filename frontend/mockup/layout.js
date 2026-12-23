@@ -167,6 +167,12 @@ export function setBusy(busy) {
   const stop = document.getElementById('buildstop');
   clearTimeout(resultTimer);
   document.getElementById('buildopen').hidden = true;
+  // Отмена встаёт на место «Собрать»: второй щелчок двойного остановил бы
+  // только что начатую сборку
+  if (busy && stop.hidden) {
+    stop.disabled = true;
+    setTimeout(() => { stop.disabled = false; }, 500);
+  }
   if (busy) root.dataset.dock = 'focus';
   else delete root.dataset.dock;
   build.disabled = Boolean(busy);

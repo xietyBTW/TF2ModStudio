@@ -50,6 +50,7 @@ def _named(rows: List[dict], lang: str) -> List[dict]:
 
     hats = _hat_index(lang) if any(
         kind_of((r.get('item') or {}).get('mode', '')).is_hat for r in rows) else {}
+    plain = _plain_index(lang) if rows else {}
 
     out: List[dict] = []
     for row in rows:
@@ -58,7 +59,7 @@ def _named(rows: List[dict], lang: str) -> List[dict]:
         mode = item.get('mode') or mode
         key = item.get('key') or ''
         # Одну модель делят несколько предметов: сперва по номеру
-        name, icon = hats.get(str(item.get('hat_id') or '')) or hats.get(key.lower(), ('', ''))
+        name, icon = hats.get(str(item.get('hat_id') or '')) or hats.get(key.lower()) or plain.get(mode, ('', ''))
         out.append({**row,
                     'work_mode': mode,
                     'work_item': slug,
@@ -76,6 +77,21 @@ def _named(rows: List[dict], lang: str) -> List[dict]:
                     'name': (name
                              or _work_title(mode, key.lower() or slug, lang))})
     return out
+
+
+def _plain_index(lang: str) -> Dict[str, tuple]:
+    """Тела, руки, насмешки, аптечки и снаряды по режиму: (имя, иконка). Класс
+    стоит в имени: «Руки» в списке работ одни на девятерых"""
+    from src.app.api.catalog import items
+    from src.data.player_characters import PLAYER_CHARACTERS
+    from src.data.simple_models import SIMPLE_MODEL_CATEGORIES
+
+    index: Dict[str, tuple] = {}
+    for row in (r for c in ('character', 'special', *SIMPLE_MODEL_CATEGORIES) for r in items(c, lang=lang)):
+        cls = PLAYER_CHARACTERS.get(f"{row['cls'].lower()}_body", {})
+        name = f"{row['name']} ({cls.get(lang) or cls['en']})" if cls else row['name']
+        index[row['mode']] = (name, row.get('icon') or '')
+    return index
 
 
 def _hat_index(lang: str) -> Dict[str, tuple]:

@@ -331,6 +331,17 @@ class WorkNamesTests(unittest.TestCase):
         row = self._rows({'mode': 'hat', 'key': 'models/player/items/x/lost.mdl'})
         self.assertEqual(row['name'], 'lost')
 
+    def test_hands_and_pickups_are_named_by_the_catalogue(self):
+        """Под именем файла модели (`c_engineer_arms`) работу не узнать"""
+        from src.app.api import saved_works
+        rows = [{'key': f'{mode}__x', 'item': {'mode': mode, 'key': key}} for mode, key in (
+            ('engineer_hands', 'c_engineer_arms'), ('spy_body', 'models/player/spy.mdl'),
+            ('pickup_medkit_small', 'medkit_small'))]
+        named = saved_works._cards(rows, 'ru')
+        self.assertEqual([w['name'] for w in named],
+                         ['Руки (Инженер)', 'Скин персонажа (Шпион)', 'Аптечка (малая)'])
+        self.assertTrue(all('/' in w['icon'] for w in named))
+
     def test_old_work_without_identity_still_reads_by_folder(self):
         from src.app import api
 

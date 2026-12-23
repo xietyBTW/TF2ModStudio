@@ -77,6 +77,8 @@ def build_extra_material_textures(
             continue
         base = game_source.own_look(name, ctx, slots)
         game_source.write_material_vmt(slots.vmt(name), base, slots.patched_cdmaterials_path, name)
+        if base == slots.vmt_path:
+            game_source.drop_uv_maps(slots.vmt(name))
         game_source.apply_edited_vmt(name, slots.vmt(name), orig_vmt, slots, True, strip_paints)
         if fps:
             VMTService.enable_animated_basetexture(str(slots.vmt(name)), fps)

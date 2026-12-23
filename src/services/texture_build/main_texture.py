@@ -89,10 +89,16 @@ def build_main_material(
     # (phong/прокси); _write_main_vmt переставит $basetexture на
     # texture_filename. Берётся ДО рендера: по нему видно, есть ли у
     # материала родная нормаль, поверх которой ляжет рельеф картинки
-    vmt_file = game_source.extract_original_vmt(
-        original_cdmaterials_path, _game_vmt_name,
-        slots.tf2_textures_vpk, slots.tf2_misc_vpk, ctx.decompile_dir,
-    )
+    renamed = texture_filename.lower() != _game_vmt_name.lower()
+    # Своя модель бывает и с игровыми материалами, но в другом порядке
+    vmt_file = renamed and game_source.find_original_vmt(texture_filename, ctx, slots)
+    if not vmt_file:
+        vmt_file = game_source.extract_original_vmt(
+            original_cdmaterials_path, _game_vmt_name,
+            slots.tf2_textures_vpk, slots.tf2_misc_vpk, ctx.decompile_dir,
+        )
+        if vmt_file and renamed:
+            game_source.drop_uv_maps(vmt_file)
 
     if image_path and not tex.custom_vtf_path \
             and not str(image_path).lower().endswith('.vtf'):

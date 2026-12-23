@@ -52,3 +52,18 @@ def test_untouched_sleeves_keep_the_game_material(monkeypatch):
         None, mode, 'x.qc', 'medic_hands', {'all_rows': rows})
     assert plan('medic_hands') == ['medic_red', 'medic_blue']
     assert plan('medic_c_bonesaw') == []
+
+
+def test_meshes_left_next_to_an_own_model_keep_their_materials(tmp_path):
+    """Гильза сигнального пистолета - отдельный меш: со своей моделью пистолета
+    она оставалась без материала, фиолетово-чёрной"""
+    row = "  0 0 0 0 0 0 1 0 0 1 0 1"
+    for name, materials in (("body", ["mine", "shared"]), ("shell", ["c_shell", "Shared"])):
+        (tmp_path / f"{name}.smd").write_text(
+            "\n".join(["version 1", "triangles", *(x for m in materials for x in (m, row, row, row)), "end", ""]),
+            encoding="utf-8")
+    qc = tmp_path / "gun.qc"
+    qc.write_text('$modelname "gun.mdl"\n$bodygroup "gun"\n{\n\tstudio "body.smd"\n}\n'
+                  '$bodygroup "shell"\n{\n\tblank\n\tstudio "shell.smd"\n}\n', encoding="utf-8")
+    ctx = type("Ctx", (), {"decompile_dir": tmp_path})
+    assert material_plan._other_meshes(ctx, str(qc), "gun") == ["c_shell"]

@@ -68,5 +68,25 @@ class SaveEditTests(unittest.TestCase):
             EditedVMTService.delete_edited_vmt(key)
 
 
+class OwnModelTests(unittest.TestCase):
+    def test_unknown_material_of_an_own_model_starts_without_foreign_maps(self):
+        """Карта блеска обреза нарисована под его развёртку, а не под модель человека"""
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        text = '"VertexlitGeneric"\n{\n\t"$bumpmap" "models/x/normal"\n}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'c_scattergun.vmt')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text)
+            with patch.object(vmt, 'extract_original', return_value=path):
+                def got(name, own):
+                    return vmt.original_content('m', 'k', 'root', name, own_model=own)
+                self.assertNotIn('bumpmap', got('body', True))
+                self.assertIn('bumpmap', got('c_scattergun', True))
+                self.assertIn('bumpmap', got('body', False))
+
+
 if __name__ == "__main__":
     unittest.main()

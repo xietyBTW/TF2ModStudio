@@ -176,6 +176,14 @@ class FitsTests(unittest.TestCase):
         self.assertIn("$lightwarptexture", out)
         self.assertEqual(pm.without_uv_maps(out), out)
 
+    def test_gloss_stays_sharp_without_its_map(self):
+        from src.services import part_materials as pm
+        vmt = '"VertexlitGeneric"\n{\n\t"$phongexponenttexture" "models/x/exp"\n%s}\n'
+        self.assertIn('"$phongexponent" "25"', pm.without_uv_maps(vmt % ''))
+        own = pm.without_uv_maps(vmt % '\t"$phongexponent" "40"\n')
+        self.assertIn('"$phongexponent" "40"', own)
+        self.assertNotIn('"25"', own)
+
 
 class EditorTests(unittest.TestCase):
     """Своя модель снаряда в общем с оружием материале: своя склейка, сброс

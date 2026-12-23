@@ -234,6 +234,15 @@ def own_look(name, ctx, slots) -> Path:
     return Path(found) if found else slots.vmt_path
 
 
+def drop_uv_maps(vmt_path) -> None:
+    """У своей модели своя развёртка: карта блеска обреза легла бы пятнами"""
+    from src.services.part_materials import without_uv_maps
+
+    path = Path(vmt_path)
+    path.write_text(without_uv_maps(path.read_text(encoding='utf-8', errors='replace')),
+                    encoding='utf-8')
+
+
 def game_texture(name, ctx, slots) -> Optional[str]:
     """$basetexture родного VMT материала, если такая текстура есть в игре
     (путь без materials/ и .vtf), иначе None"""

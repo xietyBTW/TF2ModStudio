@@ -74,21 +74,30 @@ def main_material(weapon_key: str) -> str:
 
 def original_content(mode: str, weapon_key: str, tf2_root_dir: str,
                      material_name: Optional[str] = None,
-                     language: str = 'en') -> Optional[str]:
+                     language: str = 'en', own_model: bool = False) -> Optional[str]:
     """
     СОДЕРЖИМОЕ игрового оригинала
 
     Нужно для «вернуть как в игре», когда открыта уже сохранённая правка: без
     него сбросом вернулась бы сама правка
+
+    own_model - материал своей модели: если в игре такого нет, он начинается
+    с главного, но без карт, что лежат по чужой развёртке
     """
+    from src.services.part_materials import without_uv_maps
+
     path = extract_original(mode, weapon_key, tf2_root_dir, material_name, language)
     if not (path and os.path.exists(path)):
         return None
     try:
         with open(path, 'r', encoding='utf-8', errors='replace') as f:
-            return f.read()
+            text = f.read()
     except OSError:
         return None
+    found = os.path.splitext(os.path.basename(path))[0].lower()
+    if own_model and found != (material_name or '').lower():
+        return without_uv_maps(text)
+    return text
 
 
 def _extract_hat_vmt(hat_mdl: str, tf2_root_dir: str,

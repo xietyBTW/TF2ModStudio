@@ -851,6 +851,7 @@ class VPKServiceTests(unittest.TestCase):
             vmt_source.write_text("vmt", encoding="utf-8")
             user_smd = base / "user.smd"
             user_smd.write_text("smd", encoding="utf-8")
+            (base / "a.qc").write_text("", encoding="utf-8")
 
             ctx = BuildContext("id", "scout_c_scattergun", "c_scattergun", base / "ctx")
             ctx.create_directories()
@@ -922,6 +923,7 @@ class VPKServiceTests(unittest.TestCase):
             vmt_source.write_text("vmt", encoding="utf-8")
             user_smd = base / "user.smd"
             user_smd.write_text("smd", encoding="utf-8")
+            (base / "a.qc").write_text("", encoding="utf-8")
 
             ctx = BuildContext("id", "scout_c_scattergun", "c_scattergun", base / "ctx")
             ctx.create_directories()

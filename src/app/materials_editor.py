@@ -647,7 +647,8 @@ class MaterialsEditor:
         if not tf2_root:
             return None
         return vmt_source_service.original_content(
-            mode, weapon_key, tf2_root, edit_key, lang)
+            mode, weapon_key, tf2_root, edit_key, lang,
+            own_model=self._host.preview.own_styles)
 
     def _mod_vmt_text(self, vmt_rel: str) -> Optional[str]:
         """VMT из архива показанного мода - оригинал для его редактора"""

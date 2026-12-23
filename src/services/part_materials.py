@@ -665,12 +665,17 @@ UV_BOUND_KEYS = ('bumpmap', 'bumpframe', 'bumptransform', 'normalmapalphaenvmapm
 def without_uv_maps(vmt_text: str) -> str:
     """VMT без текстур, привязанных к развёртке исходной модели (UV_BOUND_KEYS)"""
     from src.services import vmt_parse
+    from src.services.vmt_effects import _set_key
 
     present = vmt_parse.parse(vmt_text).root.params
     out = vmt_text
     for key in UV_BOUND_KEYS:
         if key in present:
             out = _drop_key(out, _spelled(key))
+    if 'phongexponenttexture' in present and 'phongexponent' not in present:
+        # Без карты и числа блик расплывается на всю модель. 25 - обычное у
+        # оружия игры
+        out = _set_key(out, '$phongexponent', '25')
     return out
 
 

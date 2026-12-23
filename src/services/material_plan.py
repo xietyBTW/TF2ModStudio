@@ -423,7 +423,8 @@ def plan_materials(
         )
         blu_row = []
         extra_materials = []
-        blacklisted_extra = []  # у кастомного меша свои материалы - не пишем
+        # У своего меша свои материалы, но гильза и граната остались игровыми
+        blacklisted_extra = _other_meshes(ctx, qc_path, weapon_key)
         blu_mode = 'none'   # не плодим {texture}_blue
 
     if blu_row:
@@ -455,6 +456,21 @@ def plan_materials(
         shoulder_iso=shoulder_iso, sleeves=sleeves, image_path=image_path,
         skin_build_data=skin_build_data, game_vmt_name=game_vmt_name,
     )
+
+
+def _other_meshes(ctx, qc_path, weapon_key) -> list:
+    """Материалы остальных мешей модели, кроме главного"""
+    from src.services.mdl_mesh import _qc_studios
+
+    main = VpkModelPipeline._find_decompiled_reference_smd(qc_path, weapon_key, ctx.decompile_dir)
+    if not main:
+        return []
+    own = {m.lower() for m in SMDService.ordered_unique_materials(main)}
+    folder = os.path.dirname(qc_path)
+    with open(qc_path, encoding='utf-8', errors='replace') as f:
+        meshes = [os.path.join(folder, name.replace('\\', os.sep)) for name in _qc_studios(f.read()) if name]
+    used = [m for mesh in meshes for m in SMDService.ordered_unique_materials(mesh)]
+    return [m for m in dict.fromkeys(used) if m.lower() not in own]
 
 
 def _restrict_to_own(weapon_key, texture_filename, extra_materials, blu_row, tg_structure):

@@ -65,15 +65,16 @@ class ReliefEditor:
         правят прямо сейчас
         """
         from src.data.weapon_quirks import WEAPON_EXTRA_TEXTURES
-        from src.domain.preview.texture_state import SINGLE_TEX_KEY, is_decor
+        from src.domain.preview.side_cards import is_garland
+        from src.domain.preview.texture_state import SINGLE_TEX_KEY
 
         p = self._host.preview
         t = p.textures
         now = None if editing is None else self._host._card_key(editing)
         # Экраны часов рисует интерфейс, света на них нет
         flat = {ex['name'] for ex in WEAPON_EXTRA_TEXTURES.get(p.weapon_key, ())}
-        cards = [c for c in dict.fromkeys([*t.material_names, *p.misc_materials, *t.part_cards])
-                 if not (is_decor(c) or t.is_variant_material(c) or c in flat)]
+        cards = [c for c in dict.fromkeys([*t.material_names, *p.misc_materials, *t.part_cards, *p.decor_cards])
+                 if not (is_garland(c) or t.is_variant_material(c) or c in flat)]
         slots = [*t.textures.values(), *t.skin_overrides.values()]
         mine = {c for c in cards if any(os.path.isfile(slot.get(c) or '') for slot in slots)}
         for card in cards:

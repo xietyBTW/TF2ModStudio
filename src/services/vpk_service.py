@@ -26,6 +26,7 @@ from src.data.weapons import SPECIAL_MODES
 from src.data.weapon_quirks import MATERIAL_ONLY_WEAPON_KEYS
 from src.data.translations import tr
 from src.data.item_kinds import kind_of
+from src.domain.preview.side_cards import is_decor, is_wear
 from src.shared.logging_config import get_logger
 from src.shared.constants import DirectoryPaths, EXTRA_TEX_USE_GAME_ORIGINAL
 from src.shared.file_utils import ensure_directory_exists, copy_file_safe
@@ -623,7 +624,7 @@ class VPKService:
             # «Сделать праздничным» и брелки - в меш оружия до компиляции
             from src.services.weapon_bake import bake_into_weapon
             finish_bake = bake_into_weapon(
-                ctx, r, qc_path, weapon_key, tools, tf2_textures_vpk, bypass_prefix)
+                ctx, r, qc_path, weapon_key, tools, tf2_textures_vpk, bypass_prefix, part_variants)
 
             # Стадия 6: компиляция модели в фоне, текстуры параллельно
             compile_thread, compile_exc = VpkModelPipeline._start_model_compile(
@@ -997,7 +998,7 @@ class VPKService:
         # их зашитому пути, не по cdmaterials. Возвращает обработанные имена
         VpkTextureBuilder._build_secondary_textures(
             weapon_key, panel_extra_textures, ctx, slots, tex_ctx,
-            r.material_maps or {}, texture_filename, image_path,
+            {m: v for m, v in (r.material_maps or {}).items() if not is_wear(m)}, texture_filename, image_path,
             plan.has_skins, plan.skin_build_data, _eff,
             part_variants=part_variants, part_specs=part_specs,
             # Синий у исходного материала части: в его строках у части
@@ -1148,7 +1149,6 @@ class VPKService:
         ведёт в обычную сборку: там она либо соберётся, либо о ней скажут,
         а молча выпасть из мода ради гирлянды она не должна
         """
-        from src.domain.preview.texture_state import is_decor
         from src.services.decor_bake import bake_entry
         weapon_maps = [m for m in (r.material_maps or {}) if not is_decor(m)]
         # Вшитая гирлянда - часть модели оружия: оно в мод идёт обязательно

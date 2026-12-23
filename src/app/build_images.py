@@ -24,6 +24,8 @@ class BuildImages:
     blu: Dict[str, str]
     #: Правленые гирлянды: {'kind', 'mdl', 'textures': {материал: {команда: картинка}}, ...}
     decor: List[Dict[str, Any]]
+    #: Одежда на руках: {карточка: {команда: картинка}}
+    worn: Dict[str, Dict[str, str]]
     #: Спеки материалов частей: 'image', 'image_blu', 'style_images': {строка: картинка}
     parts: List[Dict[str, Any]]
     #: Стили своей модели: 'variant_files': {имя: картинка}; None - их нет
@@ -36,8 +38,8 @@ class BuildImages:
     style_cells: Dict[int, Dict[int, str]] = field(default_factory=dict)
 
     def decor_paths(self) -> List[str]:
-        return [p for d in self.decor for teams in d['textures'].values()
-                for p in teams.values()]
+        return [p for textures in (*(d['textures'] for d in self.decor), self.worn)
+                for teams in textures.values() for p in teams.values()]
 
     def part_paths(self) -> List[str]:
         return [*(s[k] for s in self.parts for k in ('image', 'image_blu') if s[k]),
@@ -52,17 +54,21 @@ class BuildImages:
                 *self.part_paths(), *self.style_paths()]
 
     def remap(self, fn: Callable[[Any], Any], decor: bool = False) -> None:
-        """Подменяет каждый путь на fn(путь), гирлянды - только с `decor`"""
+        """Подменяет каждый путь на fn(путь), гирлянды и одежду - только с `decor`"""
         self.image = fn(self.image)
         self.extra = {mat: fn(p) for mat, p in self.extra.items()}
         self.blu = {mat: fn(p) for mat, p in self.blu.items()}
         if decor:
             for d in self.decor:
-                d['textures'] = {mat: {team: fn(p) for team, p in teams.items()}
-                                 for mat, teams in d['textures'].items()}
+                d['textures'] = _each(d['textures'], fn)
+            self.worn = _each(self.worn, fn)
         for s in self.parts:
             s['image'], s['image_blu'] = fn(s['image']), fn(s['image_blu'])
             s['style_images'] = {row: fn(p) for row, p in s['style_images'].items()}
         if self.styles:
             self.styles['variant_files'] = {name: fn(p) for name, p
                                             in self.styles['variant_files'].items()}
+
+
+def _each(textures: Dict[str, Dict[str, Any]], fn: Callable[[Any], Any]) -> Dict[str, Dict[str, Any]]:
+    return {mat: {team: fn(p) for team, p in teams.items()} for mat, teams in textures.items()}

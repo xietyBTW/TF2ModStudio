@@ -196,7 +196,7 @@ class BuildEditor:
         return BuildImages(
             image=image, extra=extra,
             blu={m: p for m, p in t.blu_uploaded_paths().items() if m not in own_parts},
-            decor=decor, parts=self._part_material_specs() or [],
+            decor=decor, worn=self._host.arms.pictures(), parts=self._part_material_specs() or [],
             styles=self._own_style_data(), sky=sky, main_from_game=main_from_game,
             style_cells=cells)
 
@@ -315,6 +315,7 @@ class BuildEditor:
                     if not self._host.preview.custom_vpk_mode else None),
             arm_wear=([w for w in self._host.preview.arm_wear if w.get('visible', True)] or None
                       if kind_of(mode).is_hands else None),
+            arm_cards=images.worn or None,
             # Части-материалы: у игровой и у своей модели (у мода из VPK
             # номера треугольников превью - чужие)
             part_materials=(images.parts or None

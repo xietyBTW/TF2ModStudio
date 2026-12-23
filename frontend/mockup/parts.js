@@ -157,7 +157,7 @@ function rememberMaps(res) {
  */
 export function partsTarget(material) {
   return hasOwnParts(material) ? material
-    : (!String(material).startsWith('deco:') ? P.main : null);
+    : (/^(deco:|tf2sg_arm_)/.test(material) ? null : P.main);
 }
 
 export async function usePartsMaterial(material) {

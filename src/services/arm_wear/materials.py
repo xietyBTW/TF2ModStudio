@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import io
 import re
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Container, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image
 
+from src.domain.preview.side_cards import WEAR_PREFIX
 from src.services.arm_wear.garment import Garment, read
 from src.services.arm_wear.model import Wear
 from src.services.item_paint import Reader, painted
@@ -28,7 +30,6 @@ logger = get_logger(__name__)
 
 #: Внутри папка класса: вещь для всех классов в двух модах красят по-разному
 ROOT = "models\\tf2sg_arms"
-PREFIX = "tf2sg_arm"
 _NAME_LENGTH = 40
 #: Материал без VMT в игре: серая ткань вместо чёрно-фиолетовых клеток
 _PLAIN = ('"VertexLitGeneric"\n{\n\t"$basetexture" "models/player/items/all_class/white"\n'
@@ -47,9 +48,15 @@ class Fabrics:
         return [self.red, self.blue] if self.red else []
 
 
-def names(number: int, used: Sequence[str]) -> Dict[str, str]:
-    """{материал косметики: его имя в модели рук}, `number` - номер вещи"""
-    return {mesh: f"{PREFIX}{number}_{column}_" + re.sub(r"\W+", "_", mesh.lower()).strip("_")[:_NAME_LENGTH]
+def tag(model: str) -> str:
+    """Начало имён материалов вещи. По самой модели, а не по месту в списке:
+    под этими именами лежат правки карточек"""
+    return f"{WEAR_PREFIX}{zlib.crc32(model.lower().encode()):08x}_"
+
+
+def names(model: str, used: Sequence[str]) -> Dict[str, str]:
+    """{материал косметики: его имя в модели рук}"""
+    return {mesh: f"{tag(model)}{column}_" + re.sub(r"\W+", "_", mesh.lower()).strip("_")[:_NAME_LENGTH]
             for column, mesh in enumerate(used)}
 
 
@@ -105,8 +112,9 @@ class Look:
         return self._resolver.describe(self._paths.get(material, material), self._cds)
 
 
-def weave(used: Mapping[int, Worn], wears: Sequence[Wear], reader) -> Fabrics:
-    """Материалы одетых вещей: `used` - что вернул build.dress"""
+def weave(used: Mapping[int, Worn], wears: Sequence[Wear], reader, split: Container[str] = ()) -> Fabrics:
+    """Материалы одетых вещей: `used` - что вернул build.dress, `split` -
+    кому нужен свой синий материал, даже если он такой же, как красный"""
     from src.services.material_resolver import MaterialResolver
 
     fabrics = Fabrics()
@@ -119,12 +127,12 @@ def weave(used: Mapping[int, Worn], wears: Sequence[Wear], reader) -> Fabrics:
         cloth = read(reader, wear.model)
         red, blue = cloth.row(wear.row), cloth.row(blue_row(cloth.skins, wear.row))
         paints = wear.paint or ("", "")
-        for mesh, name in names(number, worn.materials).items():
+        for mesh, name in names(wear.model, worn.materials).items():
             sides = [painted(source_vmt(resolver, reader, cloth, look.get(mesh) or mesh), paint)
                      for look, paint in ((red, paints[0]), (blue, paints[1]))]
             fabrics.vmts[name] = sides[0]
             fabrics.red.append(name)
-            fabrics.blue.append(name if sides[0] == sides[1] else f"{name}_blue")
+            fabrics.blue.append(name if sides[0] == sides[1] and name not in split else f"{name}_blue")
             fabrics.vmts[fabrics.blue[-1]] = sides[1]
     return fabrics
 
@@ -174,19 +182,22 @@ def _opened(path: Optional[str]) -> Optional[Image.Image]:
         return picture.convert("RGBA")
 
 
-def write(skins: Mapping[str, Tuple[str, Image.Image]], out: Path, folder: str) -> None:
-    """Кожа в папку мода. Одинаковым командам хватает одного VTF"""
+def write(skins: Mapping[str, Tuple[str, Image.Image]], out: Path, folder: str, split: Container[str] = ()) -> Dict[str, str]:
+    """Картинки кожи в папку мода, вернёт VMT. Одинаковым командам хватает
+    одного VTF, если `split` не разводит их своими картинками"""
     from src.services.vmt_spread import set_key
     from src.services.vtf_writer import write_vtf
 
+    vmts = {}
     for name, (text, picture) in skins.items():
         red = name.removesuffix("_blue")
-        if red != name and red in skins and skins[red][1].tobytes() == picture.tobytes():
+        if red != name and red not in split and red in skins and skins[red][1].tobytes() == picture.tobytes():
             text = set_key(text, "$basetexture", f'"{folder}/{red}"')
         else:
             plain = picture.getextrema()[3][0] >= 250
             write_vtf(picture, out / f"{name}.vtf", "DXT1" if plain else "DXT5")
-        (out / f"{name}.vmt").write_text(text, encoding="utf-8")
+        vmts[name] = text
+    return vmts
 
 
 def source_vmt(resolver, reader, garment: Garment, material: str) -> str:

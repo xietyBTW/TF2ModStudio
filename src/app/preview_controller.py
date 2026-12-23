@@ -67,6 +67,7 @@ class Preview3DController:
     # гирлянда висит на обычной пушке: она в кадре есть, но предмету не
     # принадлежит, и карточек по ней не бывает
     scene_extra = Signal(object, object)
+    worn = Signal(object)                   # косметика на руках (arm_wear.preview.Dressed)
     cards_ready = Signal(str)               # (texture) - геометрия НЕ трогается
     # Игровые текстуры косметических стилей: {индекс скина: {базовый мат.: png}}
     skin_textures = Signal(object)
@@ -169,6 +170,7 @@ class Preview3DController:
         w.australium_blu_ready.connect(self._on_australium_blu_ready)
         w.australium_ready.connect(self._on_australium_ready)
         w.render_hints.connect(lambda hints: self.render_hints.emit(hints or {}))
+        w.worn.connect(self.worn.emit)
         w.scene_extra.connect(self._on_scene_extra)
         w.eye_materials.connect(self._on_eye_materials)
         w.skin_textures.connect(self._on_skin_textures)

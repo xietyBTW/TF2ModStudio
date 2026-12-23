@@ -22,7 +22,7 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
-from src.domain.preview.texture_state import DECOR_PREFIX as PREFIX
+from src.domain.preview.side_cards import DECOR_PREFIX as PREFIX
 from src.services.base_worker import BaseWorker, Signal
 from src.shared.logging_config import get_logger
 

@@ -12,8 +12,10 @@ if TYPE_CHECKING:
 
 SHOULDERS = ("bip_upperarm_l", "bip_upperarm_r")
 _FACING = 0.2
-_CELL = 3.0                 # клетка, по которой `along` собирает соседей
 _STEP = 0.7                 # шаг `samples`
+_BUNCH = 64
+_HAIR = 1e-6
+BELL = 6.0                  # дальше стольких ширин exp(-x²) уже ничего не весит
 
 
 class Hits(NamedTuple):
@@ -44,13 +46,9 @@ def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np
     facing = tri_normal[known].mean(1)
     height0, u0, v0 = ((start * way).sum(1) for way in (plane, to_u, to_v))
     below = np.broadcast_to(below, len(point))
-    # Соседи по месту - в одну пачку: чем она теснее, тем меньше треугольников рядом
-    order = np.lexsort(np.floor(point / _CELL).T)
-    for at in range(0, len(order), 64):
-        rows = order[at:at + 64]
+    for rows, middle, radius in _bunches(point):
         p, n = point[rows], normal[rows]
-        middle = p.mean(0)
-        reach = np.linalg.norm(p - middle, axis=1).max() + max(below[rows].max(), above)
+        reach = radius + max(below[rows].max(), above)
         close = np.flatnonzero(np.linalg.norm(centre - middle, axis=1) < reach + radius)
         if not len(close):
             continue
@@ -75,23 +73,44 @@ def nearest(points: np.ndarray, cloud: np.ndarray, count: int) -> Tuple[np.ndarr
     count = min(count, len(cloud))
     rows = np.empty((len(points), count), int)
     gaps = np.empty((len(points), count))
-    for part, d in squares(points, cloud):
+    for part, middle, radius in _bunches(points):
+        far = np.linalg.norm(cloud - middle, axis=1)
+        # У точки пачки `count` соседей не дальше этого, если они нашлись у её середины
+        close = np.flatnonzero(far <= np.partition(far, count - 1)[count - 1] + 2 * radius + _HAIR)
+        d = _squares(points[part] - middle, cloud[close] - middle)
         best = d.argmin(1)[:, None] if count == 1 else np.argpartition(d, count - 1, axis=1)[:, :count]
-        rows[part] = best
+        rows[part] = close[best]
         gaps[part] = np.sqrt(np.maximum(np.take_along_axis(d, best, 1), 0.0))
     return rows, gaps
 
 
-def squares(points: np.ndarray, cloud: np.ndarray) -> Iterator[Tuple[slice, np.ndarray]]:
-    """Квадраты расстояний от точек до облака пачками: (какие точки, таблица)"""
-    # Квадрат разности раскрыт: умножение матриц в разы быстрее попарных
-    # разностей. От середины облака, иначе теряется точность
-    middle = cloud.mean(0)
-    points, cloud = points - middle, cloud - middle
-    size = (cloud ** 2).sum(1)
-    for at in range(0, len(points), 1024):
-        part = points[at:at + 1024]
-        yield slice(at, at + 1024), (part ** 2).sum(1)[:, None] + size - 2 * part @ cloud.T
+def around(points: np.ndarray, reach: float) -> Iterator[Tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Квадраты расстояний между точками пачками: (какие точки, до каких,
+    таблица). Кто ближе `reach`, в ней есть, остальных может и не быть"""
+    for part, middle, radius in _bunches(points):
+        close = np.flatnonzero(np.linalg.norm(points - middle, axis=1) <= radius + reach + _HAIR)
+        yield part, close, _squares(points[part] - middle, points[close] - middle)
+
+
+def _bunches(points: np.ndarray) -> Iterator[Tuple[np.ndarray, np.ndarray, float]]:
+    """Соседи по месту пачками: (номера, середина, радиус). Таблица всех со всеми
+    росла квадратом, и несколько курток на пулемётчике считались минутами"""
+    stack = [np.arange(len(points))] if len(points) else []
+    while stack:
+        part = stack.pop()
+        own = points[part]
+        if len(part) > _BUNCH:
+            half = len(part) // 2
+            order = np.argpartition(own[:, np.ptp(own, axis=0).argmax()], half)
+            stack += [part[order[:half]], part[order[half:]]]
+            continue
+        middle = own.mean(0)
+        yield part, middle, np.linalg.norm(own - middle, axis=1).max()
+
+
+def _squares(points: np.ndarray, cloud: np.ndarray) -> np.ndarray:
+    # Квадрат разности раскрыт: умножение матриц в разы быстрее попарных разностей
+    return (points ** 2).sum(1)[:, None] + (cloud ** 2).sum(1) - 2 * points @ cloud.T
 
 
 def skinned(mats: np.ndarray, position, normal, bone, weight) -> Tuple[np.ndarray, np.ndarray]:

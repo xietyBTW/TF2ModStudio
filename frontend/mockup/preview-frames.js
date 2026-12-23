@@ -111,6 +111,9 @@ export function cardTitle(name) {
   // Карточка гирлянды: `deco:<вид>/<материал>` - вид подписью, материал как есть
   const decor = /^deco:([^/]+)\/(.+)$/.exec(name || '');
   if (decor) return t('Гирлянда: {}').replace('{}', decor[2]);
+  // Материал вещи на руках - по самой вещи
+  const wear = lastView?.wear_cards?.[name];
+  if (wear) return wear;
   // Свой материал состояния (надкушенная плитка из OBJ) - по состоянию
   const state = lastView?.state_cards?.[name];
   if (state) return t(`Состояние: ${state}`);

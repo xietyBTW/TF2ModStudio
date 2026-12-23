@@ -53,4 +53,5 @@ def load_all(raw: Any) -> List[Wear]:
 
 
 def shown(raw: Any) -> List[Wear]:
-    return [w for w in load_all(raw) if w.visible]
+    """Что надето. Одна модель дважды - два меша в одном месте, берётся первая"""
+    return list({w.model: w for w in reversed(load_all(raw)) if w.visible}.values())[::-1]

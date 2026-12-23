@@ -9,15 +9,15 @@ from __future__ import annotations
 import shutil
 import threading
 from pathlib import Path
-from typing import Dict, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from src.services import qc_skin_parser
-from src.services.arm_wear import build, materials
-from src.services.arm_wear.model import shown
+from src.services.arm_wear import build, materials, numbers
+from src.services.arm_wear.model import Wear, shown
 
 _KEEP = 4
 _lock = threading.Lock()
-_ready: Dict[tuple, Tuple[Path, Dict[int, build.Worn]]] = {}
+_ready: Dict[tuple, Tuple[Path, build.Dressed]] = {}
 
 
 class Dressed(NamedTuple):
@@ -25,6 +25,14 @@ class Dressed(NamedTuple):
     red: Dict[str, str]             # {материал ткани: картинка}
     blue: Dict[str, str]
     hints: Dict[str, dict]          # как рисовать материалы
+    cards: Dict[str, str]           # {материал ткани: подпись карточки}
+    vmts: Dict[str, str]            # {материал ткани: его VMT, красный}
+    native: Dict[str, numbers.Native]
+    bare: str                       # разборка голых рук
+
+    def put_bare(self, folder: str, smds: Sequence[str], zup: bool) -> List[str]:
+        """Голые руки рядом с одетыми (numbers), вернёт их материалы"""
+        return numbers.put(folder, self.bare, smds, self.native, zup)
 
     @property
     def names(self) -> set:
@@ -37,13 +45,26 @@ def dressed(arms_dir: str, weapon_key: str, tf2_class: str, wears_raw: Sequence[
     wears = shown(wears_raw)
     if not wears:
         return None
-    directory, used = _geometry(arms_dir, weapon_key, tf2_class, tuple(w.model for w in wears), reader)
+    directory, (used, native, seen) = _geometry(arms_dir, weapon_key, tf2_class, tuple(w.model for w in wears), reader)
     if not used:
         return None
     qc = str(next(directory.glob("*.qc")))
     hands = materials.Look(reader, qc_skin_parser.parse_cdmaterials(qc))
     skins = materials.paint(used, wears, reader, hands, qc_skin_parser.parse_texturegroup_rows(qc), "tf2sg", own)
-    return Dressed(str(directory), *materials.looks(materials.weave(used, wears, reader), skins, reader, out_dir))
+    fabrics = materials.weave(used, wears, reader)
+    texts = {**fabrics.vmts, **{name: text for name, (text, _picture) in skins.items()}}
+    return Dressed(str(directory), *materials.looks(fabrics, skins, reader, out_dir), _labels(used, wears, seen),
+                   {name: texts[name] for name in fabrics.red if name in texts}, native, arms_dir)
+
+
+def _labels(used: Mapping[int, build.Worn], wears: Sequence[Wear], seen: Set[str]) -> Dict[str, str]:
+    """Карточка зовётся вещью, а у нескольких материалов ещё и номером. Рисунок на
+    коже бывает целиком закрыт другой вещью, тогда карточки у него нет"""
+    out = {}
+    for number, worn in used.items():
+        own, name = [c for c in worn.cards(wears[number].model) if c in seen], wears[number].name
+        out.update({card: name if len(own) == 1 else f"{name} {i}" for i, card in enumerate(own, 1)})
+    return out
 
 
 def _geometry(arms_dir: str, weapon_key: str, tf2_class: str, models: Tuple[str, ...], reader):

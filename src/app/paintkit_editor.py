@@ -132,7 +132,7 @@ class PaintkitEditor:
         Материал части идёт за своим исходным: развёртка у них общая, и
         картинка исходного ложится на него как есть
         """
-        from src.domain.preview.texture_state import is_decor
+        from src.domain.preview.side_cards import is_decor
         from src.services import mesh_parts_service
 
         t = self._host.preview.textures

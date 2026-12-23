@@ -69,6 +69,7 @@ class Preview3DWorker(BaseWorker):
     # одноматериальной модели текстура хранится под служебным ключом, меша с
     # таким именем нет, и без настоящего имени гирлянда осталась бы стоковой
     scene_extra = Signal(object)
+    worn = Signal(object)       # косметика на руках (arm_wear.preview.Dressed) или None
     # Какие из материалов - глаза (картинка из $iris, а не $basetexture):
     # ДО multi_material, по ним сборка решает, спрашивать ли про них
     eye_materials = Signal(object)
@@ -176,6 +177,7 @@ class Preview3DWorker(BaseWorker):
                                         os.path.join(self._preview_dir, 'model'))
                 smd_path = os.path.join(copy, os.path.basename(smd_path))
             wear = self._wear_on_hands(os.path.dirname(smd_path))
+            self.worn.emit(wear)
             if wear:
                 smd_path = os.path.join(wear.directory, os.path.basename(smd_path))
             # Сохраняем папку декомпиляции: нужна для QC-парсинга BLU текстур
@@ -280,8 +282,7 @@ class Preview3DWorker(BaseWorker):
                             f"его материалы {sorted(carrier_mats)} - подложкой")
                 mat_names = own
             if wear:
-                # Ткань - та же подложка: правят у рук их собственные текстуры
-                mat_names = [m for m in mat_names if m not in wear.names]
+                mat_names = wear.put_bare(self._preview_dir, [smd_path, *bodygroup_smds], _source_zup)
                 self.scene_extra.emit((wear.red, mat_names, wear.blue))
 
             # 3. Текстура

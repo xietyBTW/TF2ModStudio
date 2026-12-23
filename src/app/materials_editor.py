@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.data.item_kinds import kind_of
 from src.domain.preview import style_build
+from src.domain.preview.side_cards import is_wear
 from src.services import picture_check
 from src.shared.logging_config import get_logger
 
@@ -653,6 +654,8 @@ class MaterialsEditor:
 
         if kind_of(mode).is_mod:
             return self._mod_vmt_text(weapon_key)
+        if is_wear(edit_key):
+            return self._host.arms.vmt_text(edit_key)
         base = self._host.preview.textures.part_cards.get(edit_key)
         if base is not None:
             edit_key = self._host._card_key(base) or weapon_key

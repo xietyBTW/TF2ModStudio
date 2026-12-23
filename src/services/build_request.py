@@ -74,6 +74,8 @@ class BuildRequest:
     # Косметика на руках от первого лица: словари arm_wear.model.Wear, вшивается
     # в модель рук класса
     arm_wear: Optional[List[dict]] = None
+    #: Свои картинки её карточек: {карточка: {команда: картинка}}
+    arm_cards: Optional[Dict[str, Dict[str, str]]] = None
     panel_extra_textures: Optional[Dict[str, Any]] = None
     # Материалы «Прочего» на странице: убер/зомби-варианты из $texturegroup, у
     # которых нашлась игровая текстура. Что человек видел карточкой - про то

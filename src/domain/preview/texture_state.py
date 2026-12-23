@@ -25,6 +25,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from src.shared.file_utils import existing_file
 from src.domain.preview import variant_card
+from src.domain.preview.side_cards import is_decor, is_garland
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN, Team
 from src.shared.skin_rows import SkinTable, name_in
 from src.shared.team_names import BLUE_SUFFIXES, team_form
@@ -33,25 +34,12 @@ from src.shared.team_names import BLUE_SUFFIXES, team_form
 # (одноматериальный случай). НЕ имя материала и НЕ должен попадать в сборку
 SINGLE_TEX_KEY = '__single__'
 
-#: Приставка карточек гирлянды поверх оружия (праздничная версия,
-#: фестивайзер): `deco:<вид>/<материал>`. Гирлянда - отдельная модель со
-#: своими материалами: стилей у неё нет, в сборку оружия она не идёт (её
-#: собирает свой шаг, см. decor_build), а игровой оригинал лежит в
-#: `decor_stock`, а не в картах модели оружия - те пересобираются с каждой
-#: загрузкой модели
-DECOR_PREFIX = 'deco:'
-
 
 def blue_image(own_blue: Optional[str], red: Optional[str], like_red: bool) -> Optional[str]:
     """Синяя картинка командной карточки: своя, иначе красная при «Как
     красная», иначе None - игровая синяя. Одно правило для слотов превью
     (PreviewTextureState.inherited) и неактивных стилей шапки при сборке"""
     return own_blue or (red if like_red else None)
-
-
-def is_decor(mat: Optional[str]) -> bool:
-    """Карточка гирлянды, а не материал самого предмета"""
-    return bool(mat) and str(mat).startswith(DECOR_PREFIX)
 
 
 def team_priority(active_team: str) -> List[str]:
@@ -777,7 +765,7 @@ class PreviewTextureState:
         Покрашенная отдельно команда остаётся своей
         """
         out: Dict[str, Dict[str, str]] = {}
-        cards = {m for paths in self.textures.values() for m in paths if is_decor(m)}
+        cards = {m for paths in self.textures.values() for m in paths if is_garland(m)}
         for card in sorted(cards):
             red = _existing(self.textures.get(Team.RED, {}).get(card))
             blu = _existing(self.textures.get(Team.BLU, {}).get(card))

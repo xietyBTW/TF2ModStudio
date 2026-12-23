@@ -114,27 +114,47 @@ class PartsEditor:
         дальше никто про это не думал
         """
         from src.data.item_kinds import kind_of
-        from src.domain.preview.texture_state import is_decor
-        from src.services import mesh_parts_service
+        from src.domain.preview.side_cards import is_garland, is_wear
 
         # Картинка, брошенная на модель, тоже ищет части
         if kind_of((self.preview.current_object or ('',))[0]).is_spy_mask:
             return {'error': 'Маску красят целиком'}
-        if is_decor(material):
+        if is_garland(material):
             return self._decor_parts_model(material)
         # Карточка части-материала: её геометрия - часть исходного материала, и
         # красят её там же (разбор на части о материалах частей не знает)
         material = self.preview.textures.part_cards.get(material, material)
-        model = mesh_parts_service.load(self._host._obj_path, self.preview.part_cuts,
-                                        self.preview.part_regions)
+        model = self._load(material)
         if not model:
             return {'error': 'Модель ещё не загружена'}
+        if is_wear(material):
+            return ((model, material, material) if material in model.materials
+                    else {'error': 'У этого материала нет геометрии'})
         # Номера частей считаются по геометрии в кадре: у разбитой бутылки они
         # другие, и мазки легли бы не на те куски основной
         if self._host._bodygroups:
             return {'error': 'Части красят основное состояние модели - верните переключатель'}
         found = self._mesh_of(model, material)
         return found if isinstance(found, dict) else (model, *found)
+
+    def _load(self, obj_mat: str = '') -> Any:
+        """Разбор меша, на котором считаются части материала `obj_mat`"""
+        from src.domain.preview.side_cards import is_wear
+        from src.services import mesh_parts_service
+
+        worn = is_wear(obj_mat)
+        cuts, regions = ({k: v for k, v in store.items() if is_wear(k) == worn}
+                         for store in (self.preview.part_cuts, self.preview.part_regions))
+        return mesh_parts_service.load(self._parts_obj(obj_mat), cuts, regions)
+
+    def _in_frame(self, obj_mat: str) -> Optional[List[int]]:
+        """Номер на голых руках у каждого треугольника одетых. None - в кадре
+        тот же меш, на котором считаются части"""
+        from src.domain.preview.side_cards import is_wear
+        from src.services.arm_wear import numbers
+
+        bare = None if is_wear(obj_mat) else numbers.beside(self._host._obj_path)
+        return bare and bare.numbers.get(obj_mat, [])
 
     def _item_meshes(self, model: Any) -> List[str]:
         """Материалы OBJ, которые и есть предмет: без призрака оригинала
@@ -203,11 +223,17 @@ class PartsEditor:
             return {'error': 'У этого материала нет геометрии'}
         return model, material, material
 
-    def _parts_obj(self, obj_mat: str) -> str:
-        """OBJ, в котором лежит материал: у гирлянды - свой"""
-        from src.domain.preview.texture_state import is_decor
-        decor = self._host.decor.for_card(obj_mat) if is_decor(obj_mat) else None
-        return decor.obj_path if decor else self._host._obj_path
+    def _parts_obj(self, obj_mat: str = '') -> str:
+        """OBJ, в котором лежит материал: у гирлянды - свой, у рук под одеждой -
+        голый"""
+        from src.domain.preview.side_cards import is_garland, is_wear
+        from src.services.arm_wear import numbers
+
+        decor = self._host.decor.for_card(obj_mat) if is_garland(obj_mat) else None
+        if decor:
+            return decor.obj_path
+        bare = None if is_wear(obj_mat) else numbers.beside(self._host._obj_path)
+        return bare.obj if bare else self._host._obj_path
 
     def _slot(self, card: str, style: Optional[int] = None,
               team: Optional[str] = None) -> str:
@@ -218,7 +244,7 @@ class PartsEditor:
         каждого слота свои: покрасил Bloody у гильотины, вернулся на базовый -
         там чисто, и следующий мазок не пересоберёт текстуру с чужими мазками
         """
-        from src.domain.preview.texture_state import is_decor
+        from src.domain.preview.side_cards import is_decor
         from src.shared.constants import Team
 
         t = self.preview.textures
@@ -249,7 +275,7 @@ class PartsEditor:
         """Кладёт текстуру в слот стиля/команды. Активный слот - обычной
         маршрутизацией (нейтральная текстура уходит в обе команды), чужой -
         напрямую: его правила показа сейчас не действуют"""
-        from src.domain.preview.texture_state import is_decor
+        from src.domain.preview.side_cards import is_decor
         from src.shared.constants import Team
         t = self.preview.textures
         # У гирлянды стилей нет: её слот - это только команда
@@ -336,6 +362,9 @@ class PartsEditor:
             for tri in part.triangles:
                 if tri < len(tri_part):
                     tri_part[tri] = part.index
+        seen = self._in_frame(obj_mat)
+        if seen is not None:
+            tri_part = [tri_part[t] for t in seen]
 
         shape = self._shape_key(obj_mat)
         live = self._live_entries(model, obj_mat)
@@ -348,7 +377,7 @@ class PartsEditor:
             'materials': [{'name': e['name'], 'triangles': len(e['tris']),
                            'existing': bool(e.get('existing'))}
                           for e in self.preview.part_materials.get(obj_mat, [])
-                          if not _other_state(e, _obj_sources(self._host._obj_path))],
+                          if not _other_state(e, _obj_sources(self._parts_obj()))],
             # Родные материалы модели, которым тоже можно отдать части
             'targets': self._native_targets(model, obj_mat),
             'can_own': self._can_own(material or card),
@@ -413,7 +442,7 @@ class PartsEditor:
         end = model.weapon_end(obj_mat)
         # Материал своего состояния - только на модели из тех же SMD: у двух
         # состояний бывает поровну треугольников
-        shown = pm.sources_of_obj(self._host._obj_path)
+        shown = pm.sources_of_obj(self._parts_obj())
         return [e for e in self.preview.part_materials.get(obj_mat, ())
                 if pm.fits(e, total, end) and not _other_state(e, shown)]
 
@@ -684,7 +713,7 @@ class PartsEditor:
                 for t in part.triangles}
         if not tris:
             return {'error': 'Выберите части'}
-        sources = pm.sources_of_obj(self._host._obj_path)
+        sources = pm.sources_of_obj(self._parts_obj())
         if not sources:
             # OBJ собран до того, как превью стало помнить свои SMD
             return {'error': 'Откройте предмет заново'}
@@ -750,7 +779,7 @@ class PartsEditor:
     def _native_targets(self, model: Any, obj_mat: str) -> List[str]:
         """Родные материалы предмета, которым можно отдать части `obj_mat`:
         все, кроме него самого, гирлянды и материалов частей"""
-        from src.domain.preview.texture_state import is_decor
+        from src.domain.preview.side_cards import is_decor
 
         p = self.preview
         if p.custom_smd_path and not p.custom_keep_materials:
@@ -844,7 +873,7 @@ class PartsEditor:
         порядком треугольников (part_materials.specs_for_custom_model)"""
         from src.data.weapon_quirks import (MATERIAL_ONLY_WEAPON_KEYS, NO_PART_MATERIAL_KEYS,
                                             PREVIEW_MDL_OVERRIDE)
-        from src.domain.preview.texture_state import is_decor
+        from src.domain.preview.side_cards import is_decor
 
         key = self.preview.weapon_key
         return not (self.preview.custom_vpk_mode or is_decor(material)
@@ -993,7 +1022,7 @@ class PartsEditor:
         Карточку, названную как материал снаряда `shell`, сверяем по имени:
         скрытого снаряда в кадре нет, и для одноматериального OBJ `_mesh_of`
         назвал бы меш оружия"""
-        from src.domain.preview.texture_state import is_decor
+        from src.domain.preview.side_cards import is_decor
 
         card = part_specs.parse_slot(slot)[0]
         if is_decor(card) or card in self.preview.textures.part_cards:
@@ -1049,7 +1078,7 @@ class PartsEditor:
                 p.part_materials.setdefault(mesh, []).append(
                     {'name': name, 'card': card, 'tris': list(range(first, end)),
                      'total': total, **({'late': first} if late else {}), **(extra or {}),
-                     'sources': pm.sources_of_obj(self._host._obj_path)})
+                     'sources': pm.sources_of_obj(self._parts_obj())})
                 p.sync_part_cards()
                 image = (texture if texture and os.path.isfile(texture)
                          else self._plain_image())
@@ -1088,9 +1117,7 @@ class PartsEditor:
         # В другом состоянии модели частей нет, а свой материал состояния -
         # есть: он по его SMD (_live_entries сверяет файлы кадра)
         changed = self._host._shape_changed()
-        from src.services import mesh_parts_service
-        model = mesh_parts_service.load(self._host._obj_path, self.preview.part_cuts,
-                                        self.preview.part_regions)
+        model = self._load()
 
         def runs(tris) -> List[List[int]]:
             out: List[List[int]] = []
@@ -1106,8 +1133,12 @@ class PartsEditor:
             live = [e for e in (self._live_entries(model, base) if model else [])
                     if not changed or e.get('state')]
             if live:
-                view[base] = {'total': len(model.uv.get(base) or []), 'parts': [
-                    {'name': e['name'], 'runs': runs(e['tris'])} for e in live]}
+                seen = self._in_frame(base)
+                owns = {e['name']: set(e['tris']) for e in live}
+                view[base] = {'total': len(model.uv.get(base) or [] if seen is None else seen), 'parts': [
+                    {'name': name, 'runs': runs(tris if seen is None else
+                                                [i for i, t in enumerate(seen) if t in tris])}
+                    for name, tris in owns.items()]}
         return view
 
     def set_base(self, card: str, path: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -1214,7 +1245,9 @@ class PartsEditor:
 
         def grow(model, obj_mat) -> List[List[int]]:
             uv = model.uv.get(obj_mat) or []
-            chosen = {t for t in picked if 0 <= t < len(uv)}
+            seen = self._in_frame(obj_mat)
+            chosen = {t if seen is None else seen[t] for t in picked
+                      if 0 <= t < len(uv if seen is None else seen)}
             same: Dict[tuple, List[int]] = {}
             for index, tri in enumerate(uv):
                 same.setdefault(tuple(sorted(tri)), []).append(index)

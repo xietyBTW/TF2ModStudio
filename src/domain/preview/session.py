@@ -24,9 +24,8 @@ from typing import Any, Dict, Iterable, List, Optional
 from src.domain.preview import part_specs, style_choice
 from src.domain.preview.vmt_edits import VmtEdits
 from src.domain.preview.mode import PreviewState
-from src.domain.preview.texture_state import (
-    DECOR_PREFIX, SINGLE_TEX_KEY, PreviewTextureState, _existing, is_decor,
-)
+from src.domain.preview.side_cards import DECOR_PREFIX, is_decor, is_wear
+from src.domain.preview.texture_state import SINGLE_TEX_KEY, PreviewTextureState, _existing
 from src.shared.constants import Team
 from src.shared.skin_rows import name_in
 
@@ -131,8 +130,8 @@ class PreviewSession:
     charms: List[dict] = field(default_factory=list)
     #: Косметика на руках от первого лица: словари arm_wear.model.Wear
     arm_wear: List[dict] = field(default_factory=list)
-    #: Карточки показанной гирлянды (`deco:<вид>/<материал>`). Пусто - гирлянда
-    #: выключена: её правки остаются в работе, но в альбоме их не видно
+    #: Карточки показанной гирлянды или одежды на руках (side_cards). Пусто -
+    #: она снята: её правки остаются в работе, но в альбоме их не видно
     decor_cards: List[str] = field(default_factory=list)
     #: Точные имена материалов модели из SMD - для наложения текстур мода на
     #: правильные меши в режиме custom-VPK
@@ -589,7 +588,8 @@ class PreviewSession:
                 out[mat] = path
         shown = self._with_variant(out)
         return {**self._extra_textures(), **self._name_for_scene(shown),
-                **self.shape_only_meshes(shown)}
+                **self.shape_only_meshes(shown),
+                **{c: path for c in self.decor_cards if is_wear(c) and (path := t.resolve_card(c))}}
 
     def _extra_textures(self) -> Dict[str, str]:
         blue = self.textures.active_team == Team.BLU
@@ -1043,6 +1043,15 @@ class PreviewSession:
                 del store[key]
         self.decor_bends.pop(kind, None)
         self.decor_wrapped.pop(kind, None)
+
+    def forget_wear_cards(self, kept: tuple) -> None:
+        """Правки снятых вещей. `kept` - начала имён карточек тех, что остались"""
+        stores = [*self.textures.textures.values(), self.texture_maps, self.texture_overrides,
+                  self.part_textures, self.part_colors, self.part_bases, self.part_regions, self.part_cuts,
+                  self.vmt.texts, self.vmt.origs]
+        for store in stores:
+            for key in [k for k in store if is_wear(k) and not k.startswith(kept)]:
+                del store[key]
 
     def reset_custom_model(self) -> None:
         """Забывает подставленную пользователем геометрию"""

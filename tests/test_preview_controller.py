@@ -31,6 +31,7 @@ class _FakeWorker(BaseWorker):
     blu_same_as_red = Signal(object)
     australium_ready = Signal(str, str)
     australium_blu_ready = Signal(str, str)
+    worn = Signal(object)
     render_hints = Signal(object)
     scene_extra = Signal(object)
     eye_materials = Signal(object)

@@ -34,6 +34,8 @@ In the game a character's jackets, gloves and bracers are visible only from the 
 
 You can wear several items at once, for example a jacket and gloves. The eye in a row hides the item without taking it off: it won't go into the mod. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes both the item and the paint.
 
+A worn item gets a card next to the cards of the hands, labeled with the item's name, and an item with several materials gets several cards. They work like any other card: your own picture, [material maps](materials.md), VMT and [Split into parts](model-parts.md). Your picture replaces the item's texture completely, so the paint is not visible under it. Taking the item off drops its edits too, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings everything back.
+
 There is a shorter way from the hats page: an item that covers the hands has the **On hands in first person** button.
 
 Good to know:
@@ -42,7 +44,7 @@ Good to know:
 - **Only you see them.** Other players see your character as usual.
 - **Paint cans from the game don't affect them.** The color is chosen in the app.
 - **On servers** the same rules apply as for any model replacement. See [where mods work](troubleshooting.md#casual-servers-and-sv_pure).
-- Clothes don't combine with your own materials for parts of the hands: the app warns you about it.
+- A part of an item can't get its own material. For parts of the hands themselves it works under the clothes too.
 
 ### Isolating the shoulders
 

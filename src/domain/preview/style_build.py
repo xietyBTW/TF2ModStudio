@@ -17,7 +17,7 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 from src.data.item_kinds import kind_of
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN, Team
-from src.domain.preview.texture_state import is_decor
+from src.domain.preview.side_cards import is_decor
 
 
 def applies(mode: str) -> bool:

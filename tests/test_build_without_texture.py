@@ -34,6 +34,7 @@ def _session() -> AppSession:
     s.relief = ReliefEditor(s)
     s.tf2_paths = lambda: {'root': 'C:/tf2'}
     s.parts = MagicMock(bake_plan=lambda paths: None, baked_path=lambda p: p)
+    s.arms = MagicMock(pictures=dict)
     s._tint_risks = lambda paths: {}
     s.decor = SimpleNamespace(builds=lambda root: [], baked=lambda: '')
     s._put = lambda *a, **k: None

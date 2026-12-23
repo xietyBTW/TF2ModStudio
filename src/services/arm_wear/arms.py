@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -37,10 +37,18 @@ class Body:
     uv: np.ndarray                        # (3T, 2)
     links: List[Links]
     part: np.ndarray                      # (T,) связная деталь: перчатка, рукав, кисть
+    given: List[str]                      # материалы, как они записаны в файле
+    origin: np.ndarray                    # (T,) номер треугольника в файле
+    bases: Mapping[str, str]              # {материал части: материал рук}
 
     def prop(self) -> np.ndarray:
         """Треугольники ракеты в руке солдата: она в этом же меше, но не рука"""
         return np.array([name.lower() in ARMS_PROP_MATERIALS for name in self.material], bool)
+
+    def named(self, t: int) -> str:
+        """Материал треугольника для файла: отданный части остаётся за ней"""
+        given = self.given[self.origin[t]]
+        return given if self.bases.get(given, given) == self.material[t] else self.material[t]
 
     def move(self, corner: int, position: Sequence[float], links: Links) -> None:
         self.position[corner] = position
@@ -86,7 +94,7 @@ class Body:
             links.append(halves[i, j][1])
         self.position, self.normal, self.uv, self.rows, self.links = position, normal, uv, rows, links
         self.material = [self.material[t] for t in parent]
-        self.part = self.part[parent]
+        self.part, self.origin = self.part[parent], self.origin[parent]
 
 
 def blend_links(pairs: Sequence[Tuple[Links, float]]) -> Links:
@@ -126,7 +134,9 @@ def row(position, normal, uv, links: Links) -> str:
     return f"  {links[0][0]} {values} {len(links)} " + " ".join(f"{b} {w:.6f}" for b, w in links)
 
 
-def read(path: str) -> Body:
+def read(path: str, bases: Optional[Mapping[str, str]] = None) -> Body:
+    """`bases` - {материал части: материал рук, от которого она отделена}: вещь
+    садится на руки одинаково, делили их на части или нет"""
     lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     at = next(i for i, line in enumerate(lines) if line.strip() == "triangles")
     material: List[str] = []
@@ -138,17 +148,19 @@ def read(path: str) -> Body:
         i += 4
     numbers = [r.split() for r in rows]
     values = np.array([n[1:9] for n in numbers], float).reshape(-1, 8)
+    bases = bases or {}
     return Body(path=str(path), head="\n".join(lines[:at]) + "\n", joints=_joints(path),
-                material=material, rows=rows, position=values[:, :3], normal=values[:, 3:6],
+                material=[bases.get(m, m) for m in material], rows=rows, position=values[:, :3], normal=values[:, 3:6],
                 uv=values[:, 6:], links=[_links(n) for n in numbers],
-                part=islands(values[:, :3])[::3])
+                part=islands(values[:, :3])[::3],
+                given=material, origin=np.arange(len(material)), bases=bases)
 
 
 def write(body: Body, keep: np.ndarray, extra: Sequence[str] = ()) -> None:
     """`keep` - какие треугольники оставить, `extra` - готовые блоки новых"""
     out = [body.head, "triangles\n"]
     for t in np.flatnonzero(keep):
-        out.append("\n".join([body.material[t], *body.rows[3 * t:3 * t + 3]]) + "\n")
+        out.append("\n".join([body.named(t), *body.rows[3 * t:3 * t + 3]]) + "\n")
     out += [block + "\n" for block in extra]
     Path(body.path).write_text("".join([*out, "end\n"]), encoding="utf-8")
 

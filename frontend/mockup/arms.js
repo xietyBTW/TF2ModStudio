@@ -216,7 +216,13 @@ function tile(it) {
   return b;
 }
 
-const add = (it, s) => apply(() => api.addArmWear(fieldsOf(it, s)), list.length);
+/** Вещь, которая уже на руках, только выбирается в списке */
+async function add(it, s) {
+  const at = list.findIndex((wear) => wear.key === it.key);
+  if (at < 0) { await apply(() => api.addArmWear(fieldsOf(it, s)), list.length); return; }
+  sel = at;
+  render(list);
+}
 
 query.addEventListener('input', showTiles);
 button.addEventListener('click', () => setOpen(panel.hidden));

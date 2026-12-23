@@ -117,6 +117,20 @@ def test_nearest_matches_pairwise_distances():
     assert np.take_along_axis(full, rows, 1) == pytest.approx(gaps)
 
 
+def test_neighbours_match_the_full_table():
+    """Поиск идёт пачками по месту: ни один сосед не должен выпасть"""
+    points = np.random.default_rng(2).uniform(-20, 20, (900, 3))
+    cloud = np.random.default_rng(3).uniform(-20, 20, (700, 3))
+    full = np.linalg.norm(points[:, None] - points[None], axis=2)
+    seen = np.zeros_like(full, bool)
+    for part, close, gap in surface.around(points, 4.0):
+        seen[np.ix_(part, close)] = gap < 16.0
+    assert (seen == (full < 4.0)).all()
+    rows, gaps = surface.nearest(points, cloud, 1)
+    apart = np.linalg.norm(points[:, None] - cloud[None], axis=2)
+    assert (rows[:, 0] == apart.argmin(1)).all() and gaps[:, 0] == pytest.approx(apart.min(1))
+
+
 def test_split_edges_leave_no_cracks(tmp_path):
     body = _arm(tmp_path / "arm.smd")
     before = len(body.rows)
@@ -556,9 +570,50 @@ def test_team_rows_get_their_own_materials():
     with patch.object(materials, "read", return_value=_garment(2, 0, 9)), \
             patch("src.services.material_resolver.MaterialResolver", Resolver):
         got = materials.weave({1: build.Worn(["coat"])}, wears, reader)
-    assert got.rows == [["tf2sg_arm1_0_coat"], ["tf2sg_arm1_0_coat_blue"]]
-    assert '"{ 255 0 0 }"' in got.vmts["tf2sg_arm1_0_coat"]
-    assert "coat_blue" in got.vmts["tf2sg_arm1_0_coat_blue"] and '"{ 0 0 255 }"' in got.vmts["tf2sg_arm1_0_coat_blue"]
+    coat = materials.names("models/a/coat.mdl", ["coat"])["coat"]
+    assert got.rows == [[coat], [f"{coat}_blue"]]
+    assert '"{ 255 0 0 }"' in got.vmts[coat]
+    assert "coat_blue" in got.vmts[f"{coat}_blue"] and '"{ 0 0 255 }"' in got.vmts[f"{coat}_blue"]
+
+
+def test_own_blue_picture_splits_a_neutral_material():
+    from src.services.arm_wear import cards
+
+    reader = SimpleNamespace(read=lambda _p: _VMT.encode())
+    resolver = lambda *_a: SimpleNamespace(describe=lambda name, _cds: SimpleNamespace(vmt_path=name))  # noqa: E731
+    coat = materials.names("models/a/coat.mdl", ["coat"])["coat"]
+    one = replace(_garment(2, 0, 9), skins=(("coat",),))
+    with patch.object(materials, "read", return_value=one), \
+            patch("src.services.material_resolver.MaterialResolver", resolver):
+        rows = [materials.weave({0: build.Worn(["coat"])}, [model.Wear("models/a/coat.mdl")], reader, cards.split(own)).rows
+                for own in ({coat: {"red": "a.png", "blu": "a.png"}}, {coat: {"red": "a.png", "blu": "b.png"}})]
+    assert rows == [[[coat], [coat]], [[coat], [f"{coat}_blue"]]]
+
+
+def test_card_edits_reach_the_mod(tmp_path):
+    """Своя картинка без краски игры, правка VMT у обеих команд, свои настройки"""
+    from src.domain.preview.vmt_edits import VmtEdits
+    from src.services.arm_wear import cards
+    from src.services.build_request import BuildRequest
+    from src.services.edited_vmt_service import EditedVMTService
+
+    coat = materials.names("models/a/coat.mdl", ["coat"])["coat"]
+    Image.new("RGB", (16, 16), (200, 10, 10)).save(tmp_path / "own.png")
+    folder = "models/tf2sg_arms/medic"
+    out = tmp_path / "materials" / folder
+    out.mkdir(parents=True)
+    painted = _VMT.replace('"$colortint_base"', '"$blendtintbybasealpha" "1"\n\t"$colortint_base"')
+    edits = VmtEdits({coat: painted.replace("{", '{\n\t"$phongboost" "7"', 1)}, {coat: painted})
+    request = BuildRequest(mode="medic_hands", size=(16, 16), format_type="DXT1", flags=[], vtf_options={},
+                           arm_cards={coat: {"red": str(tmp_path / "own.png")}})
+    with EditedVMTService.use(edits):
+        for name in (coat, f"{coat}_blue"):
+            (out / f"{name}.vmt").write_text(cards.edited(coat, painted, painted), encoding="utf-8")
+        cards.finish(request, [(coat, f"{coat}_blue")], cards.Place(out, folder, tmp_path, "", ""))
+    red, blue = ((out / f"{name}.vmt").read_text(encoding="utf-8") for name in (coat, f"{coat}_blue"))
+    assert '"$phongboost" "7"' in red and '"$phongboost" "7"' in blue
+    assert f'"{folder}/{coat}"' in red and (out / f"{coat}.vtf").is_file() and "colortint_base" not in red
+    assert '"models/coat"' in blue and "colortint_base" in blue and not (out / f"{coat}_blue.vtf").exists()
 
 
 def test_blue_row_only_where_the_item_has_teams():
@@ -721,12 +776,28 @@ def test_bad_requests_change_nothing(hands):
     assert session.arms.add({"model": "models/a/coat.mdl"}, "ru")["error"]
 
 
-def test_clothes_and_part_materials_do_not_mix(hands):
-    """Номера треугольников частей выбраны на голых руках"""
+def test_cards_live_and_go_with_their_item(hands):
     session, _painted = hands
-    session.preview.part_materials = {"hands": [{"name": "hands_part1", "tris": [0]}]}
+    coat, hat = (materials.names(m, ["coat"])["coat"] for m in ("models/a/coat.mdl", "models/a/hat.mdl"))
+    for m in ("models/a/coat.mdl", "models/a/hat.mdl"):
+        assert "error" not in session.arms.add({"model": m, "name": m}, "ru")
     assert session.arms.add({"model": "models/a/coat.mdl"}, "ru")["error"]
-    assert session.preview.arm_wear == []
+    session.arms.show(SimpleNamespace(cards={coat: "Coat", hat: "Hat"}, red={coat: "r", hat: "r"},
+                                      blue={coat: "r", hat: "r"}, vmts={coat: "text"}))
+    p = session.preview
+    p.textures.material_names = ["medic_red"]
+    assert p.card_materials() == ["medic_red", coat, hat] and session.arms.vmt_text(coat) == "text"
+    for card in (coat, hat):
+        p.textures.set_texture(card, __file__)
+        p.part_colors[f"{card}@blu"] = {0: "#ffffff"}
+        p.vmt.texts[card] = "edited"
+    assert session.arms.pictures()[coat] == {"red": __file__, "blu": __file__}
+    assert p.scene_textures()[coat] == __file__
+    session.arms.update(0, {"visible": False}, "ru")
+    assert p.textures.own_at(coat, 0, "red")
+    session.arms.remove(0, "ru")
+    assert not p.textures.own_at(coat, 0, "red") and p.textures.own_at(hat, 0, "red")
+    assert list(p.part_colors) == [f"{hat}@blu"] and list(p.vmt.texts) == [hat]
 
 
 def test_weapon_choice_stays_with_its_class(hands):
@@ -761,6 +832,53 @@ def test_late_paint_does_not_reach_another_item(hands):
     assert seen == []
 
 
+def test_strokes_follow_a_cloth_between_shared_and_team():
+    """Командная краска делает общую вещь командной: у синих свои мазки, а не
+    старая красная склейка. Без краски снова одна"""
+    from src.domain.preview.session import PreviewSession
+    from src.domain.preview.side_cards import restock
+
+    p, card = PreviewSession(), "tf2sg_arm_1_0_coat"
+    restock(p, {card: "game"}, {card: "game"})
+    p.part_colors[card], p.part_bases[card] = {0: "#ffffff"}, ""
+    p.textures.set_texture(card, "mix")
+    restock(p, {card: "red"}, {card: "blue"})
+    assert p.part_colors[f"{card}@blu"] == {0: "#ffffff"} and f"{card}@blu" in p.part_bases
+    restock(p, {}, {})
+    restock(p, {card: "game"}, {card: "game"})
+    assert list(p.part_colors) == [card] and list(p.part_bases) == [card]
+    # Мазки были только у синих: они и остаются
+    q = PreviewSession()
+    restock(q, {card: "red"}, {card: "blue"})
+    q.part_colors[f"{card}@blu"], q.part_bases[f"{card}@blu"] = {1: "#000000"}, ""
+    q.textures.textures.setdefault("blu", {})[card] = "mix"
+    restock(q, {card: "game"}, {card: "game"})
+    assert q.part_colors == {card: {1: "#000000"}} and q.textures.textures["red"][card] == "mix"
+    # Разные свои картинки без мазков обе целы
+    q.part_colors.clear(), q.part_bases.clear()
+    q.textures.textures["red"][card] = "own"
+    restock(q, {card: "game"}, {card: "game"})
+    assert q.textures.textures["blu"][card] == "mix"
+
+
+def test_new_paint_reaches_the_cards(hands):
+    """Перекраска ставит карточки под замком: повторный захват повесил бы приложение"""
+    import threading
+
+    session, _painted = hands
+    session.controller.replace_scene_extra = lambda *_a: None
+    cloth = SimpleNamespace(red={"tf2sg_arm_1_0_coat": "r"}, blue={}, cards={"tf2sg_arm_1_0_coat": "Coat"}, vmts={})
+    with patch("src.services.model_decompile_service.ensure_decompiled", return_value=SimpleNamespace(directory="")), \
+            patch("src.services.game_vpk_reader.GameVpkReader"), \
+            patch("src.services.arm_wear.preview.dressed", return_value=cloth):
+        work = threading.Thread(target=session.arms._recolor, daemon=True,
+                                args=(0, "medic", {"misc_vpk": "", "textures_vpk": ""}))
+        work.start()
+        work.join(20)
+    assert not work.is_alive()
+    assert session.preview.textures.decor_stock["red"] == {"tf2sg_arm_1_0_coat": "r"} and session.arms.cards
+
+
 def test_neutral_hands_get_team_buttons_from_the_cloth():
     from src.domain.preview.session import PreviewSession
 
@@ -786,10 +904,11 @@ def test_dressed_arm_carries_the_cloth_material(tmp_path):
             patch.object(build, "_player", return_value=_garment(2.0, 0, 30)), \
             patch.object(garment, "read", side_effect=[garment.GarmentError("нет"), _garment(2.3, 5, 18)]):
         used = build.dress("arm.qc", "c_medic_arms", "medic", ["models/lost.mdl", "models/coat.mdl"], None)
-    assert used == {1: build.Worn(["coat"], [])}
+    assert used.used == {1: build.Worn(["coat"], [])}
+    coat = materials.names("models/coat.mdl", ["coat"])["coat"]
     got = arms.read(str(tmp_path / "arm.smd"))
-    assert set(got.material) == {"hands", "tf2sg_arm1_0_coat"}
-    cloth = got.position.reshape(-1, 3, 3)[[m == "tf2sg_arm1_0_coat" for m in got.material]]
+    assert set(got.material) == {"hands", coat}
+    cloth = got.position.reshape(-1, 3, 3)[[m == coat for m in got.material]]
     count = len(_garment(2.3, 5, 18).material)
     assert np.isclose(cloth[:count], _garment(2.3, 5, 18).position.reshape(-1, 3, 3), atol=0.05).all()
     # Изнанка только у кисти, сустав на 20
@@ -797,6 +916,45 @@ def test_dressed_arm_carries_the_cloth_material(tmp_path):
     out = (way * (cloth.mean(1) * [0, 1, 1])).sum(1) > 0
     assert out[:count].all() and len(out) > count and not out[count:].any()
     assert cloth[count:].mean(1)[:, 0].min() > 14
+
+
+def test_parts_keep_their_numbers_under_the_cloth(tmp_path):
+    """Номера частей - по голым рукам: одежда убирает и дробит треугольники, а
+    отданное части остаётся за ней"""
+    from src.services.arm_wear import numbers
+
+    bare = _arm(tmp_path / "arm.smd")
+    text = (tmp_path / "arm.smd").read_text(encoding="utf-8").split("\n")
+    first = text.index("triangles") + 1
+    for tri in range(900, 920):
+        text[first + 4 * tri] = "hands_part1"
+    (tmp_path / "arm.smd").write_text("\n".join(text), encoding="utf-8")
+    with patch.object(build, "_bodies", return_value=[str(tmp_path / "arm.smd")]), \
+            patch.object(build, "_player", return_value=_garment(2.0, 0, 30)), \
+            patch.object(garment, "read", return_value=_garment(2.3, 5, 18)):
+        _used, native, seen = build.dress("arm.qc", "c_medic_arms", "medic", ["models/coat.mdl"], None,
+                                          {"hands_part1": "hands"})
+    got = arms.read(str(tmp_path / "arm.smd"))
+    found = numbers.table(native, ["ARM.smd"])
+    assert set(got.material) == {"hands", "hands_part1", *materials.names("models/coat.mdl", ["coat"]).values()}
+    assert 0 < len(set(found["hands"])) < len(bare.material) - 20
+    assert seen == set(got.material) - {"hands_part1"}
+    # Номер внутри материала: у части счёт свой
+    whole = [t for t in range(len(bare.material)) if not 900 <= t < 920]
+    middle = got.position.reshape(-1, 3, 3).mean(1)[[m == "hands" for m in got.material]]
+    source = bare.position.reshape(-1, 3, 3).mean(1)[np.array(whole)[found["hands"]]]
+    assert np.linalg.norm(middle - source, axis=1).max() < 1.5
+
+
+def test_a_drawing_under_another_item_has_no_card():
+    from src.services.arm_wear import preview
+
+    skin = SimpleNamespace(name="tf2sg_arm_1_skin0")
+    wears = [model.Wear("models/coat.mdl", name="Coat")]
+    coat = materials.names("models/coat.mdl", ["coat"])["coat"]
+    used = {0: build.Worn(["coat"], [skin])}
+    assert preview._labels(used, wears, {coat}) == {coat: "Coat"}
+    assert preview._labels(used, wears, {coat, skin.name}) == {skin.name: "Coat 1", coat: "Coat 2"}
 
 
 def test_clothes_go_through_the_full_build():

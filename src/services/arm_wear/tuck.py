@@ -13,7 +13,7 @@ import numpy as np
 
 from src.services.arm_wear.arms import Body, Joint, Links, dense, sparse
 from src.services.arm_wear.fit import Piece
-from src.services.arm_wear.surface import Hits, along, below, from_axis, islands, nearest, sections, skinned, squares, unit
+from src.services.arm_wear.surface import BELL, Hits, along, around, below, from_axis, islands, nearest, sections, skinned, unit
 
 _OUTSIDE = 3.0              # ткань дальше от руки её не закрывает: это рукав мантии
 _INSIDE = 1.0               # рука выступает из ткани не глубже
@@ -207,8 +207,8 @@ def _opening(point: np.ndarray, depth: np.ndarray) -> np.ndarray:
     out = np.zeros(len(point))
     known = np.flatnonzero(np.isfinite(depth))
     if len(known):
-        for part, gap in squares(point[known], point[known]):
-            out[known[part]] = np.where(gap < _AROUND ** 2, depth[known], 0.0).max(1)
+        for part, close, gap in around(point[known], _AROUND):
+            out[known[part]] = np.where(gap < _AROUND ** 2, depth[known[close]], 0.0).max(1)
     return out
 
 
@@ -232,7 +232,7 @@ def _gaps(point: np.ndarray, tri: np.ndarray, under: np.ndarray, ways,
     open_ = np.flatnonzero(np.isinf(found.height))
     long = np.zeros(len(open_), bool)
     if len(open_):
-        for part, gap in squares(middle[open_], middle[open_]):
+        for part, _close, gap in around(middle[open_], _AROUND):
             long[part] = ((gap > _SLIT ** 2) & (gap < _AROUND ** 2)).any(1)
     return middle[open_[long]], edge[open_[long], 0]
 
@@ -335,11 +335,11 @@ def _even(size: np.ndarray, point: np.ndarray) -> np.ndarray:
     if not len(size):
         return size
     high, out = np.empty(len(size)), np.empty(len(size))
-    for part, gap in squares(point, point):
-        high[part] = np.where(gap < _DENT ** 2, size, 0.0).max(1)
-    for part, gap in squares(point, point):
+    for part, close, gap in around(point, _DENT):
+        high[part] = np.where(gap < _DENT ** 2, size[close], 0.0).max(1)
+    for part, close, gap in around(point, _DENT):
         pull = np.where(gap < _DENT ** 2, np.exp(-gap * (2.0 / _DENT) ** 2), 0.0)
-        out[part] = pull @ high / pull.sum(1)
+        out[part] = pull @ high[close] / pull.sum(1)
     return out
 
 
@@ -359,9 +359,9 @@ def _smooth(sink: np.ndarray, point: np.ndarray, rows: np.ndarray) -> None:
     if not len(rows):
         return
     near, own = point[rows], sink[rows]
-    for part, gap in squares(near, near):
+    for part, close, gap in around(near, BELL * _TOUCH):
         pull = np.exp(-gap / _TOUCH ** 2)
-        sink[rows[part]] = pull @ own / pull.sum(1, keepdims=True)
+        sink[rows[part]] = pull @ own[close] / pull.sum(1, keepdims=True)
 
 
 def _press(sink: np.ndarray, point: np.ndarray, tri: np.ndarray, away: np.ndarray, cloth) -> None:

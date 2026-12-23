@@ -23,7 +23,7 @@ def editor(tmp_path):
     for name in t.material_names:
         Image.new('RGB', (8, 8)).save(tmp_path / f'{name}.png')
     t.vpk_red_tex_map = {n: str(tmp_path / f'{n}.png') for n in t.material_names}
-    p = SimpleNamespace(textures=t, misc_materials=[], texture_overrides={}, custom_vpk_mode=False,
+    p = SimpleNamespace(textures=t, misc_materials=[], decor_cards=[], texture_overrides={}, custom_vpk_mode=False,
                         custom_smd_path=None, weapon_key='c_gun', scene_names=lambda c: [c])
     vmts = {}
     host = SimpleNamespace(

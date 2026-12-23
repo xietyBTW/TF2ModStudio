@@ -257,6 +257,7 @@ class AppSession:
         c.australium_ready.connect(
             lambda png, mat: self._put('australium', png=png, material=mat))
         c.render_hints.connect(lambda h: self._put('render_hints', hints=h or {}))
+        c.worn.connect(self.arms.show)
         c.scene_extra.connect(lambda *_scene: self.arms.refresh(anew=True))
         # Имена рук приезжают после ткани, а свою картинку рук ищут по ним
         c.materials.connect(lambda _m: self.arms.refresh())
@@ -1647,7 +1648,7 @@ class AppSession:
             # Страница кладёт по нему временные картинки (предпросмотр War
             # Paint) в ту же раздачу, что и настоящие
             'card_scene': {c: self.preview.scene_names(c)
-                           for c in self.preview.textures.material_names},
+                           for c in [*self.preview.textures.material_names, *self.arms.cards]},
             'paint': self._paint,
             # Только то, что в кадре: у состояний модели свои материалы
             'materials': self.states.album(self.preview.card_materials()),
@@ -1706,6 +1707,7 @@ class AppSession:
             'bodygroups': self.bodygroups(),
             # Свой материал состояния из OBJ/GLB: карточка подписана состоянием
             'state_cards': self.states.card_labels(),
+            'wear_cards': self.arms.cards,
             'state_fit': self.states.shown_fit(),
             # Праздничная версия: какие гирлянды есть и какая включена
             'festive_options': self.decor.festive_options(),
@@ -1734,9 +1736,7 @@ class AppSession:
             # Есть ли что делить на части. Кнопка иначе висела бы доступной у
             # скайбокса, спрея и просто до того, как модель приехала, - и
             # обещала бы действие, которого нет
-            # Номера частей - по голым рукам, одежда их сдвигает
-            'can_split': bool(self._obj_path and os.path.isfile(self._obj_path)
-                              and not self.arms.shape()),
+            'can_split': bool(self._obj_path and os.path.isfile(self._obj_path)),
             # Части, ставшие своими материалами: какие треугольники каких мешей
             # вьювер рисует отдельно (src/services/part_materials.py)
             'part_materials': self.parts.part_material_view(),

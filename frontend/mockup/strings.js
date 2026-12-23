@@ -660,7 +660,7 @@ export const EN = {
   'Одежда надевается только на руки класса': 'Clothes can only be put on the hands of a class',
   'Такой вещи нет': 'There is no such item',
   'У вещи не указана модель': 'The item has no model',
-  'У частей этих рук свои материалы, с одеждой они не совместимы': 'Some parts of these hands have their own materials, and those do not work together with clothes',
+  'Эта вещь уже на руках': 'This item is already on the hands',
   'С вещами у рук {} материалов, а игра принимает {}. Уберите одну из вещей':
     'With the clothes the hands have {} materials, the game accepts {}. Remove one of the items',
   'Брелки': 'Charms',

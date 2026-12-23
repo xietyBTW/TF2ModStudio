@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
+from src.domain.preview.side_cards import is_wear, restock
 from src.shared.constants import Team
 from src.shared.logging_config import get_logger
 
@@ -42,10 +43,40 @@ class ArmWearEditor:
         self._seq = 0
         self._slots: Dict[str, str] = {}    # {класс: слот, выбранный человеком}
         self._own: Tuple[Dict[str, str], ...] = ({}, {})    # чьей кожей раскрашен кадр
+        self._cloth = None                  # preview.Dressed показанных рук
 
     @property
     def tf2_class(self) -> str:
         return arms_class(getattr(self._host, '_mode', ''))
+
+    @property
+    def cards(self) -> Dict[str, str]:
+        """{карточка вещи: её подпись}"""
+        return dict(self._cloth.cards) if self._cloth and self.tf2_class else {}
+
+    def vmt_text(self, card: str) -> Optional[str]:
+        """VMT, с которым вещь идёт в мод, до правок человека"""
+        return self._cloth.vmts.get(card) if self._cloth else None
+
+    def pictures(self) -> Dict[str, Dict[str, str]]:
+        """{карточка вещи: {команда: своя картинка}}"""
+        t = self._host.preview.textures
+        found = {card: {team: png for team in (Team.RED, Team.BLU) if (png := t.own_at(card, 0, team))}
+                 for card in self.cards}
+        return {card: own for card, own in found.items() if own}
+
+    def show(self, cloth) -> None:
+        """Карточки того, что надето. `cloth` - preview.Dressed или None"""
+        with self._host._lock:
+            self._set(cloth)
+
+    def _set(self, cloth) -> None:
+        if not self.tf2_class:
+            return
+        p = self._host.preview
+        self._cloth = cloth
+        p.decor_cards = list(self.cards)
+        restock(p, cloth.red if cloth else {}, cloth.blue if cloth else {})
 
     def wears(self) -> Dict[str, Any]:
         """Список, приведённый к виду Wear: по номеру в нём правит панель"""
@@ -73,10 +104,12 @@ class ArmWearEditor:
         return self._edit(lambda items: items.__setitem__(index, {**items[index], **fields}), lang)
 
     def remove(self, index: int, lang: str) -> Dict[str, Any]:
-        return self._edit(lambda items: items.pop(index), lang)
+        return self._edit(lambda items: items.pop(index), lang, forget=True)
 
-    def _edit(self, change, lang: str) -> Dict[str, Any]:
-        from src.services.arm_wear.model import from_dict, shown
+    def _edit(self, change, lang: str, forget: bool = False) -> Dict[str, Any]:
+        """`forget` - правки карточек уходят вместе со снятой вещью"""
+        from src.services.arm_wear.materials import tag
+        from src.services.arm_wear.model import from_dict
 
         host = self._host
         if not self.tf2_class:
@@ -88,11 +121,14 @@ class ArmWearEditor:
                 change(items)
             except IndexError:
                 return {'error': 'Такой вещи нет'}
-            if any(from_dict(w) is None for w in items):
+            models = [w and w.model for w in map(from_dict, items)]
+            if None in models:
                 return {'error': 'У вещи не указана модель'}
-            if host.preview.part_materials and shown(items):
-                return {'error': 'У частей этих рук свои материалы, с одеждой они не совместимы'}
+            if not forget and len(set(models)) < len(models):
+                return {'error': 'Эта вещь уже на руках'}
             host.preview.arm_wear = items
+            if forget:
+                host.preview.forget_wear_cards(tuple(map(tag, models)))
         out = self.wears()
         host._autosave()
         if self.shape() != was:
@@ -155,6 +191,12 @@ class ArmWearEditor:
             if cloth is None or seq != self._seq or cls != self.tf2_class:
                 return
             host.controller.replace_scene_extra(cloth.red, cloth.blue)
+            self._set(cloth)
+        # Под мазками частей лежит прежняя картинка вещи
+        painted = [s for s in host.preview.part_bases if is_wear(s)]
+        if painted:
+            host.parts.recompose_slots(painted)
+            host.works.autosave()
         host._put('materials', materials={})
 
     def load_first_person(self, action: str, lang: str, full: bool, paths: Dict[str, Any],

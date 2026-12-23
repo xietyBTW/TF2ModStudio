@@ -14,7 +14,7 @@ import numpy as np
 
 from src.services.arm_wear.arms import Body, Links, blend_links
 from src.services.arm_wear.fit import Piece
-from src.services.arm_wear.surface import along, border, halve, islands, nearest, samples, squares, unit
+from src.services.arm_wear.surface import BELL, along, around, border, halve, islands, nearest, samples, unit
 
 _REACH = 2.5                # до родной кожи дальше - край кончается не у неё
 _WRIST = 5.0                # от кисти до края, который с ней встречается
@@ -112,8 +112,10 @@ def weld(piece: Piece, rows: np.ndarray, skin: Ground, edge: np.ndarray) -> Tupl
     under = np.isfinite(height)
     move[under] = way[under] * (_LIFT - height[under, None])
     # Граница родной кожи под копией рваная, и без этого запястье шло буграми
-    even = np.concatenate([(w := np.exp(-gap2 / _EVEN ** 2)) @ move / w.sum(1, keepdims=True)
-                           for _part, gap2 in squares(point, point)])
+    even = np.empty_like(move)
+    for part, close, gap2 in around(point, BELL * _EVEN):
+        weight = np.exp(-gap2 / _EVEN ** 2)
+        even[part] = weight @ move[close] / weight.sum(1, keepdims=True)
     move = even + (move - even) * _ease(1.0 - closest / _EVEN)[:, None]
     # По шву нормали у одной точки разные, и он расходился бы щелью
     _own, same, count = np.unique(point.round(3), axis=0, return_inverse=True, return_counts=True)

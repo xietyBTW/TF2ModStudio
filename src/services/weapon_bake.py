@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional
 
 from src.shared.logging_config import get_logger
 
@@ -10,8 +10,9 @@ logger = get_logger(__name__)
 
 
 def bake_into_weapon(ctx, r, qc_path: str, weapon_key: str, tools, textures_vpk: str,
-                     bypass_prefix: str) -> Optional[Callable[[], None]]:
-    """Вернёт работу, которой нужны уже готовые текстуры мода"""
+                     bypass_prefix: str, part_variants: Optional[Mapping[str, str]] = None) -> Optional[Callable[[], None]]:
+    """Вернёт работу, которой нужны уже готовые текстуры мода. `part_variants` -
+    {материал части: исходный}"""
     from src.services import decor_bake
     from src.services.charms import build as charms_build
 
@@ -40,7 +41,7 @@ def bake_into_weapon(ctx, r, qc_path: str, weapon_key: str, tools, textures_vpk:
         from src.data.viewmodel_anims import class_from_mode
         from src.services.arm_wear import build as arm_build
 
-        return arm_build.bake(ctx, r.arm_wear, qc_path, weapon_key, class_from_mode(r.mode),
+        return arm_build.bake(ctx, r, qc_path, weapon_key, class_from_mode(r.mode),
                               misc_vpk=tools.tf2_misc_vpk, textures_vpk=textures_vpk,
-                              bypass_prefix=bypass_prefix)
+                              bypass_prefix=bypass_prefix, part_bases=part_variants or {})
     return None

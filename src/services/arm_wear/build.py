@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence
 import numpy as np
 
 from src.services import build_notes, qc_skin_parser
-from src.services.arm_wear import arms, cards, fit, garment, materials, tuck
+from src.services.arm_wear import arms, cards, fit, garment, materials, tuck, twist
 from src.services.arm_wear.model import shown
 from src.services.arm_wear.numbers import Native
 from src.services.arm_wear.part import holds, part
@@ -77,6 +77,9 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
         names.append([*(table.get(m, "") for m in cloth.materials), *own.values()])
     if not pieces:
         return Dressed({}, {}, set())
+    turn = twist.Twist(twist.helpers(tf2_class, reader), seat.joints)
+    for body in bodies:
+        turn.refine(body)
     keep = [np.ones(len(b.material), bool) for b in bodies]
     extra: List[List[str]] = [[] for _ in bodies]
     # Сначала чистка под каждой вещью, потом ткань: вещи друг друга не прячут,
@@ -86,11 +89,13 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
             continue
         for i, body in enumerate(bodies):
             keep[i] &= tuck.tuck(body, piece)
-        piece = lined(piece, seat.joints)
+        piece = turn.wear(lined(piece, seat.joints))
         for owner, block in zip(_owners(piece, clouds), _blocks(piece, table)):
             extra[owner].append(block)
     for body, left, blocks in zip(bodies, keep, extra):
+        turn.join(body)
         arms.write(body, left, blocks)
+    twist.describe(turn.bones, qc_path, paths[0])
     seen = {body.material[t] for body, left in zip(bodies, keep) for t in np.flatnonzero(left)}
     seen.update(table[m] for piece, table in zip(pieces, names) for m in np.unique(piece.material))
     logger.info(f"[руки] {tf2_class}: вещей {len(pieces)}, треугольников {sum(map(len, extra))}, "

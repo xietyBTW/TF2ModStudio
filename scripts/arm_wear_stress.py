@@ -8,6 +8,8 @@
   open  пустота внутри рукава, видно его изнанку
   poke  рука прорвала ткань
   tear  ткань вытянута или сжата сильнее, чем с её собственными весами
+  thin  ткань сжата вдвое и больше, какие бы веса ни были. Так виден фантик на
+        запястье: с собственными весами вещи он такой же, и tear о нём молчит
   arm   рука заметно сдвинута относительно голой
 
 Запуск:
@@ -30,11 +32,11 @@ import numpy as np
 from src.config.app_config import AppConfig
 from src.data import viewmodel_anims
 from src.services import model_decompile_service, smd_service, viewmodel_worker
-from src.services.arm_wear import arms, build, catalog, fit, garment, surface, tuck
+from src.services.arm_wear import arms, build, catalog, fit, garment, surface, tuck, twist
 from src.services.game_vpk_reader import GameVpkReader
 from src.services.mdl_anims import MdlAnims
 
-COLUMNS = ("hole", "open", "poke", "tear", "arm")
+COLUMNS = ("hole", "open", "poke", "tear", "thin", "arm")
 #: viewmodel_fov 100, чтобы в кадр попал и локоть, по вертикали
 W, H, FOV = 200, 125, 83.6
 FOCAL = (H / 2) / np.tan(np.radians(FOV / 2))
@@ -148,7 +150,9 @@ class Hands:
         self.bodies = [arms.read(p) for p in (main, *viewmodel_worker._default_body_parts(folder, main))]
         player = garment.read(self.reader, f"models/player/{viewmodel_anims.CLASS_MODEL_STEM[tf2_class]}.mdl")
         self.skin = fit.Skin(player, self.bodies)
-        self.index = {b: i for i, b in enumerate(self.skin.joints)}
+        self.helpers = twist.helpers(tf2_class, self.reader)
+        self.turn = twist.Twist(self.helpers, self.skin.joints)
+        self.index = {b: i for i, b in enumerate([*self.skin.joints, *self.turn.joints])}
         self.poses = self._pick(MdlAnims(self.reader.read(viewmodel_anims.animations_mdl(tf2_class))), poses)
         bare = [self._bend(m, self.bodies, None) for _name, m in self.poses]
         self.bare = [draw(t[front(t)])[0] >= 0 for t in bare]
@@ -168,7 +172,8 @@ class Hands:
             pick = np.unique(np.linspace(0, len(frames) - 1, min(len(frames), 12)).astype(int))
             world = worlds(anims, frames[pick])
             pose = np.stack([world[:, k] @ rest[i] if k >= 0 else np.tile(np.eye(4), (len(pick), 1, 1))
-                             for i, k in enumerate(at)], 1)
+                             for i, k in enumerate(at)]
+                            + [self._helper(world, frames[pick], h, number) for h in self.helpers], 1)
             look = []
             for side in "rl":
                 hand, arm = pose[:, own[f"bip_hand_{side}"]], pose[:, own[f"bip_lowerarm_{side}"], :3, :3]
@@ -188,6 +193,14 @@ class Hands:
             far = np.min([np.linalg.norm(looks[seen] - looks[c], axis=1) for c in chosen], 0)
             chosen.append(seen[int(far.argmax())])
         return [(names[i], mats[i]) for i in chosen]
+
+    def _helper(self, world, frames, bone, number):
+        """Кость скрутки в кадрах анимации"""
+        local = np.tile(np.eye(4), (len(frames), 1, 1))
+        turn = bone.follow(twist.quaternion(frames[:, number[bone.hand.lower()], 3:]))
+        local[:, :3, :3], local[:, :3, 3] = rotations(np.stack(twist.euler(turn.T), -1)), bone.position
+        rest = next(j.world for j in self.skin.joints.values() if j.name == bone.hand)
+        return world[:, number[bone.parent.lower()]] @ local @ np.linalg.inv(rest)
 
     def _bend(self, pose, bodies, keep):
         """Видимые треугольники рук в позе"""
@@ -212,20 +225,28 @@ class Hands:
         bodies = copy.deepcopy(self.bodies)
         for body in bodies:
             tuck.refine(body, piece)
+            self.turn.refine(body)
         before = copy.deepcopy(bodies)
         keep = [tuck.tuck(body, piece) for body in bodies]
-        # Номер угла вместо развёртки: подкладка у обоих вариантов весов одна
-        look = build.lined(replace(piece, uv=np.arange(len(piece.position))[:, None]), self.skin.joints)
-        own_links = arms.sparse(own[0], self.skin._bend.order)
-        cloth = [(look.position, look.normal, *tuck._table(links, self.index))
-                 for links in (look.links, [own_links[i] for i in look.uv[:, 0]])]
+        for body in (*bodies, *before):
+            self.turn.join(body)
+        # Вместо развёртки номер треугольника и место в нём: по ним видно, где
+        # лежала бы ткань с собственными весами, пока её не мельчили
+        count = len(piece.position)
+        spot = np.column_stack([np.arange(count) // 3, np.tile(np.eye(3), (count // 3, 1))])
+        look = self.turn.wear(build.lined(replace(piece, uv=spot), self.skin.joints))
+        owner, share = look.uv[:, 0].round().astype(int), look.uv[:, 1:]
+        cloth = look.position, look.normal, *tuck._table(look.links, self.index)
+        plain_cloth = piece.position, piece.normal, *tuck._table(arms.sparse(own[0], self.skin._bend.order), self.index)
         rest = look.position.reshape(-1, 3, 3)
         still = np.tile(np.eye(4), (len(self.index), 1, 1))
         covered = _over(self._bend(still, bodies, keep), rest, 0.05, 3.0)
         out = {}
         for (name, pose), bare in zip(self.poses, self.bare):
             arm, plain = self._bend(pose, bodies, keep), self._bend(pose, before, keep)
-            worn, alone = (surface.skinned(pose, *c)[0].reshape(-1, 3, 3) for c in cloth)
+            worn = surface.skinned(pose, *cloth)[0].reshape(-1, 3, 3)
+            alone = surface.skinned(pose, *plain_cloth)[0].reshape(-1, 3, 3)[owner]
+            alone = np.einsum("nk,nkc->nc", share, alone).reshape(-1, 3, 3)
             values = _measure(arm, plain, rest, worn, alone, bare, covered)
             if values:
                 out[name] = values
@@ -252,11 +273,13 @@ def _measure(arm, plain, rest, worn, alone, bare, covered):
     is_arm = owner < len(arm)
     (high, low), (high0, low0) = stretch(rest, worn), stretch(rest, alone)
     torn = ((high > 1.5) & (high > high0 * 1.25)) | ((low < 0.5) & (low < low0 * 0.8))
+    thin = (low < 0.5) & (high < 1.5)
     moved = np.linalg.norm(arm - plain, axis=2)
     visible = np.unique(owner[is_arm])
     visible = visible[covered[visible]]
     poke = np.isin(owner, visible[_over(arm[visible], worn, 1.5, 0.05)]).sum() if len(visible) else 0
-    counts = ((hollow & bare).sum(), (hollow & ~bare).sum(), poke, torn[owner[~is_arm] - len(arm)].sum(),
+    cloth = owner[~is_arm] - len(arm)
+    counts = ((hollow & bare).sum(), (hollow & ~bare).sum(), poke, torn[cloth].sum(), thin[cloth].sum(),
               ((moved[owner[is_arm]] * place[is_arm]).sum(1) > 0.5).sum())
     return [round(100.0 * float(c) / len(pixel), 1) for c in counts]
 

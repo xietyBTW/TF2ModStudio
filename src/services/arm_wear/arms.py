@@ -78,9 +78,10 @@ class Body:
             cut = wanted(self.position[start], self.position[end]).reshape(-1, 3)
             if not cut.any():
                 return
-            self._split(cut)
+            self.split(cut)
 
-    def _split(self, cut: np.ndarray) -> None:
+    def split(self, cut: np.ndarray) -> None:
+        """`cut[t, k]` - делить ли ребро k, k+1"""
         a, b, parent = halve(cut)
         whole = a == b
         position = (self.position[a] + self.position[b]) / 2

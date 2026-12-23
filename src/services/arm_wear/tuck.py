@@ -36,6 +36,7 @@ _SPECK = 0.8                # открытое пятно кожи меньше 
 _TIGHT = 1.0
 _SLIT = 1.5                 # щель короче - ткань легла неровно, а не зазор между ремнями
 _SCRAP = 0.5                # полоска родного рукава уже этого - крошки у кромки, а не манжета
+_TORN = 2.0                 # за локтем и прореха шире: из-за неё там оставался лоскут родного рукава
 _PRESSES = 4
 _JOINT = 3.0
 _HAIR = 0.2
@@ -109,7 +110,7 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     covered &= (together > 0.5) & bare
     if not covered.any():
         return np.ones(len(body.material), bool)
-    inside = _inside(point, tri, body.material, above, ways, cloth, reach)
+    inside = _inside(point, tri, body.material, above, ways, cloth, reach, upper != "")
     deep = inside > _EDGE + _PEEK * opening
     # У стыка кожа вещи лежит прямо на родной: видна была бы то одна, то другая
     still = _joined(piece, point) & ~_sleeve(len(point), tri, body.material)
@@ -191,11 +192,11 @@ def _sleeve(count: int, tri: np.ndarray, material: Sequence[str]) -> np.ndarray:
 
 
 def _inside(point: np.ndarray, tri: np.ndarray, material: Sequence[str], above: Hits,
-            ways: Sequence[np.ndarray], cloth, reach: np.ndarray) -> np.ndarray:
+            ways: Sequence[np.ndarray], cloth, reach: np.ndarray, upper: np.ndarray) -> np.ndarray:
     """Сколько от точки под тканью до открытой руки, у открытой 0"""
     covered = np.isfinite(above.height)
     sleeve = _sleeve(len(point), tri, material)
-    scrap = _scraps(point, tri[sleeve[tri].all(1)], covered)
+    scrap = _scraps(point, tri[sleeve[tri].all(1)], covered, np.where(upper, _TORN, _SCRAP))
     hidden = covered | scrap | _specks(point, tri, covered)
     hole, edge = _gaps(point, tri[hidden[tri].all(1)], above.triangle, ways, cloth, reach)
     out = np.where(hidden, np.inf, 0.0)
@@ -247,7 +248,7 @@ def _gaps(point: np.ndarray, tri: np.ndarray, under: np.ndarray, ways,
     return middle[open_[long]], edge[open_[long], 0]
 
 
-def _scraps(point: np.ndarray, sleeve: np.ndarray, covered: np.ndarray) -> np.ndarray:
+def _scraps(point: np.ndarray, sleeve: np.ndarray, covered: np.ndarray, narrow: np.ndarray) -> np.ndarray:
     """Точки клочков родного рукава: манжета вещи чуть короче, и полоска его
     края торчит из-под неё. У кожи полоска бывает и по делу, под браслетом"""
     out = np.zeros(len(point), bool)
@@ -259,7 +260,7 @@ def _scraps(point: np.ndarray, sleeve: np.ndarray, covered: np.ndarray) -> np.nd
         owner = islands(point[at])
         wide = np.zeros(owner.max() + 1)
         np.maximum.at(wide, owner, gap)
-        out[at[wide[owner] < _SCRAP]] = True
+        out[at[wide[owner] < narrow[at]]] = True
     return out & ~covered
 
 

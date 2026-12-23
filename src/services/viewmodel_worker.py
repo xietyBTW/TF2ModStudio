@@ -32,6 +32,7 @@ from src.data.weapons import WEAPON_MDL_PATHS
 from src.services import model_decompile_service as mds
 from src.services import qc_skin_parser, scene_textures, smd_service
 from src.services import viewmodel_animation, viewmodel_scene
+from src.services.arm_wear import twist as arm_twist
 from src.services import weapon_anim_catalog as anim_catalog
 from src.services.base_worker import BaseWorker
 from src.services.game_vpk_reader import GameVpkReader
@@ -230,7 +231,7 @@ class ViewmodelPreviewWorker(BaseWorker):
                 return
 
             if self.clip_only:
-                self._emit_clip(arms_dir, sequence)
+                self._emit_clip(arms_dir, sequence, twist=self._twist(reader, tf2_class))
                 return
 
             self.progress.emit(self._p['converting'])
@@ -245,6 +246,8 @@ class ViewmodelPreviewWorker(BaseWorker):
             if scene is None:
                 self.failed.emit(self._p['scene_error'])
                 return
+            if self.animate:
+                arm_twist.animate(scene["clip"], self._twist(reader, tf2_class))
             if self.isInterruptionRequested():
                 return
 
@@ -406,7 +409,11 @@ class ViewmodelPreviewWorker(BaseWorker):
             f"{sequence.name} ({sequence.activity})")
         return sequence
 
-    def _emit_clip(self, arms_dir: str, sequence, arms_smd: str = "") -> None:
+    def _twist(self, reader, tf2_class: str) -> tuple:
+        """Кости скрутки: они есть только у одетых рук"""
+        return arm_twist.helpers(tf2_class, reader) if self.arm_wear else ()
+
+    def _emit_clip(self, arms_dir: str, sequence, arms_smd: str = "", twist: tuple = ()) -> None:
         """Только дорожки кадров - сцена на экране остаётся прежней
 
         `arms_smd` задаётся явно для предметов со своей моделью вида: скелет
@@ -423,6 +430,7 @@ class ViewmodelPreviewWorker(BaseWorker):
         if clip is None:
             self.failed.emit(self._p['scene_error'])
             return
+        arm_twist.animate(clip, twist)
         self.clip_ready.emit(clip)
 
     def _build_scene(self, weapon_dir: str, arms_dir: str, sequence):

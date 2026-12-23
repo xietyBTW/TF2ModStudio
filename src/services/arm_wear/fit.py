@@ -110,7 +110,7 @@ class Skin:
         for side in "lr":
             self._hold_palm(player, arm, side)
         self._limbs = {side: limb for side in "lr" if (limb := self._hold_limb(player, arm, side))}
-        if any(name.lower() in sleeve.SHORT for b in bodies for name in b.material):
+        if any(map(sleeve.cut_of, bodies)):
             corner, weight = self.on_arm(player.bone, player.weight)
             seat = self._move(player.position[corner], player.normal[corner], player.bone[corner], weight)
             for limb in self._limbs.values():

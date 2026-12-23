@@ -16,6 +16,7 @@ from src.shared.skin_rows import blue_row
 _BONES = [("bip_upperarm_l", -1, 0.0), ("bip_lowerarm_l", 0, 10.0), ("bip_hand_l", 1, 10.0),
           ("Wrist_Control", 1, 5.0)]
 _FOREARM, _HAND, _TWIST = 1, 2, 3
+_NO_GAME = SimpleNamespace(read=lambda _path: None)
 
 
 def _tube(radius, start, end, rings=9, sides=16):
@@ -969,7 +970,7 @@ def test_dressed_arm_carries_the_cloth_material(tmp_path):
     with patch.object(build, "_bodies", return_value=[str(tmp_path / "arm.smd")]), \
             patch.object(build, "_player", return_value=_garment(2.0, 0, 30)), \
             patch.object(garment, "read", side_effect=[garment.GarmentError("нет"), _garment(2.3, 5, 18)]):
-        used = build.dress("arm.qc", "c_medic_arms", "medic", ["models/lost.mdl", "models/coat.mdl"], None)
+        used = build.dress("arm.qc", "c_medic_arms", "medic", ["models/lost.mdl", "models/coat.mdl"], _NO_GAME)
     assert used.used == {1: build.Worn(["coat"], [])}
     coat = materials.names("models/coat.mdl", ["coat"])["coat"]
     got = arms.read(str(tmp_path / "arm.smd"))
@@ -998,7 +999,7 @@ def test_parts_keep_their_numbers_under_the_cloth(tmp_path):
     with patch.object(build, "_bodies", return_value=[str(tmp_path / "arm.smd")]), \
             patch.object(build, "_player", return_value=_garment(2.0, 0, 30)), \
             patch.object(garment, "read", return_value=_garment(2.3, 5, 18)):
-        _used, native, seen = build.dress("arm.qc", "c_medic_arms", "medic", ["models/coat.mdl"], None,
+        _used, native, seen = build.dress("arm.qc", "c_medic_arms", "medic", ["models/coat.mdl"], _NO_GAME,
                                           {"hands_part1": "hands"})
     got = arms.read(str(tmp_path / "arm.smd"))
     found = numbers.table(native, ["ARM.smd"])

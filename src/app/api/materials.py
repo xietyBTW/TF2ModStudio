@@ -273,7 +273,11 @@ def vmt_apply_effect(key: str = '', values: Optional[Dict[str, object]] = None,
     bounds = _sheen_bounds() if key == vmt_effects.SHEEN and (
         values.get('when') == 'always'
         or str(values.get('pattern') or 'game') != 'game') else None
-    return vmt_effects.apply(key, values, text or '', game or '', bounds)
+    out = vmt_effects.apply(key, values, text or '', game or '', bounds)
+    # У рук и шапок совет «выберите Всегда» вёл к новой ошибке
+    if out.get('error') and key == vmt_effects.SHEEN and not _shown_weapon():
+        return {'error': 'Блеск киллстрика бывает только у оружия.'}
+    return out
 
 
 @endpoint
@@ -304,6 +308,11 @@ def vmt_drop_change(change: str = '', text: str = '', game: str = '') -> Dict[st
     """Материал без одного изменения (id из vmt_changes). Не сохраняет"""
     from src.services import vmt_applied
     return {'text': vmt_applied.drop(change, text or '', game or '')}
+
+
+def _shown_weapon() -> str:
+    from src.app.session import session
+    return session()._shown_weapon()
 
 
 def _sheen_bounds() -> Optional[Dict[str, object]]:

@@ -133,10 +133,9 @@ def _visible_strings() -> dict:
     for folder in PY_DIRS:
         files += sorted((ROOT / folder).rglob("*.py"))
     for path in files:
-        if path.name in PY_LANG_AWARE:
-            continue
         source = path.name
-        for text in _python_shown(path):
+        for text in (_python_errors(path) if path.name in PY_LANG_AWARE
+                     else _python_shown(path)):
             add(text)
     return found
 
@@ -153,6 +152,15 @@ def _py_text(node):
         return "".join(str(v.value) if isinstance(v, ast.Constant) else "{}"
                        for v in node.values)
     return None
+
+
+def _python_errors(path: Path) -> list:
+    """Тексты `{"error": …}`: на двух языках их не отдаёт и модуль с парами"""
+    import ast
+    return [text for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig")))
+            if isinstance(node, ast.Dict)
+            for key, value in zip(node.keys, node.values)
+            if key is not None and _py_text(key) == "error" and (text := _py_text(value))]
 
 
 def _ru_test(test):

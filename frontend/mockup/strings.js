@@ -1587,6 +1587,15 @@ export const EN = {
     'No custom textures and no material or model edits. The mod will be built with the game textures and materials, so the item will look as usual in game.',
   'Всё равно собрать': 'Build anyway',
   'Такого эффекта нет': 'No such effect',
+  'Блеск киллстрика бывает только у оружия.': 'Only weapons have a killstreak sheen.',
+  'У материала нет блеска киллстрика (прокси AnimatedWeaponSheen). Выберите «Всегда, на любом оружии».':
+    'This material has no killstreak sheen (AnimatedWeaponSheen proxy). Choose “Always, on any weapon”.',
+  'Не удалось прочитать размеры модели для полосы блеска.':
+    'Could not read the model size for the sheen band.',
+  'Такого своего узора больше нет. Выберите другой.':
+    'This custom pattern no longer exists. Choose another one.',
+  'У материала нет свечения крита (прокси ModelGlowColor).':
+    'This material has no crit glow (ModelGlowColor proxy).',
   'Заменит весь материал. Вернуть игровой - «Как в игре».':
     'Replaces the whole material. To get the game one back, use “As in the game”.',
   'Справочник': 'Reference',

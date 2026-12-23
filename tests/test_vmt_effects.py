@@ -330,6 +330,15 @@ class SheenTests(unittest.TestCase):
         out = self.sheen(bare, when='always')['text']
         self.assertIn('"$sheenpassenabled" "1"', out)        # проход добавлен
 
+    def test_hands_and_hats_have_no_sheen(self):
+        from unittest import mock
+        from src.app.api import materials
+        with mock.patch.object(materials, '_shown_weapon', return_value=''), \
+                mock.patch.object(materials, '_sheen_bounds', return_value=None):
+            for when in ('streak', 'always'):
+                out = materials.vmt_apply_effect(fx.SHEEN, {'when': when}, STOCK)
+                assert out == {'error': 'Блеск киллстрика бывает только у оружия.'}
+
     def test_mask_params_like_the_game(self):
         import struct
         mdl = bytearray(300)

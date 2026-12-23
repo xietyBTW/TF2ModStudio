@@ -255,6 +255,7 @@ def write_blacklisted_materials(
                     _bl_vmt, slots.vmt_path, slots.patched_cdmaterials_path,
                     _bl_mat)
                 slots.put_game_vtf(_bl_mat, _bl_orig)
+            game_source.put_silent_edit(_bl_mat, _bl_mat, ctx, slots, own_texture=not _src_vmt)
             logger.info(f"Служебный материал записан оригиналом: {_bl_mat}")
         except Exception as _e:
             logger.warning(f"Не удалось записать служебный материал {_bl_mat}: {_e}")
@@ -302,6 +303,7 @@ def write_shoulder_iso_materials(shoulder_iso, ctx, slots, tex) -> None:
             game_source.write_material_vmt(
                 _sh_vmt, game_source.own_look(_orig_name, ctx, slots),
                 slots.patched_cdmaterials_path, _new_name)
+            game_source.put_silent_edit(_orig_name, _new_name, ctx, slots, own_texture=True)
             logger.info(f"[SHOULDER ISO] записан материал плеч: {_new_name}")
         except Exception as _e:
             logger.error(f"[SHOULDER ISO] ошибка записи {_new_name}: {_e}", exc_info=True)

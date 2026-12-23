@@ -2,7 +2,9 @@
 картинку. Пока своей правки у синего нет, он «как красная»: правка красного
 поверх игрового синего - тот же текст, что запишет сборка (team_look)"""
 
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -51,6 +53,47 @@ class BlueVmtTests(unittest.TestCase):
             self.assertEqual(ed.vmt_target(''), (hat, 'hat'))
         # Правка из старой работы переезжает
         self.assertEqual((vmt.texts, vmt.origs), ({'hat': 'mine'}, {'hat': 'game'}))
+
+    def test_second_card_named_like_the_model_keeps_its_edit(self):
+        """У праздничного оружия первая карточка - лампочки, а вторая зовётся
+        как модель, и её правка уходила лампочкам"""
+        ed, vmt = self.ed, self.ed._host.preview.vmt
+        self.t.material_names = ['lights', 'c_gun']
+        vmt.texts = {'c_gun': 'mine'}
+        with patch('src.services.vmt_source_service.main_material', return_value='lights'):
+            ed.name_vmt_edits('c_gun')
+        self.assertEqual(vmt.texts, {'c_gun': 'mine'})
+
+    def test_watch_screen_picture_has_no_vmt(self):
+        ed = self.ed
+        ed._host._mode, ed._host._card_key = 'spy_c_pocket_watch', lambda m: m
+        self.t.material_names = ['c_pocket_watch', 'pocket_watch_fg']
+        self.assertIn('error', ed.vmt_target('pocket_watch_fg'))
+        self.assertEqual(ed.vmt_target('c_pocket_watch'), ('c_pocket_watch', 'c_pocket_watch'))
+
+    def test_sleeves_of_the_hands_carry_the_edit(self):
+        """Про рукав в модели рук сборка не спрашивает, и правка терялась. В
+        моде он бывает под своим именем"""
+        from src.services.texture_build import game_source
+
+        games = {'medic_red': RED_GAME, 'medic_blue': BLU_GAME}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, text in {**{f'game_{n}': t for n, t in games.items()}, 'edit': RED_EDIT,
+                               'medic_red': RED_GAME, 'vm_medic_blue': BLU_GAME}.items():
+                (root / f'{name}.vmt').write_text(text, encoding='utf-8')
+            slots = SimpleNamespace(vmt=lambda n: root / f'{n}.vmt', patched_cdmaterials_path='console/x')
+            with patch.object(game_source, 'edited_vmt',
+                              side_effect=lambda n: str(root / 'edit.vmt') if n == 'medic_red' else None), \
+                    patch.object(game_source, 'find_original_vmt',
+                                 side_effect=lambda n, *_a: str(root / f'game_{n}.vmt')):
+                game_source.put_silent_edit('medic_red', 'medic_red', None, slots, own_texture=False)
+                game_source.put_silent_edit('medic_blue', 'vm_medic_blue', None, slots, own_texture=True)
+            red, blue = (vmt_parse.parse((root / f'{n}.vmt').read_text(encoding='utf-8'))
+                         for n in ('medic_red', 'vm_medic_blue'))
+        self.assertEqual((red.get('$phongboost'), red.get('$basetexture')), ('2', 'models/x/c_gun'))
+        self.assertEqual((blue.get('$phongboost'), blue.get('$basetexture').replace('\\', '/')),
+                         ('2', 'console/x/vm_medic_blue'))
 
     def test_war_paint_and_part_copies_stay_on_red(self):
         # War Paint и копия правки к материалу части - про красный материал

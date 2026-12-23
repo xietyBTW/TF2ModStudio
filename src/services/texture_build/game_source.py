@@ -342,6 +342,37 @@ def apply_edited_vmt(name, vmt_path, orig_vmt, slots, own_texture: bool,
         VMTService.remove_paint_proxies(str(vmt_path))
 
 
+def put_silent_edit(name, file_name, ctx, slots, own_texture: bool) -> None:
+    """
+    Правка VMT материала, про который сборка не спрашивает: рукав в модели
+    рук, служебный. `file_name` - под каким именем он в моде. Синий без своей
+    правки берёт правку красного, как и показывает редактор
+    """
+    from src.services.part_materials import overlay_vmt
+
+    vmt = slots.vmt(file_name)
+    if not vmt.exists():
+        return
+    base, blue = team_form(name)
+    owner = next((n for n in (name, *((f"{base}_red", base) if blue else ())) if edited_vmt(n)), None)
+    if owner is None:
+        return
+    text = _vmt_text(edited_vmt(owner))
+    if owner != name:
+        games = [find_original_vmt(n, ctx, slots) for n in (name, owner)]
+        if not all(games):
+            return
+        text = overlay_vmt(*map(_vmt_text, games), text)
+    vmt.write_text(text, encoding="utf-8")
+    if own_texture and not basetexture_chosen(vmt, find_vmt_or_red(name, ctx, slots)):
+        VMTService.update_vmt_basetexture_path(str(vmt), slots.patched_cdmaterials_path, file_name)
+    logger.info(f"[{file_name}] VMT из редактора")
+
+
+def _vmt_text(path) -> str:
+    return Path(path).read_text(encoding="utf-8", errors="replace")
+
+
 def texture_reader(local_root: Optional[Path], vpk_paths) -> Callable[[str], Optional[bytes]]:
     """Читалка текстур по пути из VMT: сначала файлы мода
     (`local_root`/materials), затем VPK игры"""

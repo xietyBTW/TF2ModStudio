@@ -1445,6 +1445,7 @@ export const EN = {
   'Для этого режима редактор VMT недоступен':
     'The VMT editor is not available for this mode',
   'У этой текстуры в моде нет VMT': 'This texture has no VMT in the mod',
+  'У картинки на экране часов нет материала, её VMT не правится': 'The picture on the watch screen has no material, so its VMT cannot be edited',
   'SMD не сконвертировался': 'The SMD did not convert',
   'QC правится только у своей готовой модели':
     'QC can be edited only for a finished custom model',

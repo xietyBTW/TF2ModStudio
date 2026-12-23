@@ -445,6 +445,7 @@ class MaterialsEditor:
         """(ключ правки, ключ модели, имя материала) либо словарь с ошибкой.
         `team` - на синей команде ключ синего материала (редактор); без него
         всегда красный (War Paint, копия правки к материалу части)"""
+        from src.data.weapon_quirks import WEAPON_EXTRA_TEXTURES
         from src.data.weapons import SPECIAL_MODES
         from src.services import vmt_source_service
 
@@ -473,17 +474,22 @@ class MaterialsEditor:
         # команде - синий материал, как у картинки на карточке
         self.name_vmt_edits(weapon_key)
         card = self._host._card_key(material) or vmt_source_service.main_material(weapon_key)
+        # Вставку циферблата рисует интерфейс игры, а не модель
+        if any(ex['name'] == card for ex in WEAPON_EXTRA_TEXTURES.get(weapon_key, ())):
+            return {'error': 'У картинки на экране часов нет материала, её VMT не правится'}
         # У строки скина шапки свой материал, а карточка названа базовым
         red = style_build.shown_material(self._host.preview, mode, card) or card or weapon_key
         return weapon_key, (self._team_key(red) if team else red)
 
     def name_vmt_edits(self, weapon_key: str = '') -> None:
         """Правки единственной карточки раньше лежали под именем модели, и
-        сборка их не находила"""
+        сборка их не находила. У праздничного оружия так зовётся и второй
+        материал, и его правка - его"""
         from src.services import vmt_source_service
 
         vmt = self._host.preview.vmt
-        for key in [k for k in vmt.texts if k == weapon_key or k.endswith('.mdl')]:
+        cards = {m.lower() for m in self._host.preview.textures.material_names or ()}
+        for key in [k for k in vmt.texts if k.endswith('.mdl') or k == weapon_key and k.lower() not in cards]:
             name = vmt_source_service.main_material(key)
             if name and name != key:
                 for store in (vmt.texts, vmt.origs):

@@ -15,7 +15,17 @@ const askEl = document.getElementById('ask');
 //: С какой длины списку нужен поиск
 const SEARCH_FROM = 8;
 
-export function ask({ title, text = '', value = null, list = null, multi = false,
+//: Окно одно, поэтому второй вопрос ждёт ответа на первый: показанный поверх,
+//: он забирал бы его ответ себе
+let last = Promise.resolve();
+
+export function ask(options) {
+  const answer = last.then(() => show(options));
+  last = answer.catch(() => null);
+  return answer;
+}
+
+function show({ title, text = '', value = null, list = null, multi = false,
                chosen = [], ok = 'Готово', check = '', cancel = true }) {
   const titleEl = askEl.querySelector('.ask__title');
   const textEl = askEl.querySelector('.ask__text');
@@ -63,6 +73,7 @@ export function ask({ title, text = '', value = null, list = null, multi = false
       cancelBtn.removeEventListener('click', onCancel);
       search.removeEventListener('input', onSearch);
       search.removeEventListener('keydown', onSearchKey);
+      askEl.removeEventListener('keydown', onEsc);
       askEl.removeEventListener('cancel', onCancel);
       askEl.removeEventListener('close', onClose);
       if (askEl.open) askEl.close();
@@ -76,6 +87,13 @@ export function ask({ title, text = '', value = null, list = null, multi = false
       settle(wrap(value === null ? true : input.value.trim()));
     };
     const onCancel = () => settle(null);
+    // Не дожидаясь браузера: вопрос, заданный по Esc, Chromium закрывает
+    // вместе с окном под ним, и несохранённая правка пропадает
+    const onEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      onCancel();
+    };
     // Закрытие прошлого вопроса приходит событием уже ПОСЛЕ того, как этот
     // открылся (close ставится в очередь), и принималось за отмену: второй
     // вопрос цепочки мелькал и пропадал. Своё закрытие - когда окно правда
@@ -176,7 +194,8 @@ export function ask({ title, text = '', value = null, list = null, multi = false
 
     okBtn.addEventListener('click', onOk);
     cancelBtn.addEventListener('click', onCancel);
-    askEl.addEventListener('cancel', onCancel);      // Esc
+    askEl.addEventListener('keydown', onEsc);
+    askEl.addEventListener('cancel', onCancel);
     askEl.addEventListener('close', onClose);
     search.addEventListener('input', onSearch);
     search.addEventListener('keydown', onSearchKey);

@@ -108,7 +108,8 @@ document.getElementById('pspeed').addEventListener('click', cycleSpeed);
 // Горячие клавиши кадра: пробел - пауза, R - заново, S - скорость. Только
 // когда фокус не в поле ввода: там пробел - это пробел
 document.addEventListener('keydown', (e) => {
-  if (root.dataset.section !== 'particles' || e.ctrlKey || e.altKey) return;
+  if (root.dataset.section !== 'particles' || e.ctrlKey || e.altKey
+      || document.querySelector('dialog[open]')) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select'
       || e.target.isContentEditable) return;

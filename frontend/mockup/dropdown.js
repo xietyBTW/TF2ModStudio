@@ -136,7 +136,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (!current) return;
-  if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+  // preventDefault: иначе тем же нажатием браузер закроет и окно под списком
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
 
   const items = [...current.box.querySelectorAll('.dropdown__item:not(:disabled)')];
   const at = items.findIndex((i) => i.classList.contains('is-active'));

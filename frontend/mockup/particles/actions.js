@@ -22,8 +22,12 @@ import { ensureEffectMaterials } from './materials.js';
 // Один разбор ответа на всех: правка структуры отдаёт свежие systems и tree,
 // и после неё надо обновить и кадр, и каталог, и панель свойств
 
+//: Сколько раз панель показала новую структуру (см. systemMenu)
+let applied = 0;
+
 export async function applyStructure(res, { reselect = null, soft = false } = {}) {
   if (!res || res.error) { say(res?.error || 'не получилось'); return false; }
+  applied += 1;
   if (res.diff) setDiff(res.diff);
   if (res.tree) {
     setTree(res.tree);
@@ -363,7 +367,12 @@ export async function systemMenu(e, name, lead = []) {
   const own = lead.find((item) => item.value === chosen);
   if (!chosen || own) setSystem(prev);
   if (own) await own.run();
-  else if (chosen) await runAction(chosen);
+  else if (chosen) {
+    const was = applied;
+    await runAction(chosen);
+    // Копирование и отказ в окне имени панель не трогают: она на прежней
+    if (applied === was && pSystem === name) setSystem(prev);
+  }
 }
 
 /** Меню в дереве свойств. Что предложить - решает узел под курсором */

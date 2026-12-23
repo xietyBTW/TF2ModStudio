@@ -30,7 +30,7 @@ import { clearPreview } from './preview.js';
  */
 export async function openMod(mod, { shoot = false } = {}) {
   const model = await pickModModel(mod);
-  if (model === null) return false;
+  if (model === null) { say(''); return false; }
   // Мод-шапка живёт на странице шапок: там она на голове, на персонаже и с
   // краской. Раздел меняется ДО загрузки - смена раздела гасит превью. Отказ
   // приходит раньше: экран остаётся нетронутым
@@ -195,7 +195,7 @@ async function importAndOpen(path) {
     });
     document.dispatchEvent(new Event('mods:changed'));
     mod = mods.find((m) => m.name === name);
-    if (!mod) return;
+    if (!mod) { say(''); return; }
   }
   await openMod(mod, { shoot: true });
 }

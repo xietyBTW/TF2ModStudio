@@ -16,7 +16,8 @@
  */
 
 import * as api from './api.js';
-import { chooseFile } from './util.js';
+import { ask } from './ask.js';
+import { chooseFile, isImage } from './util.js';
 import { say } from './stage.js';
 import { currentMaterial } from './album.js';
 import { lightwarpEditor } from './lightwarp.js';
@@ -27,6 +28,8 @@ import { mapPreview } from './mappreview.js';
 export const mapsDlg = document.getElementById('maps');
 const nav = document.getElementById('maps-nav');
 const pane = document.getElementById('maps-pane');
+// Закрытое окно не держит картинки карт в памяти
+mapsDlg.addEventListener('close', () => pane.replaceChildren());
 
 //: Последняя выбранная карта: окно открывают, чтобы поправить ту же
 let lastSelected = null;
@@ -418,7 +421,7 @@ function fileZone(path, dropText, onSet) {
   zone.addEventListener('drop', (e) => {
     e.preventDefault();
     zone.classList.remove('is-over');
-    const file = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith('image/'));
+    const file = [...(e.dataTransfer?.files || [])].find(isImage);
     take(file);
   });
   return zone;
@@ -468,7 +471,12 @@ export async function openMaterialMaps() {
         const entry = collect(st);
         if (entry) maps[st.spec.id] = entry;
       });
-      const res = await api.setTextureMaps(material, maps);
+      const res = await api.setTextureMaps(material, maps)
+        .catch((err) => ({ error: err.message }));
+      if (res.error) {
+        await ask({ title: 'Карты не сохранены', text: res.error, ok: 'Понятно', cancel: false });
+        return;
+      }
       const count = Object.keys(res.maps || {}).filter((id) => !(res.maps[id] || {}).off).length;
       say(count ? `Карты материала: ${count}` : 'Карты материала сняты');
     }

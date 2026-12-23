@@ -273,8 +273,10 @@ export async function openSheenBuilder({ patternId = '', length = 2.5 } = {}) {
       finish(null);
     };
     cancel.addEventListener('click', leave);
-    // Esc - как «Отмена» (своим обработчиком: прошлые показы не копятся)
+    // Esc - как «Отмена» (своим обработчиком: прошлые показы не копятся).
+    // Нажатие ловим сами: второе подряд Chromium закрывает без события cancel
     dlg.oncancel = (e) => { e.preventDefault(); leave(); };
+    dlg.onkeydown = (e) => { if (e.key === 'Escape') dlg.oncancel(e); };
 
     /** Запрос, на время которого окно не закрыть. Ошибка - строкой под превью */
     const locked = async (request) => {

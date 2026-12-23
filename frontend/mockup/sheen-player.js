@@ -8,7 +8,7 @@
 
 import * as api from './api.js';
 import { t } from './i18n.js';
-import { loadImage } from './util.js';
+import { isImage, loadImage } from './util.js';
 import { still } from './motion.js';
 import { el, button } from './sheen-ui.js';
 import { createTransform } from './sheen-transform.js';
@@ -46,7 +46,7 @@ export function createPlayer(pattern, { onDropImage, onSheet, onPlayhead, onTran
   stage.addEventListener('drop', (e) => {
     e.preventDefault();
     stage.classList.remove('is-over');
-    const file = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith('image/'));
+    const file = [...(e.dataTransfer?.files || [])].find(isImage);
     if (file) onDropImage(file);
   });
 

@@ -603,6 +603,7 @@ export async function loadPcf(source, label = '', system = '', { keepList = fals
       els.note.textContent = 'В этом файле систем нет.';
     }
   }
+  if (!inSection()) return;      // ушли, пока файл читался: панели уже чужие
   say('');
   await panels(data.rootName, syncHistory());
 }
@@ -634,7 +635,7 @@ export async function pickSystem(button, item, { keepOpen = false } = {}) {
   // до постройки: эффект берёт текстуры в момент создания
   const mine = ++pickTurn;
   await loadEffectMaterials(item.key);
-  if (mine !== pickTurn) return;
+  if (mine !== pickTurn || !inSection()) return;
   withParticles((w) => w.setRootSystem(item.key));
   await panels(item.key);
   if (mine !== pickTurn) return;

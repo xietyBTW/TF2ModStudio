@@ -75,8 +75,12 @@ export function createSheenForm(fields, values, touched) {
     changed();
     stage.show(value, values.length);
   }
+  let building = false;
   async function build(id) {
-    const res = await openSheenBuilder({ patternId: id, length: values.length });
+    if (building) return;
+    building = true;
+    const res = await openSheenBuilder({ patternId: id, length: values.length })
+      .finally(() => { building = false; });
     if (!res) return;
     await loadPatterns();
     if (res.deleted) {

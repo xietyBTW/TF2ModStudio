@@ -248,7 +248,11 @@ document.addEventListener('keydown', (e) => {
   // Пока открыт поповер, Escape закрывает его, а не диалог за ним.
   // stopImmediate: иначе тот же Esc поймали бы и другие слушатели документа
   // (панель эффектов редактора VMT закрылась бы вместе с палитрой)
-  if (e.key === 'Escape' && PICKER.input) { e.stopImmediatePropagation(); closePicker(); }
+  if (e.key === 'Escape' && PICKER.input) {
+    e.preventDefault();           // само окно Esc закрывает мимо обработчиков
+    e.stopImmediatePropagation();
+    closePicker();
+  }
 }, true);
 
 // Поповер прибит к месту поля: при прокрутке и смене размера он уезжает

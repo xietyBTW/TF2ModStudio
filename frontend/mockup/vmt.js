@@ -404,16 +404,17 @@ export async function openVmtEditor({ only } = {}) {
 async function saveVmt() {
   // Игровой оригинал отправляем вместе с правкой: Python фиксирует его
   // бэкапом один раз, по нему работает «как в игре»
+  const sent = vmtText.value;
   const res = await (vmtState.all
-    ? api.saveVmtAll(vmtState.material, vmtText.value, vmtState.before,
+    ? api.saveVmtAll(vmtState.material, sent, vmtState.before,
                      vmtState.game, vmtState.all)
-    : api.saveVmt(vmtState.material, vmtText.value, vmtState.game)
+    : api.saveVmt(vmtState.material, sent, vmtState.game)
   ).catch((err) => ({ error: err.message }));
   if (res.error) { vmtSay(res.error, 'bad'); return false; }
-  replaceText(res.content);
+  // Набранное, пока шла запись, остаётся в поле несохранённым
+  if (vmtText.value === sent) replaceText(res.content);
   paintVmt();
-  vmtState.saved = vmtText.value;
-  vmtState.before = vmtText.value;
+  vmtState.saved = vmtState.before = res.content.replace(/\r\n?/g, '\n');
   vmtState.custom = Boolean(res.edited);
   vmtState.like = false;
   document.getElementById('vmt-reset').hidden = !vmtState.custom && !vmtState.all;
@@ -577,12 +578,15 @@ async function closeVmt() {
   vmtDlg.close();
 }
 document.getElementById('vmt-close').addEventListener('click', closeVmt);
-// Esc в настройках эффекта закрывает их, а не окно
-vmtDlg.addEventListener('cancel', (e) => {
+// Esc в настройках эффекта закрывает их, а не окно. Нажатие ловим сами: второе
+// подряд Chromium закрывает без события cancel, вместе с несохранённой правкой
+const onEsc = (e) => {
   e.preventDefault();
   if (tab === 'effects' && formOpen()) leaveForm();
   else closeVmt();
-});
+};
+vmtDlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') onEsc(e); });
+vmtDlg.addEventListener('cancel', onEsc);
 
 // Ctrl+S - привычка любого, кто правит текст. Браузерное «сохранить страницу»
 // здесь ни к чему.

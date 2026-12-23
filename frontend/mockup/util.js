@@ -111,9 +111,14 @@ export function chooseFiles(accept = 'image/*', multiple = true) {
     pickFile.accept = accept;
     pickFile.multiple = multiple;
     pickFile.onchange = () => resolve([...pickFile.files]);
+    // Без ответа на отказ сборка ждала файл модели пять минут
+    pickFile.oncancel = () => resolve([]);
     pickFile.click();
   });
 }
+
+/** Картинка ли файл. У TGA браузер типа не знает */
+export const isImage = (file) => file.type.startsWith('image/') || /\.tga$/i.test(file.name);
 
 export const chooseImage = () => chooseFile('image/*');
 

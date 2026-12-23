@@ -532,8 +532,9 @@ export async function colorParts(colors) {
 
 /** Перечитывает список частей - после любой покраски */
 export async function refreshParts() {
-  const fresh = await api.parts(P.material, P.shape);
-  if (!fresh.error) showParts(fresh);
+  const material = P.material;
+  const fresh = await api.parts(material, P.shape);
+  if (!fresh.error && material === P.material) showParts(fresh);
   return fresh;
 }
 

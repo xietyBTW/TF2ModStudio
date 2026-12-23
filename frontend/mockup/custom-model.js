@@ -621,6 +621,7 @@ export function bindFitViewer(w) {
 // Редактор QC
 const qcDlg = document.getElementById('qcdlg');
 const qcText = document.getElementById('qc-text');
+let qcSaved = '';
 
 function qcSay(text, kind = '') {
   const el = document.getElementById('qc-status');
@@ -632,6 +633,7 @@ export async function openQcEditor() {
   const res = await api.qcText();
   if (res.error) { sayError(res.error); return; }
   qcText.value = res.text;
+  qcSaved = qcText.value;
   document.getElementById('qc-state').textContent =
     res.edited ? 'своя правка' : 'авто-QC';
   qcSay(res.edited ? 'Показана ваша правка' : 'Показан исправленный авто-QC');
@@ -642,8 +644,10 @@ export async function openQcEditor() {
 }
 
 document.getElementById('qc-save').addEventListener('click', async () => {
-  const res = await api.saveQc(qcText.value);
+  const sent = qcText.value;
+  const res = await api.saveQc(sent);
   if (res.error) { qcSay(res.error, 'bad'); return; }
+  qcSaved = sent;
   document.getElementById('qc-reset').hidden = !res.edited;
   document.getElementById('qc-state').textContent = res.edited ? 'своя правка' : 'авто-QC';
   qcSay('Сохранено', 'good');
@@ -653,12 +657,27 @@ document.getElementById('qc-reset').addEventListener('click', async () => {
   await api.saveQc('');
   const res = await api.qcText();
   qcText.value = res.text || '';
+  qcSaved = qcText.value;
   document.getElementById('qc-reset').hidden = true;
   document.getElementById('qc-state').textContent = 'авто-QC';
   qcSay('Возвращён авто-QC');
 });
 
-document.getElementById('qc-close').addEventListener('click', () => qcDlg.close());
+async function closeQc() {
+  if (qcText.value !== qcSaved && !await ask({
+    title: 'Правка QC не сохранена',
+    text: 'Закрыть окно и потерять её?',
+    ok: 'Закрыть без сохранения',
+  })) return;
+  qcDlg.close();
+}
+document.getElementById('qc-close').addEventListener('click', closeQc);
+// Не через cancel: второе подряд нажатие Chromium закрывает без него
+qcDlg.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  closeQc();
+});
 
 // По коду клавиши, а не по символу: в русской раскладке S - это «ы»
 qcText.addEventListener('keydown', (e) => {

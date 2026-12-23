@@ -66,6 +66,9 @@ import os
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+from PIL import Image, ImageDraw
+
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -74,6 +77,12 @@ logger = get_logger(__name__)
 #: декомпилированная геометрия приходит с накопленной погрешностью - сварка
 #: «в точности» рассыпала бы цельный кусок на десятки
 _WELD = 4
+
+#: Сторона развёртки, на которой сравниваются пиксели частей
+_GRID = 512
+#: Общих пикселей меньше этой доли - касание соседей, а не одно место текстуры
+_OVERLAP = 0.3
+_FEW_PIXELS = 12
 
 UvTri = Tuple[Tuple[float, float], Tuple[float, float], Tuple[float, float]]
 
@@ -90,7 +99,7 @@ class Part:
     #: Доля развёртки. Мелкие части (винтики) красить бессмысленно, но прятать
     #: их нельзя: человек может искать именно винтик
     uv_area: float
-    #: Части, с которыми эта делит вершины развёртки, - покрасятся вместе
+    #: Части, с которыми эта делит место на развёртке, - покрасятся вместе
     shared: Tuple[int, ...] = ()
     #: Номер КУСКА геометрии, из которого часть вышла (нумерация нулевого
     #: дробления). По нему настраивается подробность именно этого куска
@@ -510,6 +519,11 @@ def _split(triangles: Sequence[Tuple[tuple, UvTri]],
             for key in holders:
                 shared.setdefault(key, set()).update(holders - {key})
 
+    for key, other in _overlaps(groups, triangles):
+        if root_of[key] != root_of[other]:
+            shared.setdefault(key, set()).add(other)
+            shared.setdefault(other, set()).add(key)
+
     raw = []
     for key, indexes in groups.items():
         polys = [triangles[i][1] for i in indexes]
@@ -550,6 +564,30 @@ def _split(triangles: Sequence[Tuple[tuple, UvTri]],
                         islands=islands_of[key],
                         region=key[1] if _is_region(key) else -1))
     return out, tri_island, {g: len(v) for g, v in per_group.items()}
+
+
+def _overlaps(groups: Dict[object, List[int]],
+              triangles: Sequence[Tuple[tuple, UvTri]]) -> List[Tuple[object, object]]:
+    """Пары частей на одном месте текстуры: повторённые детали бывают сдвинуты
+    на пиксель, и общих вершин развёртки у них нет"""
+    if len(groups) < 2:
+        return []
+    keys = list(groups)
+    masks = np.empty((len(keys), _GRID * _GRID), bool)
+    for row, key in enumerate(keys):
+        image = Image.new('L', (_GRID, _GRID))
+        draw = ImageDraw.Draw(image)
+        for index in groups[key]:
+            uv = triangles[index][1]
+            du, dv = (math.floor(sum(axis) / 3) for axis in zip(*uv))
+            draw.polygon([((u - du) * _GRID, (v - dv) * _GRID) for u, v in uv], fill=1)
+        masks[row] = np.asarray(image).reshape(-1)
+    common = masks[:, masks.sum(0) > 1].astype(np.float32)
+    both = common @ common.T
+    size = masks.sum(1)
+    size = np.minimum.outer(size, size)
+    found = np.argwhere(np.triu((size > _FEW_PIXELS) & (both > _OVERLAP * size), 1))
+    return [(keys[a], keys[b]) for a, b in found]
 
 
 def _chunk_key(key):

@@ -2021,6 +2021,21 @@ def test_layout_outside_the_texture_wraps_like_in_the_game(tmp_path):
     assert mask.crop((0, 0, 4, 64)).getbbox() and mask.crop((58, 0, 64, 64)).getbbox()
 
 
+def test_copies_shifted_by_a_pixel_still_share_paint(tmp_path):
+    """Трубки Коровокалипсиса лежат на одном месте текстуры, но не вершина в вершину"""
+    def load(du):
+        lines = TWO_SQUARES.splitlines()
+        uv = [ln for ln in lines if ln.startswith('vt ')]
+        half = len(uv) // 2
+        moved = uv[:half] + [f'vt {float(ln.split()[1]) + du} {ln.split()[2]}' for ln in uv[:half]]
+        text = iter(moved)
+        return parts.load(_obj(str(tmp_path / f'{du}.obj'), '\n'.join(
+            next(text) if ln.startswith('vt ') else ln for ln in lines))).parts_of('weapon')
+
+    assert [p.shared for p in load(0.002)] == [(1,), (0,)]
+    assert [p.shared for p in load(0.45)] == [(), ()]
+
+
 def test_leaving_a_custom_model_forgets_its_parts():
     """Номера частей и области были треугольниками СВОЕЙ модели: на игровой
     они легли бы на случайные куски"""

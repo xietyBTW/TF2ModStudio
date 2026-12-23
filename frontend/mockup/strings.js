@@ -1468,6 +1468,10 @@ export const EN = {
   'Папка Team Fortress 2 не задана в настройках':
     'The Team Fortress 2 folder is not set in the settings',
   'Не удалось разобрать папку игры: {}': 'Could not read the game folder: {}',
+  'В папке нет файлов Team Fortress 2: {}. Укажите папку игры в настройках':
+    'This folder has no Team Fortress 2 files: {}. Set the game folder in Settings',
+  'Папка игры не найдена: {}. Укажите её в настройках':
+    'Game folder not found: {}. Set it in Settings',
   'В папке игры не найден tf2_misc_dir.vpk':
     'tf2_misc_dir.vpk was not found in the game folder',
   'не открыть VPK текстур: {}': 'could not open the textures VPK: {}',

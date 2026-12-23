@@ -2128,6 +2128,10 @@ class AppSession:
             from src.services.tf2_paths import TF2Paths
             _, misc_vpk, tf_dir = TF2Paths.resolve(root)
             textures_vpk = TF2Paths.resolve_textures_vpk(root)
+        except FileNotFoundError as exc:
+            logger.warning(f'папка игры: {exc}')
+            return {'error': f'В папке нет файлов Team Fortress 2: {root}. Укажите папку игры в настройках'
+                    if os.path.isdir(root) else f'Папка игры не найдена: {root}. Укажите её в настройках'}
         except Exception as exc:  # noqa: BLE001 - путь задаёт пользователь
             return {'error': f'Не удалось разобрать папку игры: {exc}'}
         if not misc_vpk:

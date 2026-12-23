@@ -86,7 +86,8 @@ def refine(piece: Piece, edge: np.ndarray) -> Tuple[Piece, np.ndarray]:
                  for i, j in zip(a.tolist(), b.tolist())]
         piece = replace(piece, position=(start[a] + start[b]) / 2, normal=unit(piece.normal[a] + piece.normal[b]),
                         uv=(piece.uv[a] + piece.uv[b]) / 2, links=links, material=piece.material[old],
-                        grown=piece.grown[old])
+                        grown=piece.grown[old],
+                        under=piece.under[old])
         parent = parent[old]
     return piece, parent
 

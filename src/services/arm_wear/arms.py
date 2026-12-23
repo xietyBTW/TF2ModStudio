@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -24,6 +24,12 @@ class Joint:
     world: np.ndarray       # 4x4 позы покоя
 
 
+class Alike(NamedTuple):
+    """Деталь рук, которая уже как у персонажа"""
+    inner: bool             # под рукавом: манжета рубашки
+    spare: float            # на сколько она толще, чем у него
+
+
 @dataclass
 class Body:
     """Один SMD модели рук. Углы треугольников подряд, как в Garment"""
@@ -40,6 +46,7 @@ class Body:
     given: List[str]                      # материалы, как они записаны в файле
     origin: np.ndarray                    # (T,) номер треугольника в файле
     bases: Mapping[str, str]              # {материал части: материал рук}
+    alike: Dict[int, Alike] = field(default_factory=dict)      # {деталь (part): ...}, см. sleeve
 
     def prop(self) -> np.ndarray:
         """Треугольники ракеты в руке солдата: она в этом же меше, но не рука"""

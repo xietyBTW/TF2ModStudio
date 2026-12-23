@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
-from typing import List, Tuple
+from typing import List, Mapping, Tuple
 
 import numpy as np
 
@@ -59,18 +59,28 @@ class Cloth:
 
 class Layers:
     """Руки персонажа: углы треугольников, нормали и где углы лежат на модели
-    рук. Одни на класс"""
+    рук. Одни на класс. `alike` - детали, где руки уже как у персонажа: ткань там
+    лежит верно сама (см. sleeve)"""
 
-    def __init__(self, position: np.ndarray, normal: np.ndarray, seat: np.ndarray, bend: Bend) -> None:
+    def __init__(self, position: np.ndarray, normal: np.ndarray, seat: np.ndarray, bend: Bend,
+                 alike: Mapping[Tuple[str, int], bool]) -> None:
+        self._alike = {bend.parts.index(p): inner for p, inner in alike.items()}
         self._tri = position.reshape(-1, 3, 3), normal.reshape(-1, 3, 3)
         self._height = bend.near(seat).height.reshape(-1, 3)
         self._bend = bend
 
-    def hide(self, cloth: Cloth) -> Tuple[Cloth, List[Tuple[str, int]]]:
-        """Уводит ткань под детали руки, что лежат снаружи. Второе - эти детали"""
-        outer, passes = self._outer(cloth)
+    def hide(self, cloth: Cloth) -> Tuple[Cloth, List[Tuple[str, int]], List[int]]:
+        """Уводит ткань под детали руки, что лежат снаружи. Второе - эти детали,
+        третье - куски ткани, что не надеты на рукав, который уже как у персонажа"""
+        part, island, below = self._known(cloth)
+        outer, passes = self._outer(part, island, below)
+        outer = np.setdiff1d(outer, list(self._alike))
+        over = [self._bend.parts[i] for i in outer]
+        sleeve = np.isin(part, [p for p, inner in self._alike.items() if not inner])
+        inner = [i for i in np.unique(cloth.island)
+                 if not (own := sleeve & (island == i)).any() or below[own].mean() > _MOSTLY]
         if not len(outer):
-            return cloth, []
+            return cloth, over, inner
 
         def under(point: np.ndarray) -> np.ndarray:
             return np.isin(self._bend.near(point).part, outer) & np.repeat(np.isin(cloth.island, passes), 3)
@@ -88,11 +98,10 @@ class Layers:
         if hidden.any() and not hidden.all():
             deep[hidden] = nearest(cloth.position[hidden], cloth.position[~hidden], 1)[1][:, 0] > _DEEP
         cloth.position = cloth.position - near.normal * (np.maximum(near.height + _MARGIN, 0.0) * hidden)[:, None]
-        return cloth.only(~deep.reshape(-1, 3).all(1)), [self._bend.parts[i] for i in outer]
+        return cloth.only(~deep.reshape(-1, 3).all(1)), over, inner
 
-    def _outer(self, cloth: Cloth) -> Tuple[np.ndarray, np.ndarray]:
-        """(детали руки, что на персонаже поверх этой ткани, куски ткани, что
-        уходят под них)"""
+    def _known(self, cloth: Cloth) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """По точкам наружной ткани: (деталь руки рядом, кусок ткани, прячет ли её персонаж)"""
         tri = [a.reshape(-1, 3, 3) for a in (cloth.worn, cloth.away, cloth.position)]
         island = np.repeat(cloth.island[:, None, None], 3, 1).astype(float)
         worn, away, position, island = samples(*tri, island)
@@ -105,7 +114,11 @@ class Layers:
         hit = along(worn[top], away[top], *self._tri, -_BELOW, _ABOVE)
         same = (self._height[hit.triangle] * hit.where).sum(1) < _SAME
         known = near.gap < _NEAR
-        part, island, under = near.part[known], island[top][known], (np.isfinite(hit.height) & same)[known]
+        return near.part[known], island[top][known], (np.isfinite(hit.height) & same)[known]
+
+    def _outer(self, part: np.ndarray, island: np.ndarray, under: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """(детали руки, что на персонаже поверх этой ткани, куски ткани, что
+        уходят под них)"""
         # Кольцо тонет в грубом пальце персонажа, но надето поверх. Под деталь
         # уходит то, что начинается за ней или спрятано целиком
         found = np.unique(island)

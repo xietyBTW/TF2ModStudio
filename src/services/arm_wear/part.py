@@ -85,7 +85,8 @@ def _only(piece: Piece, rows: np.ndarray) -> Piece:
     corner = np.repeat(rows, 3)
     return replace(piece, position=piece.position[corner], normal=piece.normal[corner], uv=piece.uv[corner],
                    links=[own for own, stays in zip(piece.links, corner) if stays],
-                   material=piece.material[rows], grown=piece.grown[rows])
+                   material=piece.material[rows], grown=piece.grown[rows],
+                   under=piece.under[rows])
 
 
 def _hands(body: Body) -> np.ndarray:

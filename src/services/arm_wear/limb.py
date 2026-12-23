@@ -32,9 +32,9 @@ class Limb:
                                         for part in ("upperarm", "lowerarm", "hand"))
         self._up, self._front = unit(np.array([shoulder - self._elbow, wrist - self._elbow]))
         self._reach = _REACH * np.linalg.norm(shoulder - self._elbow)
-        self._length = np.linalg.norm(wrist - self._elbow) - _SLICE
+        self.length = np.linalg.norm(wrist - self._elbow) - _SLICE
         cloud = self._near(cloud)
-        self._fore = _line(cloud, self._elbow, self._front, self._length)
+        self.fore = _line(cloud, self._elbow, self._front, self.length)
         # Прямая рука продолжает предплечье, а не идёт по кости плеча
         self.upper = _line(cloud, self._elbow, -self._front, np.inf)
         self.end = self._width = np.inf
@@ -47,7 +47,7 @@ class Limb:
         """{"lowerarm", "upperarm": 4x4} - чем довернуть руку персонажа `body`"""
         body = self._near(body)
         out = {}
-        for part, mine, way, far in (("lowerarm", self._fore, self._front, self._length),
+        for part, mine, way, far in (("lowerarm", self.fore, self._front, self.length),
                                      ("upperarm", self.upper, self._up, self.end)):
             theirs = _line(body, self._elbow, way, far)
             if mine and theirs:
@@ -91,12 +91,12 @@ class Limb:
 
     def plugs(self, tri: np.ndarray) -> np.ndarray:
         """Донышки: треугольники, что закрывают манжету поперёк предплечья"""
-        fore = self._fore or Line(self._elbow, self._front)
+        fore = self.fore or Line(self._elbow, self._front)
         point = tri.reshape(-1, 3)
         at = ((point - self._elbow) @ self._front).reshape(-1, 3)
         wide = np.linalg.norm(_across(point, fore), axis=1).reshape(-1, 3)
         face = unit(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))
-        return ((at > 0.0) & (at < self._length)).all(1) & (wide.min(1) < _CORE) & (np.abs(face @ fore.way) > 0.5)
+        return ((at > 0.0) & (at < self.length)).all(1) & (wide.min(1) < _CORE) & (np.abs(face @ fore.way) > 0.5)
 
     def _near(self, cloud: np.ndarray) -> np.ndarray:
         return cloud[np.linalg.norm(cloud - self._elbow, axis=1) < self._reach]

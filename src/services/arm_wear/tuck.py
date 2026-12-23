@@ -82,6 +82,15 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     reach = np.where(upper != "",
                      (_THIN * np.linalg.norm(away, axis=1)).clip(_INSIDE, _UPPER_INSIDE), _INSIDE)
     above, way = _over(point, ways, cloth, reach)
+    tri = back.reshape(-1, 3)
+    for part, how in body.alike.items():
+        # Рукав закрывает то, что надето на него, а рубашку в нём - то, что под ним.
+        # Глубже ткань и на персонаже внутри: манжеты нижней кромкой утоплены в рукав
+        rows, worn = np.unique(tri[body.part == part]), np.flatnonzero(piece.under == how.inner)
+        hit, way[rows] = _over(point[rows], [w[rows] for w in ways], [c[worn] for c in cloth], np.full(len(rows), how.spare))
+        hit = hit._replace(triangle=worn[hit.triangle] if len(worn) else hit.triangle)
+        for whole, own in zip(above, hit):
+            whole[rows] = own
     depth = above.height
     covered = np.isfinite(depth)
     order = list(body.joints)
@@ -90,11 +99,12 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     together = _together(own, cloth_links, body.joints)
     opening = _opening(point, depth)
     together = np.maximum(together, np.clip(_TIGHT + 0.5 - depth, 0.0, 1.0))
-    tri = back.reshape(-1, 3)
     # Перчатка, в которую уходит рукав, остаётся как есть
     over = body.prop() | np.isin(body.part, [part for path, part in piece.over if path == body.path])
-    bare = np.ones(len(point), bool)
+    bare, rough = np.ones((2, len(point)), bool)
     bare[tri[over]] = False
+    # Рукав, что уже как у персонажа, лежит под вещью сам: глубже он сужался перед манжетой
+    rough[tri[np.isin(body.part, list(body.alike))]] = False
     # Кисть под свободной манжетой, что держится за предплечье, гнётся сама по себе
     covered &= (together > 0.5) & bare
     if not covered.any():
@@ -110,7 +120,7 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
         deep[loose] = nearest(point[loose], point[covered], 1)[1][:, 0] < _EDGE
     # Чем дальше от кромки, тем глубже: запас на то, что рука и ткань гнутся
     # не совсем одинаково
-    wanted = _MARGIN + _TAPER * np.minimum(inside, _EDGE)
+    wanted = np.where(rough, _MARGIN + _TAPER * np.minimum(inside, _EDGE), _MARGIN / 2)
     sink = np.zeros_like(point)
     low = np.flatnonzero(covered & (depth < wanted))
     sink[low] = np.array(ways)[way[low], low] * (depth[low] - wanted[low])[:, None]
@@ -124,9 +134,9 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     size = np.linalg.norm(sink[under], axis=1)
     more = (_even(size, point[under]).clip(0.0, _THIN * np.linalg.norm(away[under], axis=1)) - size).clip(0.0)
     # К оси, а не по нормали: у раструба перчатки соседние нормали смотрят в разные стороны
-    sink[under] -= unit(away[under]) * (more * (2.0 * opening[under] - _TIGHT).clip(0.0, 1.0))[:, None]
-    _spread(sink, point, covered, share)
-    _smooth(sink, point, np.flatnonzero((share > 0.0) & ~deep))
+    sink[under] -= unit(away[under]) * (more * rough[under] * (2.0 * opening[under] - _TIGHT).clip(0.0, 1.0))[:, None]
+    _spread(sink, point, covered, share * rough)
+    _smooth(sink, point, np.flatnonzero((share > 0.0) & ~deep & rough))
     keep = over | ~deep[tri].all(1)
     sink[still] = 0.0
     _press(sink, point, tri[keep & covered[tri].all(1) & ~still[tri].any(1)], away, cloth)
@@ -154,7 +164,7 @@ def _open(piece: Piece) -> Piece:
         return piece
     corner = np.flatnonzero(np.repeat(~plug, 3))
     return replace(piece, position=piece.position[corner], normal=piece.normal[corner],
-                   links=[piece.links[c] for c in corner])
+                   links=[piece.links[c] for c in corner], under=piece.under[~plug])
 
 
 def _near_shoulder(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Joint]) -> np.ndarray:

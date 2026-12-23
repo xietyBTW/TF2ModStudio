@@ -502,10 +502,12 @@ def test_cloth_follows_the_sleeve_and_not_the_skin_below(tmp_path):
 def _gloved(path):
     """Рука инженера: перчатка с раструбом поверх кожи. И такой же персонаж"""
     body = _arm(path, (1.5, 0.0, 19.0, "skin", _owner), (2.5, 14.0, 30.0, "glove", lambda x: max(_owner(x), _FOREARM)))
-    skin, glove = _garment(1.5, 0, 19), _garment(2.5, 14, 30)
-    player = replace(skin, **{name: np.concatenate([getattr(skin, name), getattr(glove, name)])
-                              for name in ("position", "normal", "uv", "bone", "weight", "material")})
-    return body, fit.Skin(player, [body])
+    return body, fit.Skin(_joined(_garment(1.5, 0, 19), _garment(2.5, 14, 30)), [body])
+
+
+def _joined(*cloths):
+    return replace(cloths[0], **{name: np.concatenate([getattr(c, name) for c in cloths])
+                                 for name in ("position", "normal", "uv", "bone", "weight", "material")})
 
 
 def test_sleeve_goes_inside_the_glove(tmp_path):
@@ -519,6 +521,61 @@ def test_sleeve_goes_inside_the_glove(tmp_path):
     at = body.position[np.repeat(glove, 3)]
     assert keep[glove].all() and np.linalg.norm(at[:, 1:], axis=1).min() > 2.4
     assert not keep[~glove & (np.abs(body.position.reshape(-1, 3, 3)[:, :, 0] - 10) < 3).all(1)].any()
+
+
+def _suited(path):
+    """Рука шпиона: пиджак уже и короче, чем на персонаже, из него видна рубашка"""
+    body = _arm(path, (2.0, 0.0, 18.0, "spy_hands_red", _owner), (1.8, 12.0, 18.8, "spy_hands_red", _owner),
+                (1.2, 17.0, 30.0, "spy_hands_red", _owner))
+    player = _joined(_garment(3.0, 0, 19), _garment(2.7, 13, 19.8), _garment(1.2, 17, 30))
+    return body, fit.Skin(player, [body])
+
+
+def _jacket(body):
+    """(место вдоль руки, радиус) углов пиджака на предплечье"""
+    own = np.repeat(np.isin(body.part, [p for p, how in body.alike.items() if not how.inner]), 3)
+    return body.position[own][:, 0], np.linalg.norm(body.position[own][:, 1:], axis=1)
+
+
+def test_narrow_sleeve_gets_the_shape_it_has_on_the_player(tmp_path):
+    body, _skin = _suited(tmp_path / "arm.smd")
+    at, radius = _jacket(body)
+    assert at.max() == pytest.approx(19.0, abs=0.1)
+    assert radius.min() > 2.85 and radius.max() < 3.2
+    thick = np.linalg.norm(body.position[:, 1:], axis=1)
+    assert thick[body.position[:, 0] < 10].max() == pytest.approx(2.0)      # плечо и сама кисть прежние
+    assert thick[body.position[:, 0] > 21].max() == pytest.approx(1.2)
+
+
+def test_cuff_under_the_jacket_comes_out_of_it_as_on_the_player(tmp_path):
+    body, skin = _suited(tmp_path / "arm.smd")
+    piece = skin.seat(_garment(2.85, 15, 20.5))
+    assert piece.under.all()
+    assert np.linalg.norm(piece.position[:, 1:], axis=1) == pytest.approx(2.85, abs=0.05)
+    tuck.refine(body, piece)
+    before = _jacket(body)
+    tuck.tuck(body, piece)
+    assert np.array_equal(before, _jacket(body))
+
+
+def test_cuff_over_the_jacket_does_not_squeeze_it(tmp_path):
+    body, skin = _suited(tmp_path / "arm.smd")
+    piece = skin.seat(_garment(3.1, 16, 19.5))
+    assert not piece.under.any()
+    tuck.refine(body, piece)
+    keep = np.repeat(tuck.tuck(body, piece), 3)[np.repeat(
+        np.isin(body.part, [p for p, how in body.alike.items() if not how.inner]), 3)]
+    at, radius = _jacket(body)
+    assert radius[keep & (at > 16.1)].max() < 3.1
+    assert radius[at < 15.9].min() > 2.85
+
+
+def test_arms_without_a_sleeve_are_not_widened(tmp_path):
+    """Своя модель рук с материалом шпиона бывает и без пиджака"""
+    body = _arm(tmp_path / "arm.smd", (1.2, 17.0, 30.0, "spy_hands_red", _owner), (1.5, 0.0, 9.0, "spy_hands_red", _owner))
+    before = body.position.copy()
+    fit.Skin(_garment(3.0, 0, 19), [body])
+    assert np.array_equal(before, body.position)
 
 
 def test_ring_sunk_in_a_rough_finger_stays_on(tmp_path):

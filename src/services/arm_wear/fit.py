@@ -16,6 +16,7 @@ from typing import List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from src.services.arm_wear import sleeve
 from src.services.arm_wear.arms import Body, Links, dense
 from src.services.arm_wear.bend import FINGERS, Bend
 from src.services.arm_wear.cuff import Cuff
@@ -47,6 +48,11 @@ class Piece:
     limbs: Mapping[str, Limb] = field(default_factory=dict)     # {сторона: рука}
     grown: Optional[np.ndarray] = None     # какие треугольники - продолжение рукава (tail)
     joined: Optional[np.ndarray] = None    # точки, где кожа вещи срослась с родной (graft)
+    under: Optional[np.ndarray] = None     # какие треугольники не надеты на рукав из Body.alike
+
+    def __post_init__(self) -> None:
+        if self.under is None:
+            self.under = np.zeros(len(self.material), bool)
 
 
 def _axis_orders() -> np.ndarray:
@@ -104,6 +110,11 @@ class Skin:
         for side in "lr":
             self._hold_palm(player, arm, side)
         self._limbs = {side: limb for side in "lr" if (limb := self._hold_limb(player, arm, side))}
+        if any(name.lower() in sleeve.SHORT for b in bodies for name in b.material):
+            corner, weight = self.on_arm(player.bone, player.weight)
+            seat = self._move(player.position[corner], player.normal[corner], player.bone[corner], weight)
+            for limb in self._limbs.values():
+                sleeve.widen(bodies, limb, (*seat, player.uv[corner]))
         self._cuff = Cuff(bodies, self.joints, self._limbs)
         self._bend = Bend(bodies)
         self._layers = self._player_layers(player)
@@ -146,7 +157,8 @@ class Skin:
         corner, weight = self.on_arm(player.bone, player.weight)
         position, normal = player.position[corner], player.normal[corner]
         seat, seat_normal = self._move(position, normal, player.bone[corner], weight)
-        return Layers(position, normal, seat + self._bulge(seat, seat_normal), self._bend)
+        alike = {(b.path, part): how.inner for b in self.bodies for part, how in b.alike.items()}
+        return Layers(position, normal, seat + self._bulge(seat, seat_normal), self._bend, alike)
 
     def _bulge(self, point: np.ndarray, normal: np.ndarray) -> np.ndarray:
         """На сколько руки толще персонажа вокруг каждой его точки. Без этого не
@@ -209,13 +221,14 @@ class Skin:
         kept = np.repeat(whole, 3)
         cloth = self._cuff.reach(cloth.only(whole), side[kept])
         tail = self._tail.grow(cloth, side[kept], torn[kept])
-        cloth, over = self._layers.hide(cloth)
+        cloth, over, under = self._layers.hide(cloth)
         if not len(cloth.position):
             return None
         own = len(cloth.material)
         cloth = cloth.join(tail.only(attached(tail, cloth)))
         return Piece(cloth.position, cloth.normal, cloth.uv, self._bend.follow(cloth.position, cloth.weight),
-                     cloth.material, over, self._limbs, np.arange(len(cloth.material)) >= own)
+                     cloth.material, over, self._limbs, np.arange(len(cloth.material)) >= own,
+                     under=np.isin(cloth.island, under))
 
     def _side(self, own: np.ndarray) -> np.ndarray:
         """На какой руке угол, пусто - на кисти"""

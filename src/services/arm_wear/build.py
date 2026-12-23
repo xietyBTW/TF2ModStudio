@@ -75,6 +75,8 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
         own = {len(cloth.materials) + i: s.name for i, s in enumerate(skins)}
         pieces.append(piece)
         names.append([*(table.get(m, "") for m in cloth.materials), *own.values()])
+    if not pieces:
+        return Dressed({}, {}, set())
     keep = [np.ones(len(b.material), bool) for b in bodies]
     extra: List[List[str]] = [[] for _ in bodies]
     # Сначала чистка под каждой вещью, потом ткань: вещи друг друга не прячут,

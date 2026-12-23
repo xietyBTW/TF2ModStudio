@@ -95,21 +95,8 @@ class Relief:
 def _still(image: str, name: str, size, fmt: str, options: dict, stock, out: Path) -> None:
     png = out / f"{name}_relief.png"
     try:
-        _picture(image, png, size)
+        TextureService.process_image(image, str(png), size)
         if TextureService.write_normal_vtf(png, out, name, fmt, options, stock) is None:
             raise RuntimeError('VTF не записан')
     finally:
         png.unlink(missing_ok=True)
-
-
-def _picture(image: str, png: Path, size) -> None:
-    """Картинка карточки в PNG размера текстуры: своей бывает и готовый VTF"""
-    if not str(image).lower().endswith('.vtf'):
-        TextureService.process_image(image, str(png), size)
-        return
-    from PIL import Image
-
-    rgba = normal_map.rgba_from_vtf(Path(image).read_bytes())
-    if rgba is None:
-        raise ValueError('VTF не читается')
-    Image.fromarray(normal_map.fit(rgba, size[0], size[1], Image.LANCZOS), 'RGBA').save(png)

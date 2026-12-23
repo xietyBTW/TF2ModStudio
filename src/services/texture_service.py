@@ -4,6 +4,7 @@ from typing import List, Tuple, Optional
 from PIL import Image, ImageOps
 from src.shared.exceptions import VTFCreationError
 from src.shared.logging_config import get_logger
+from src.services import vtf_image  # noqa: F401  - Pillow читает и VTF
 from src.services import vtf_writer
 from src.services.vtflib_wrapper import VTFLib, VTFImageFormat, VTFImageFlags
 

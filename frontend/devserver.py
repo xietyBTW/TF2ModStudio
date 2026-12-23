@@ -269,6 +269,10 @@ class Handler(SimpleHTTPRequestHandler):
         ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         if "opaque=1" in self.path:
             data, ctype = _drop_alpha(path), "image/png"
+        elif path.suffix.lower() == ".vtf":
+            # Готовый VTF на карточке: браузер его не знает
+            from src.services.vtf_preview_service import vtf_bytes_to_png_bytes
+            data, ctype = vtf_bytes_to_png_bytes(path.read_bytes()) or b"", "image/png"
         else:
             data = path.read_bytes()
         self.send_response(200)

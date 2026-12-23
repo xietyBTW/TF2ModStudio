@@ -21,6 +21,7 @@ import threading
 from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
+from src.services import vtf_image  # noqa: F401  - Pillow читает и VTF
 from src.app.bodygroups_editor import BodygroupsEditor
 from src.app.arm_wear_editor import ArmWearEditor
 from src.app.charms_editor import CharmsEditor

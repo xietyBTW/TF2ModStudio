@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
-from pathlib import Path
 
 from PIL import Image
 
+from src.services import vtf_image  # noqa: F401  - Pillow читает и VTF
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -26,16 +26,10 @@ def trouble(path: str) -> str:
 
 @lru_cache(maxsize=64)
 def _read(path: str, _changed: int, _size: int) -> str:
-    from src.services.vtf_preview_service import vtf_bytes_to_png_bytes
-
     try:
-        if path.lower().endswith('.vtf'):
-            if vtf_bytes_to_png_bytes(Path(path).read_bytes()):
-                return ''
-        else:
-            with Image.open(path) as img:
-                img.load()
-            return ''
+        with Image.open(path) as img:
+            img.load()
+        return ''
     # Pillow на битом файле бросает что угодно: OSError, ValueError, SyntaxError
     except Exception as exc:                                 # noqa: BLE001
         logger.warning(f'картинка {path}: {exc}')

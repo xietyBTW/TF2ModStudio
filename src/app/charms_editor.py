@@ -101,8 +101,6 @@ class CharmsEditor:
 
         from PIL import Image
 
-        from src.services.vtf_preview_service import vtf_bytes_to_png
-
         try:
             raw = Path(path).read_bytes()
         except OSError:
@@ -110,8 +108,6 @@ class CharmsEditor:
         out = (Path(tempfile.gettempdir()) / 'tf2sg_uploads'
                / f'charm_{hashlib.sha1(raw).hexdigest()[:12]}.png')
         out.parent.mkdir(parents=True, exist_ok=True)
-        if path.lower().endswith('.vtf'):
-            return vtf_bytes_to_png(raw, str(out)) or ''
         try:
             with Image.open(path) as img:
                 img.convert('RGBA').save(out)

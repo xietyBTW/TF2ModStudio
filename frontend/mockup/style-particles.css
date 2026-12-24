@@ -491,6 +491,9 @@
 /* Длинное меню (готовые эффекты VMT) не должно уходить за край окна */
 .ctx { max-height: calc(100vh - 16px); overflow-y: auto; }
 .ctx__head { padding: 12px 14px 6px; color: var(--accent); }
+.ctx__dot { display: inline-block; margin-right: 9px; }
+.ctx .is-checked { color: var(--accent); }
+.ctx__keys { float: right; margin-left: 24px; font-size: 11px; color: var(--ink-mute); }
 /* Пункт с подменю: стрелка у правого края, раскрытый подсвечен, пока
    открыто его подменю */
 .ctx__more { display: flex; justify-content: space-between; gap: 16px; }

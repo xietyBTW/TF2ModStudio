@@ -314,17 +314,19 @@ class VTFLib:
             return None
 
     @classmethod
-    def create_cubemap_vtf(cls, faces_rgba8888, size: int, output_file: str) -> None:
-        """Кубмапа RGBA8888 из шести граней (+X −X +Y −Y +Z −Z), без мипмапов.
+    def create_cubemap_vtf(cls, faces, size: int, output_file: str,
+                           fmt: int = VTFImageFormat.RGBA8888) -> None:
+        """Кубмапа из шести граней в самом формате `fmt` (+X −X +Y −Y +Z −Z), без мипмапов.
         Нужна своя ровная кубмапа блеска Killstreak (sheen_patterns)
 
         Седьмая грань - сферическая карта (копия первой): TF2 читает VTF до
         7.4, где у кубмапы всегда 7 граней. Шесть граней с startFrame
         0xFFFF - соглашение одной VTFLib, игра такой файл читает мимо данных
         и блеск выходит чёрным"""
-        if len(faces_rgba8888) != 6:
+        if len(faces) != 6:
             raise ValueError("cubemap needs 6 faces")
-        faces_rgba8888 = list(faces_rgba8888) + [faces_rgba8888[0]]
+        faces = list(faces) + [faces[0]]
+        texel = 8 if fmt == VTFImageFormat.RGBA16161616F else 4
         with cls._lock:
             cls.initialize()
             dll = cls._load()
@@ -335,12 +337,12 @@ class VTFLib:
                 if not dll.vlBindImage(img_id.value):
                     raise RuntimeError(cls._last_error())
                 if not dll.vlImageCreate(c_uint(size), c_uint(size), c_uint(1), c_uint(7), c_uint(1),
-                                         c_int(VTFImageFormat.RGBA8888), c_int(0), c_int(0), c_int(1)):
+                                         c_int(fmt), c_int(0), c_int(0), c_int(1)):
                     raise RuntimeError(cls._last_error())
                 dll.vlImageSetFlags(c_uint(VTFImageFlags.ENVMAP | VTFImageFlags.CLAMPS | VTFImageFlags.CLAMPT
                                            | VTFImageFlags.NOMIP | VTFImageFlags.NOLOD))
-                for face, data in enumerate(faces_rgba8888):
-                    if len(data) != size * size * 4:
+                for face, data in enumerate(faces):
+                    if len(data) != size * size * texel:
                         raise ValueError("Face size mismatch")
                     buf = (c_ubyte * len(data)).from_buffer_copy(data)
                     dll.vlImageSetData(c_uint(0), c_uint(face), c_uint(0), c_uint(0), buf)

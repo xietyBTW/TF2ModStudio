@@ -10,7 +10,9 @@ import numpy as np
 from src.services import sheen_builder as sb
 from src.services import sheen_library as sl
 from src.services import sheen_patterns as sp
+from src.services import sheen_palette
 from src.services import vmt_effects as fx
+from src.services.sheen_layers import picture
 
 STOCK = '''"VertexLitGeneric"
 {
@@ -63,7 +65,7 @@ class SpecTests(unittest.TestCase):
 
     def test_every_preset_renders_with_blank_first_frame(self):
         for key, preset in sb.PRESETS.items():
-            frames = sb.render(preset["spec"], 40, 3.0)
+            frames = sb.render(preset["spec"], 40, 3.0, palette=sheen_palette.classify(preset["spec"]))
             self.assertEqual(len(frames), 40, key)
             self.assertEqual(frames[0][..., :3].max(), 0, key)
             self.assertGreater(max(f[..., 0].max() for f in frames), 150, key)
@@ -82,6 +84,9 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(sb.render(spec, 26, 3.0)[1].shape[:2], (256, 1024))
         self.assertEqual(sb.clean_spec({"layers": [], "quality": "ultra"})["quality"], "medium")
         self.assertEqual(sb.mod_bytes(61, 3.0, "medium"), 61 * 128 * 512 // 2)
+        # Смешанная запись - без сжатия, пока это не слишком много
+        self.assertEqual(sb.mod_bytes(61, 3.0, "medium", "mixed"), 61 * 128 * 512 * 3)
+        self.assertEqual(sb.mod_bytes(61, 3.0, "high", "mixed"), 61 * 256 * 1024 // 2)
 
     def test_layer_time_window(self):
         spec = {"layers": [sb.new_layer("flash") | {"start": 0.5, "end": 1.0, "grain": 0}]}
@@ -94,7 +99,7 @@ class SpecTests(unittest.TestCase):
         spec = sb.clean_spec({"layers": [sb.new_layer("sparkle") | {"size": 0.2, "star": 0, "life": 1}]})
         layer = sb._Layer(spec["layers"][0], 128, 512, 4.0)
         layer.pos, layer.birth = np.array([[2.0, 0.5]]), np.array([0.0])
-        ys, xs = np.nonzero(layer._sparkles(0.5) > 0.25)
+        ys, xs = np.nonzero(layer.draw(0.5) > 0.25)
         width, height = np.ptp(xs) + 1, np.ptp(ys) + 1
         # Маска 128×512 на оружии 4:1 - точка маски квадратная, искра тоже
         self.assertAlmostEqual(width / height, 1.0, delta=0.35)
@@ -234,8 +239,8 @@ class PreviewTests(unittest.TestCase):
             path = Path(tmp) / "big.png"
             Image.new("RGBA", (3000, 2000), (255, 255, 255, 255)).save(path)
             st = path.stat()
-            src = sb._source(str(path), st.st_mtime_ns, st.st_size)
-            self.assertLessEqual(src.width * src.height, sb._SOURCE_PIXELS * 1.01)
+            src = picture.source(str(path), st.st_mtime_ns, st.st_size)
+            self.assertLessEqual(src.width * src.height, picture._SOURCE_PIXELS * 1.01)
             self.assertAlmostEqual(src.width / src.height, 1.5, delta=0.01)
 
 

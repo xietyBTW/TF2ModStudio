@@ -23,8 +23,22 @@ from src.shared.file_utils import write_bytes_atomic
 
 #: Свой узор: u + 8 hex
 ID_RE = re.compile(r'^u[0-9a-f]{8}$')
-#: Готовый узор (шаблон конструктора) в эффекте: `p_<ключ PRESETS>`
-PRESET_PREFIX = "p_"
+#: Готовый узор (шаблон конструктора) в эффекте: `p_<ключ PRESETS>` красит
+#: эффект, `c_<ключ>` - цвета его слоёв, как у своего узора
+PRESET_RE = re.compile(r'^[pc]_([a-z0-9]+)$')
+
+
+def preset_id(key: str) -> str:
+    """Значение «Узора» у готового: по нему видно, чьи у него цвета"""
+    white = all(layer["fill"] == "solid" and layer["color"] == "#ffffff"
+                for layer in PRESETS[key]["spec"]["layers"])
+    return ("p_" if white else "c_") + key
+
+
+def painted(pattern_id: str) -> bool:
+    """Цвета узора - в его слоях, оттенок эффекта ему не нужен"""
+    text = str(pattern_id or "")
+    return bool(ID_RE.match(text)) or text.startswith("c_")
 
 
 def list_patterns() -> List[dict]:
@@ -37,25 +51,26 @@ def list_patterns() -> List[dict]:
             continue
         if ID_RE.match(path.stem):
             out.append({"id": path.stem, "name": str(data.get("name") or path.stem),
-                        "length": float(data.get("length") or 2.5)})
-    return sorted(out, key=lambda p: p["name"].lower())
+                        "length": float(data.get("length") or 2.5), "fav": data.get("fav") is True})
+    return sorted(out, key=lambda p: (not p["fav"], p["name"].lower()))
 
 
 def is_pattern(pattern_id: str) -> bool:
     """Узор конструктора: свой (u + 8 hex) или готовый шаблон (p_<ключ>)"""
     text = str(pattern_id or "")
-    return bool(ID_RE.match(text)) or (text.startswith(PRESET_PREFIX)
-                                       and text[len(PRESET_PREFIX):] in PRESETS)
+    ready = PRESET_RE.match(text)
+    return bool(ID_RE.match(text)) or bool(ready and ready.group(1) in PRESETS)
 
 
 def load(pattern_id: str, deleted: bool = False) -> Optional[dict]:
     """Узор по id. `deleted` - искать и среди удалённых: сборка работы, где
     узор ещё стоит, не должна падать из-за того, что его убрали из списка.
-    Шаблон (`p_<ключ>`) - из PRESETS: готовые узоры эффекта рисует тот же код
+    Готовый - из PRESETS: готовые узоры эффекта рисует тот же код
     """
     text = str(pattern_id or "")
-    if is_pattern(text) and text.startswith(PRESET_PREFIX):
-        preset = PRESETS[text[len(PRESET_PREFIX):]]
+    ready = PRESET_RE.match(text)
+    if ready and ready.group(1) in PRESETS:
+        preset = PRESETS[ready.group(1)]
         return {"id": text, "name": preset["label"][0], "length": 2.5,
                 "spec": clean_spec(preset["spec"])}
     if not ID_RE.match(text):
@@ -102,11 +117,47 @@ def save(pattern_id: Optional[str], name: str, spec: dict, length: float) -> str
             layer["image"] = f"images/{target.name}"
         elif src and folder in src.parents:
             layer["image"] = src.relative_to(folder).as_posix()
-    data = {"name": (name or "").strip()[:60] or "Мой узор", "length": float(length or 2.5),
-            "spec": spec}
-    write_bytes_atomic(folder / f"{pattern_id}.json",
-                       json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
+    data = {**_raw(pattern_id), "name": (name or "").strip()[:60] or "Мой узор",
+            "length": float(length or 2.5), "spec": spec}
+    _write(pattern_id, data)
     return pattern_id
+
+
+def _raw(pattern_id: str) -> dict:
+    """Файл своего узора как есть, пусто - его нет"""
+    try:
+        data = json.loads((library_dir() / f"{pattern_id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(pattern_id: str, data: dict) -> None:
+    write_bytes_atomic(library_dir() / f"{pattern_id}.json",
+                       json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
+
+
+def update(pattern_id: str, name: Optional[str] = None, fav: Optional[bool] = None) -> bool:
+    """Имя и отметка «избранный» без правки самого узора"""
+    data = _raw(pattern_id) if ID_RE.match(str(pattern_id or "")) else {}
+    if not data:
+        return False
+    if name is not None:
+        data["name"] = str(name).strip()[:60] or data.get("name")
+    if fav is not None:
+        data["fav"] = bool(fav)
+    _write(pattern_id, data)
+    return True
+
+
+def duplicate(pattern_id: str, name: str) -> Optional[str]:
+    """Копия своего узора под новым id, None - узора нет"""
+    data = _raw(pattern_id) if ID_RE.match(str(pattern_id or "")) else {}
+    if not data:
+        return None
+    copy = "u" + secrets.token_hex(4)
+    _write(copy, {**data, "name": str(name).strip()[:60] or data.get("name"), "fav": False})
+    return copy
 
 
 def delete(pattern_id: str) -> bool:

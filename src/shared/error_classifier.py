@@ -43,6 +43,17 @@ _RULES: List[Tuple[Callable, str, str, str, str]] = [
         ),
     ),
 
+    # Узор блеска удалили из списка, а материал на него ещё ссылается
+    (
+        lambda m: "sheen pattern" in m and "not found" in m,
+        "Узор блеска удалён",
+        "Материал ссылается на свой узор блеска, которого больше нет в списке. "
+        "Откройте VMT > «Эффекты» > «Блеск киллстрика» и выберите другой узор.",
+        "The sheen pattern was deleted",
+        "The material uses a sheen pattern that is no longer in the list. "
+        "Open VMT > Effects > Killstreak sheen and pick another pattern.",
+    ),
+
     # Путь к TF2 не настроен
     (
         lambda m: any(x in m for x in [

@@ -102,13 +102,13 @@ def _color_fields(label: Tuple[str, str]) -> List[dict]:
 def _sheen_presets() -> List[Tuple[str, str, str]]:
     """Готовые узоры блеска = шаблоны конструктора: (значение, ru, en)"""
     from src.services.sheen_builder import PRESETS
-    from src.services.sheen_library import PRESET_PREFIX
-    return [(PRESET_PREFIX + k, *p["label"]) for k, p in PRESETS.items()]
+    from src.services.sheen_library import preset_id
+    return [(preset_id(k), *p["label"]) for k, p in PRESETS.items()]
 
 
 #: Значения «Узора», при которых цвет задаёт эффект: игра и готовые узоры.
 #: Свой узор красят его слои, и цвет эффекта ему не нужен (он белый)
-_SHEEN_TINTED = ["game", *[v for v, _ru, _en in _sheen_presets()]]
+_SHEEN_TINTED = ["game", *[v for v, _ru, _en in _sheen_presets() if v.startswith("p_")]]
 
 
 def _tinted(field: dict) -> dict:
@@ -327,11 +327,11 @@ def values(key: str, text: str) -> Dict[str, object]:
         custom = sheen_patterns.parse_custom(mask)
         if own:
             # Старый готовый узор - тот же вид из шаблонов конструктора
-            out["pattern"] = sheen_library.PRESET_PREFIX + sheen_patterns.LEGACY_PRESETS[own[0]]
+            out["pattern"] = sheen_library.preset_id(sheen_patterns.LEGACY_PRESETS[own[0]])
             out["length"] = round((own[1] - 1) / sheen_patterns.FPS * 2) / 2
         elif custom:
             out["pattern"] = custom[0]
-            if sheen_library.ID_RE.match(custom[0]):
+            if sheen_library.painted(custom[0]):
                 out["color"] = "#ffffff"        # оттенок своего узора - служебный
             elif sheen_patterns.darkened(mask):
                 out["dark"] = "on"
@@ -521,18 +521,17 @@ def _sheen(vals: Dict[str, object], text: str, bounds: Optional[dict],
     from src.services import sheen_builder, sheen_library, sheen_palette, sheen_patterns
 
     pattern = str(vals.get("pattern") or "game")
-    # Свой узор красят его слои: гамму (тёплая с белым или холодная с
-    # чёрным) выбирают их цвета, оттенок эффекта - по ней, радуги нет
-    painted = bool(sheen_library.ID_RE.match(pattern))
-    palette = sheen_palette.palette_of(pattern) if painted else None
-    # Чёрный: оттенок без красного на маске в красном канале (darkened)
-    dark = not game_tint and (palette == sheen_palette.COLD if painted
-                              else vals.get("dark") == "on" and sheen_library.is_pattern(pattern))
+    # Свой узор красят его слои, оттенок эффекта - служебный, радуги нет
+    painted = sheen_library.painted(pattern)
+    dark = (vals.get("dark") == "on" and sheen_library.is_pattern(pattern)
+            and not (painted or game_tint))
+    palette = sheen_palette.COLD if dark else sheen_palette.WARM
+    if painted and not game_tint:
+        palette = sheen_palette.palette_of(pattern) or palette
     bright = _num(vals.get("bright"), 0.3, 3, 1)
     rainbow = vals.get("color_mode") == "rainbow" and not (painted or dark or game_tint)
     # Шейдер берёт цвет линейным: цвет палитры переводим, иначе он бледнее
-    tint = (sheen_palette.tint(sheen_palette.COLD if dark else sheen_palette.WARM, bright)
-            if dark or rainbow or painted
+    tint = (sheen_palette.tint(palette, bright) if dark or rainbow or painted
             else tuple(_to_linear(c) * bright for c in _from_hex(vals.get("color"))))
 
     out = _drop_keys(_strip_marked_proxies(text, _SHEEN_MARK), MARK + "sheen")
@@ -555,11 +554,11 @@ def _sheen(vals: Dict[str, object], text: str, bounds: Optional[dict],
             return {"error": "Такого своего узора больше нет. Выберите другой."}
         own = True
         # Длина своего узора - из конструктора, у готового - из формы
-        length = data["length"] if painted else vals.get("length")
+        length = data["length"] if sheen_library.ID_RE.match(pattern) else vals.get("length")
         frames = sheen_patterns.frames_for(_num(length, 1, 8, 2.5))
         aspect = stencil["aspect"] if stencil else sheen_builder.DEFAULT_ASPECT
         keys.append(("$sheenmapmask", sheen_patterns.custom_name(
-            pattern, aspect, frames, rotate, dark, game_tint)))
+            pattern, aspect, frames, rotate, palette, game_tint)))
     elif (sheen_patterns.parse(_value(out, "$sheenmapmask") or "")
           or sheen_patterns.parse_custom(_value(out, "$sheenmapmask") or "")):
         # Назад к маске материала (у мода она могла быть своя), иначе стоковая

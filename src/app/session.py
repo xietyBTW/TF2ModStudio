@@ -34,6 +34,7 @@ from src.app.paintkit_editor import PaintkitEditor
 from src.app.parts_editor import PartsEditor
 from src.app.relief import ReliefEditor
 from src.app.sheen_editor import SheenEditor
+from src.app.sheen_view import SheenView
 from src.app.particles_editor import ParticlesEditor
 from src.app.sounds_editor import SoundsEditor
 from src.app.texture_animation import TextureAnimations, model_gifs_on
@@ -215,6 +216,7 @@ class AppSession:
         self._diag = None
         #: Блеск Killstreak: маска на модели и превью конструктора узора
         self.sheen = SheenEditor(self)
+        self.sheen3d = SheenView(self)
         self.relief = ReliefEditor(self)
         #: War Paint показанного оружия
         self.paintkits = PaintkitEditor(self)

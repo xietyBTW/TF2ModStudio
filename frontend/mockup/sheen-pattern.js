@@ -4,15 +4,14 @@
  * решает, что перерисовать. Проверяется в Node
  */
 
+import { COLOUR_KEYS, MIN_SPAN, cuts } from './sheen-tools.js';
+
 const HISTORY_MAX = 80;
 //: Пауза после правки, прежде чем она встанет в историю: протяжка ползунка -
 //: один шаг отмены, а не сотня
 const COMMIT_DELAY = 350;
 //: Откуда начать ещё один слой того же вида: ровно поверх прежнего его не видно
 const STARTS = [0, 0.2, 0.4, 0.6, 0.1, 0.3, 0.5, 0.7];
-//: Чем задан цвет слоя (sheen_builder._COMMON)
-const COLOUR_KEYS = ['fill', 'color', 'stops', 'gangle'];
-const cuts = (layer) => layer.blend === 'mask' || layer.blend === 'cut';
 
 /** Поля слоя для картинки. Гифка идёт весь проход: бегущая полоса открывала
  *  бы её кусками */
@@ -22,23 +21,55 @@ export const pictureFields = (image) => (
 export class SheenPattern {
   /**
    * `schema` - ответ sheenBuilderSchema, `fields` - id, name, layers, length,
-   * quality. layers[0] - верхний слой. selected - выбранный, solo - «только
-   * этот в превью» (-1 - все), needs - какие гаммы просят слои, moving - где
-   * картинка живая (оба приходят с кадрами от Python)
+   * quality, finish. layers[0] - верхний слой. selected - выбранный, solo -
+   * «только этот в превью» (-1 - все), was - показать узор до правок,
+   * moving - где картинка живая (приходит с кадрами от Python)
    */
   constructor(schema, fields) {
     this.types = Object.fromEntries(schema.types.map((x) => [x.id, x]));
     this.maxLayers = schema.max_layers;
-    Object.assign(this, { selected: 0, solo: -1, needs: [], moving: [] }, fields);
+    this.plainFinish = Object.fromEntries((schema.finish || []).map((f) => [f.key, f.default]));
     this.onHistory = () => {};
-    this._history = [this._snap()];
-    this._at = 0;
     this._timer = null;
-    this._saved = this.name + this._snap();
+    this.open(fields);
   }
 
+  /** Другой узор в том же окне: история начинается заново. `saved` - он уже
+   *  лежит в списке таким, какой есть */
+  open(fields, saved = true) {
+    clearTimeout(this._timer);
+    Object.assign(this, { selected: 0, solo: -1, was: false, moving: [], sizes: [] }, fields);
+    this.finish = { ...this.plainFinish, ...fields.finish };
+    this._history = [this._snap()];
+    this._at = 0;
+    this._first = this._history[0];
+    this._saved = saved ? this.shot() : '';
+    this.onHistory();
+  }
+
+  /** Имя и содержимое на сейчас: с ними сравнивают сохранённое */
+  shot() { return this.name + this._snap(); }
+
+  /** Сохранён под этим id таким, каким был в `shot` */
+  markSaved(id, shot) {
+    this.id = id;
+    this._saved = shot;
+  }
+
+  /** Имя сменили в списке: это не правка узора */
+  rename(name) {
+    const clean = !this.dirty;
+    this.name = name;
+    if (clean) this._saved = this.shot();
+    this.onHistory();
+  }
+
+  /** Из списка его удалили: сохранение заведёт новый */
+  detach() { this.id = ''; this._saved = ''; }
+
   _snap() {
-    return JSON.stringify({ layers: this.layers, length: this.length, quality: this.quality });
+    return JSON.stringify({ layers: this.layers, length: this.length, quality: this.quality,
+                            finish: this.finish });
   }
 
   get full() { return this.layers.length >= this.maxLayers; }
@@ -46,12 +77,13 @@ export class SheenPattern {
   get canUndo() { return this._at > 0; }
   get canRedo() { return this._at < this._history.length - 1; }
   /** Есть правки, которых нет в сохранённом узоре */
-  get dirty() { return this.name + this._snap() !== this._saved; }
+  get dirty() { return this.shot() !== this._saved; }
 
   /** Имя слоя в списке: у второго такого же - номер. Счёт снизу: новый слой
    *  встаёт наверх и не должен забирать имя у прежнего */
   layerName(i) {
     const layer = this.layers[i];
+    if (layer.label) return layer.label;
     const same = this.layers.slice(i).filter((x) => x.type === layer.type).length;
     const label = this.types[layer.type].label;
     return same > 1 ? `${label} ${same}` : label;
@@ -131,22 +163,42 @@ export class SheenPattern {
     this.solo = -1;
   }
 
-  usePreset(layers) {
-    this.layers = structuredClone(layers);
-    this.selected = 0;
+  /** Готовый узор вместо слоёв. Имя, длина и качество остаются */
+  usePreset({ layers, finish }) {
+    this.finish = { ...this.plainFinish, ...finish };
+    this.setLayers(structuredClone(layers), 0);
+  }
+
+  /** Слои после правки всего узора сразу (sheen-tools.js) */
+  setLayers(layers, selected = this.selected) {
+    this.layers = layers;
+    this.selected = Math.min(Math.max(0, selected), layers.length - 1);
     this.solo = -1;
+  }
+
+  /** Чужие слои поверх: из буфера или другого узора. Отдаёт, сколько встало */
+  paste(layers) {
+    const fits = structuredClone(layers.slice(0, this.maxLayers - this.layers.length));
+    this.layers.unshift(...fits);
+    if (fits.length) { this.selected = 0; this.solo = -1; }
+    return fits.length;
+  }
+
+  /** Начало или конец выбранного слоя в долю прохода `at` */
+  setEdge(side, at) {
+    const layer = this.current;
+    if (!layer) return;
+    if (side === 'start') {
+      layer.start = Math.min(at, 1 - MIN_SPAN);
+      layer.end = Math.max(layer.end, layer.start + MIN_SPAN);
+    } else {
+      layer.end = Math.max(at, MIN_SPAN);
+      layer.start = Math.min(layer.start, layer.end - MIN_SPAN);
+    }
   }
 
   toggleSolo(i) {
     this.solo = this.solo === i ? -1 : i;
-  }
-
-  /** Не уживётся ли цвет выбранного слоя с другими: в игре у узора одна
-   *  гамма, `cold` - цвет из тёмной */
-  clashes(cold) {
-    const other = cold ? 'warm' : 'cold';
-    return this.needs.length === this.layers.length
-      && this.needs.some((n, i) => i !== this.selected && n.includes(other));
   }
 
   /** Слои для превью: «только этот слой» в узор не уходит */
@@ -158,8 +210,17 @@ export class SheenPattern {
       : this.layers;
   }
 
+  /** Что считать для превью: {spec, length}. «Было» - узор, каким его открыли */
+  preview(quality) {
+    if (this.was) {
+      const { layers, finish, length } = JSON.parse(this._first);
+      return { spec: { layers, finish, quality }, length };
+    }
+    return { spec: { layers: this.previewLayers(), finish: this.finish, quality }, length: this.length };
+  }
+
   /** Узор, как его сохраняет и считает Python */
   spec() {
-    return { layers: this.layers, quality: this.quality };
+    return { layers: this.layers, quality: this.quality, finish: this.finish };
   }
 }

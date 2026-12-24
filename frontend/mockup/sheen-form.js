@@ -15,12 +15,17 @@ import { colorMode, colorModes, lookOf, patternKind, setColorMode } from './shee
 
 //: Поля, которые правят редко
 const TUNING = ['bright', 'length', 'shine'];
+//: Сколько готовых узоров видно сразу: иначе цвет уезжает под прокрутку
+const SHOWN = 8;
+//: Свои узоры и картинки с прошлого раза: от оружия они не зависят, и форма
+//: открывается сразу с ними
+let seen = { own: [], thumbs: {} };
 
 /** Форма блеска: {box, dispose}. `touched` зовётся на каждую правку */
 export function createSheenForm(fields, values, touched) {
   const spec = Object.fromEntries(fields.map((f) => [f.key, f]));
   const rows = {};
-  const stage = createSheenStage((palette, time) => lookOf(values, palette, time));
+  const stage = createSheenStage((tint, time) => lookOf(values, tint, time));
 
   function changed() {
     sync();
@@ -30,11 +35,9 @@ export function createSheenForm(fields, values, touched) {
 
   // Узоры картинками
   const grid = node('div', { className: 'sheenf__patterns' });
-  let own = [];
-  let thumbs = {};
   function patternTile(value, label) {
     const pic = node('span', { className: 'sheenf__pic' });
-    if (thumbs[value]) pic.append(node('img', { alt: '', src: api.fileUrl(thumbs[value]) }));
+    if (seen.thumbs[value]) pic.append(node('img', { alt: '', src: api.fileUrl(seen.thumbs[value]) }));
     const b = node('button', { type: 'button', className: 'sheenf__tile' }, pic,
                    node('span', { className: 'sheenf__name', textContent: label }));
     b.dataset.value = value;
@@ -48,6 +51,9 @@ export function createSheenForm(fields, values, touched) {
   const edit = node('button', { type: 'button', className: 'textbtn textbtn--sm',
     textContent: t('Изменить узор') });
   edit.addEventListener('click', () => build(values.pattern));
+  const more = node('button', { type: 'button', className: 'textbtn textbtn--sm' });
+  more.addEventListener('click', () => { unfolded = !unfolded; markPattern(); });
+  let unfolded = false;
 
   function markPattern() {
     for (const b of grid.children) {
@@ -55,19 +61,25 @@ export function createSheenForm(fields, values, touched) {
       b.classList.toggle('is-active', on);
       if (b !== create) b.setAttribute('aria-pressed', on);
     }
+    const ready = [...grid.children].slice(0, spec.pattern.choices.length);
+    ready.forEach((b, i) => { b.hidden = !unfolded && i >= SHOWN && b.dataset.value !== values.pattern; });
+    const folded = ready.filter((b) => b.hidden).length;
+    more.hidden = !folded && !unfolded;
+    more.textContent = folded ? t(`Показать ещё ${folded}`) : t('Свернуть');
     edit.hidden = patternKind(values.pattern) !== 'own';
   }
   function renderPatterns() {
     grid.replaceChildren(...spec.pattern.choices.map((c) => patternTile(c.value, c.label)),
-                         ...own.map((p) => patternTile(p.id, p.name)), create);
+                         ...seen.own.map((p) => patternTile(p.id, p.name)), create);
     markPattern();
   }
   async function loadPatterns() {
-    const [list, pics] = await Promise.all([api.sheenPatterns().catch(() => ({})),
-                                            api.sheenPatternThumbs().catch(() => ({}))]);
-    own = list.patterns || [];
-    thumbs = pics.thumbs || {};
-    renderPatterns();
+    const [{ patterns: own = [] }, { thumbs = {} }] = await Promise.all([
+      api.sheenPatterns().catch(() => ({ patterns: seen.own })),
+      api.sheenPatternThumbs().catch(() => seen)]);
+    const same = JSON.stringify(seen) === JSON.stringify({ own, thumbs });
+    seen = { own, thumbs };
+    if (!same) renderPatterns();
   }
   function pickPattern(value) {
     values.pattern = value;
@@ -83,8 +95,8 @@ export function createSheenForm(fields, values, touched) {
       .finally(() => { building = false; });
     if (!res) return;
     await loadPatterns();
-    if (res.deleted) {
-      if (values.pattern === res.deleted) pickPattern('game');
+    if (!res.id) {
+      if (res.gone.includes(values.pattern)) pickPattern('game');
       return;
     }
     values.length = res.length;
@@ -133,12 +145,13 @@ export function createSheenForm(fields, values, touched) {
   }
 
   const side = node('div', { className: 'sheenf__side' },
-    fieldRow('pattern', spec.pattern.label, grid, edit),
+    fieldRow('pattern', spec.pattern.label, grid, more, edit),
     fieldRow('mode', t('Цвет'), colorBox), rows.color, rows.speed,
     rows.when, rows.pause, tuning);
   renderPatterns();
   sync();
-  loadPatterns().then(() => staggerIn(grid.children));
+  const arrive = () => staggerIn(grid.children);
+  if (seen.thumbs.game) { arrive(); loadPatterns(); } else loadPatterns().then(arrive);
   stage.show(values.pattern, values.length);
   return { box: node('div', { className: 'sheenf' }, stage.box, side), dispose: stage.dispose };
 }

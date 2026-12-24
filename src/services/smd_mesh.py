@@ -36,6 +36,7 @@ class Triangles:
     uv: np.ndarray        # (3T, 2)
     bones: np.ndarray     # (3T, K) номера костей
     weights: np.ndarray   # (3T, K), у пустой связи 0
+    rest: Optional[np.ndarray] = None   # точки до `pose`, None - позы не было
 
     def __len__(self) -> int:
         """Число треугольников"""
@@ -43,7 +44,8 @@ class Triangles:
 
     def take(self, rows: np.ndarray) -> "Triangles":
         return Triangles(self.pos[rows], self.nrm[rows], self.uv[rows],
-                         self.bones[rows], self.weights[rows])
+                         self.bones[rows], self.weights[rows],
+                         None if self.rest is None else self.rest[rows])
 
 
 def section(text: str) -> Optional[Tuple[int, int]]:
@@ -102,7 +104,9 @@ def join(parts: Sequence[Triangles]) -> Triangles:
     return Triangles(*(np.concatenate([getattr(p, name) for p in parts])
                        for name in ("pos", "nrm", "uv")),
                      np.concatenate([padded(p.bones) for p in parts]),
-                     np.concatenate([padded(p.weights) for p in parts]))
+                     np.concatenate([padded(p.weights) for p in parts]),
+                     None if all(p.rest is None for p in parts) else
+                     np.concatenate([p.pos if p.rest is None else p.rest for p in parts]))
 
 
 def merge(meshes: Sequence[Dict[str, Triangles]]) -> Dict[str, Triangles]:
@@ -132,6 +136,7 @@ def pose(mesh: Dict[str, Triangles], mats: Optional[dict], label: str) -> bool:
     start = 0
     for tris in mesh.values():
         stop = start + len(tris.pos)
+        tris.rest = tris.pos
         tris.pos, tris.nrm = pos[start:stop], nrm[start:stop]
         start = stop
     logger.info(f"SMD: поза {label} применена ({len(pos)} вершин, {len(mats)} костей)")

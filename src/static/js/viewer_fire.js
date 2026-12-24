@@ -19,6 +19,8 @@
  * вьювер (`each`, `requestRender`), поэтому расчёты проверяются в Node.
  */
 
+import { patchShader } from './viewer_layers.js';
+
 //: Сколько секунд горит игрок (TF_BURNING_FLAME_LIFE) и за сколько огонь
 //: набирает силу. По истечении превью поджигает солдата заново
 export const BURN_SECONDS = 10;
@@ -101,7 +103,7 @@ export function createFire(THREE, { each, requestRender }) {
     if (material.emissiveMap === tex) return material;
     // Смена «есть слой - нет слоя» меняет шейдер, смена кадра - нет
     if (!material.emissiveMap !== !tex) {
-      material.onBeforeCompile = tex ? compile : () => {};
+      patchShader(material, 'fire', tex ? compile : null);
       material.emissive.setScalar(tex ? 1 : 0);
       material.needsUpdate = true;
     }

@@ -1,10 +1,8 @@
 """
-Гамма своего узора блеска: цвета слоёв сами выбирают, как узор ляжет в игру
+Запись цвета своего узора блеска: любые цвета слоёв доходят до игры
 
 Правило проверено в игре (чёрный блеск на обрезе): непрозрачность прохода -
-КРАСНЫЙ канал маски x яркость оттенка, цвет - оттенок x маска. Поэтому у всех
-видимых слоёв одного материала одна доля красного: белое с чёрным вместе не
-бывает, чёрное с голубым - бывает
+КРАСНЫЙ канал маски x яркость оттенка, цвет - оттенок x маска
 """
 
 import tempfile
@@ -27,27 +25,67 @@ def layer(kind="stripe", **kw):
 
 
 class ClassifyTests(unittest.TestCase):
-    def test_light_colours_are_warm(self):
-        spec = {"layers": [layer(color="#ffffff"), layer(color="#ffc93c")]}
-        self.assertEqual(pal.classify(spec), {"palette": pal.WARM, "lost": []})
-
-    def test_black_and_blue_are_cold_together(self):
-        spec = {"layers": [layer(color="#000000"), layer("sparkle", color="#3fa0ff")]}
-        self.assertEqual(pal.classify(spec), {"palette": pal.COLD, "lost": []})
-
-    def test_black_with_white_names_the_layer_that_will_vanish(self):
-        spec = {"layers": [layer(color="#000000"), layer(color="#ffffff"),
-                           layer(color="#ffe000")]}
-        self.assertEqual(pal.classify(spec), {"palette": pal.WARM, "lost": [0]})
+    def test_colours_choose_the_encoding(self):
+        for colours, want in ((["#ffffff", "#ffc93c"], pal.WARM), (["#000000", "#3fa0ff"], pal.COLD),
+                              (["#000000", "#ffffff"], pal.MIXED), (["#ff66b3", "#3fd8ff"], pal.MIXED),
+                              (["#7a2aff"], pal.MIXED), ([], pal.WARM)):
+            self.assertEqual(pal.classify({"layers": [layer(color=c) for c in colours]}), want, colours)
 
     def test_mask_layers_and_hidden_layers_do_not_vote(self):
         spec = {"layers": [layer(color="#000000"), layer(color="#ffffff", on=False),
                            layer(color="#ffffff", blend="mask")]}
-        self.assertEqual(pal.classify(spec)["palette"], pal.COLD)
+        self.assertEqual(pal.classify(spec), pal.COLD)
 
     def test_gradient_counts_every_stop(self):
         mixed = layer(fill="space", stops=[[0, "#ff0000"], [1, "#00ffff"]])
-        self.assertEqual(pal.classify({"layers": [mixed]}), {"palette": pal.WARM, "lost": [0]})
+        self.assertEqual(pal.classify({"layers": [mixed]}), pal.MIXED)
+
+    def test_picture_votes_by_its_visible_colours(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, colours, want in (("a", ["#000000", "#ff8020"], pal.WARM),      # чёрный фон не в счёт
+                                        ("b", ["#000000", "#2060ff"], pal.COLD),
+                                        ("c", ["#ff8020", "#2060ff"], pal.MIXED)):
+                img = Image.new("RGB", (64, 64), colours[0])
+                img.paste(colours[1], (0, 0, 32, 64))
+                img.save(Path(tmp) / f"{name}.png")
+                spec = {"layers": [layer("image", image=str(Path(tmp) / f"{name}.png"), fill="image")]}
+                self.assertEqual(pal.classify(spec), want, name)
+
+
+def in_game(mask, palette, back):
+    """weapon_sheen_pass без HDR: что увидит игрок, линейно (3, h, w)"""
+    tint = np.float32(pal.tint(palette, 1))[:, None, None]
+    light = pal.linear(mask[..., :3].transpose(2, 0, 1) / 255)
+    alpha = np.clip(tint.max() * light[0], 0, 1)
+    return alpha * np.clip(tint * light, 0, 1) + (1 - alpha) * back
+
+
+class MixedTests(unittest.TestCase):
+    """Тёмное рядом со светлым: оба слоя видны и своего цвета"""
+
+    def test_every_pair_reaches_the_game(self):
+        for top, below in (("#ffffff", "#2a6bff"), ("#ff66b3", "#3fd8ff"), ("#ffc93c", "#000000"),
+                           ("#ff2020", "#4dff80"), ("#b366ff", "#3fd8ff")):
+            spec = {"layers": [layer(color=top, width=0.4, wave=0, start=0, end=1, blend="over"),
+                               layer("fill", color=below, start=0, end=1, fade=0)]}
+            self.assertEqual(pal.classify(spec), pal.MIXED)
+            pic = sb.render(spec, 21, 3.0, "low", palette=pal.MIXED)[10]
+            shown = pal.srgb(in_game(pic, pal.MIXED, 0.05)).reshape(3, -1)
+            for colour in (top, below):
+                # Верх маски - 0.9 яркости (PEAK), как у остальных записей
+                want = np.array([int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)])[:, None] * 0.9
+                self.assertLess(np.abs(shown - want).max(axis=0).min(), 0.26, (top, below, colour))
+
+    def test_soft_white_stays_like_the_warm_one(self):
+        spec = {"layers": [layer("clouds", color="#ffffff")]}
+        for back in (0.02, 0.05, 0.1):
+            warm, mixed = (pal.srgb(in_game(sb.render(spec, 21, 3.0, "low", palette=p)[10], p, back))
+                           for p in (pal.WARM, pal.MIXED))
+            self.assertLess(np.sqrt(((warm - mixed) ** 2).mean()), 0.05, back)
+
+    def test_empty_place_stays_empty(self):
+        self.assertEqual(sb.render({"layers": [layer(width=0.1)]}, 21, 3.0, "low", palette=pal.MIXED)[1][..., :3].max(), 0)
 
 
 class FramesTests(unittest.TestCase):
@@ -94,6 +132,27 @@ class EffectAndBuildTests(unittest.TestCase):
         text = vmt.read_text(encoding="utf-8")
         self.assertIn('"$tf2sg_sheen" "[2 2 2]"', text)
         self.assertNotRegex(text, r'_a\d+k_\d+"')
+
+    def test_mixed_pattern_builds_with_its_own_cube_for_hdr(self):
+        pid = sl.save("", "Пара", {"layers": [layer(color="#ffffff"), layer("fill", color="#2a6bff")]}, 2.0)
+        out = self._apply(pid)
+        self.assertIn('"$tf2sg_sheen" "[2 40 2]"', out)
+        root = Path(self.tmp.name) / "mod"
+        (root / "materials" / "models").mkdir(parents=True)
+        vmt = root / "materials" / "models" / "a.vmt"
+        vmt.write_text(out, encoding="utf-8")
+        sp.materialize(root, "console")
+        text = vmt.read_text(encoding="utf-8")
+        self.assertIn('"$sheenmap" "console/tf2sg/sheen/flatm"', text)
+        self.assertEqual(fx.values(fx.SHEEN, text)["shine"], "flat")
+        folder = root / "materials" / "console" / "tf2sg" / "sheen"
+        # Без HDR игра читает 89 через sRGB, с HDR - само число
+        plain = (folder / "flatm.vtf").read_bytes()
+        hdr = np.frombuffer((folder / "flatm.hdr.vtf").read_bytes()[-8:], np.float16)
+        self.assertAlmostEqual(float(pal.linear(np.float32(plain[-4] / 255))), float(hdr[0]), places=2)
+        self.assertLess(hdr[1], hdr[0])
+        mask = next(folder.glob(f"{pid}_*m_*.vtf")).read_bytes()
+        self.assertEqual(int.from_bytes(mask[52:56], "little"), 3)       # BGR888
 
 
 if __name__ == "__main__":

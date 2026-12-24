@@ -9,9 +9,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import itertools
+import json
 import os
-from typing import TYPE_CHECKING, Any, Dict, Optional
+import tempfile
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.shared.logging_config import get_logger
 
@@ -19,6 +23,9 @@ if TYPE_CHECKING:
     from src.app.session import AppSession
 
 logger = get_logger(__name__)
+
+#: Больше картинок одним вызовом страница не просит
+_MAX_THUMBS = 24
 
 
 class SheenEditor:
@@ -89,27 +96,77 @@ class SheenEditor:
         return round(min(12.0, max(0.5, aspect)), 1), bool(bounds)
 
     def sheen_preset_thumbs(self) -> Dict[str, Any]:
-        import tempfile
-        from pathlib import Path
+        from src.services import sheen_presets
 
-        from src.services import sheen_builder
-
-        aspect, _weapon = self._sheen_aspect()
-        out = Path(tempfile.gettempdir()) / 'tf2sg_sheen_thumbs'
-        thumbs = {}
-        for key, p in sheen_builder.PRESETS.items():
-            png = out / f'{key}_{aspect}.png'
-            thumbs[key] = str(png) if png.exists() else sheen_builder.thumbnail(p['spec'], aspect, png)
+        thumbs = {key: self._thumb(p['spec']) for key, p in sheen_presets.PRESETS.items()}
         game = self._game_sheet()
         if game:
             thumbs['game'] = game['thumb']
-        return {'thumbs': thumbs, 'aspect': aspect}
+        return {'thumbs': thumbs}
+
+    def sheen_spec_thumbs(self, specs: List[Dict[str, Any]], moving: bool = False) -> Dict[str, Any]:
+        """Картинки присланных узоров по порядку, пусто - не нарисовалась"""
+        out = []
+        for spec in specs[:_MAX_THUMBS]:
+            try:
+                out.append(self._thumb(spec, moving=moving))
+            except Exception as exc:                       # noqa: BLE001 - картинку слоя могли удалить
+                logger.warning(f'[sheen] вариант не нарисован: {exc}')
+                out.append('')
+        return {'thumbs': out}
+
+    def _thumb(self, spec: Dict[str, Any], stamp: str = '', moving: bool = False) -> str:
+        """Карточка узора из временной папки. Имя - по содержимому, поэтому
+        правка узора или отрисовки старую картинку не покажет
+
+        Пропорция одна на всех: плитка у любого оружия того же размера, и
+        картинка под длинный ствол в ней сплющилась бы"""
+        from src.services import sheen_builder
+
+        # Черновое качество: плитка меньше маски
+        clean = {**sheen_builder.clean_spec(spec), 'quality': 'low'}
+        # Надпись «слева» на плоской картинке читалась бы задом наперёд
+        clean['layers'] = [{**x, 'side': 'right'} if 'side' in x else x for x in clean['layers']]
+        raw = json.dumps([sheen_builder.RENDER_VERSION, clean, stamp], sort_keys=True)
+        out = (Path(tempfile.gettempdir()) / 'tf2sg_sheen_thumbs'
+               / f"{hashlib.sha1(raw.encode()).hexdigest()[:16]}{'.webp' if moving else '.png'}")
+        return str(out) if out.exists() else sheen_builder.thumbnail(clean, sheen_builder.DEFAULT_ASPECT, out)
+
+    def sheen_pattern_export(self, spec: Dict[str, Any], name: str, length: float,
+                             kind: str) -> Dict[str, Any]:
+        """Узор в папку экспорта файлом для обмена или гифкой: {'path'}"""
+        from src.services import sheen_patterns, sheen_share
+        from src.shared.paths import export_dir
+
+        suffix = '.gif' if kind == 'gif' else sheen_share.SUFFIX
+        out = sheen_share.free_path(export_dir(), sheen_share.file_name(name, suffix))
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            if kind == 'gif':
+                aspect, _weapon = self._sheen_aspect()
+                sheen_share.save_gif(spec, sheen_patterns.frames_for(float(length or 2.5)), aspect, out)
+            else:
+                out.write_text(sheen_share.pack(spec, name, length), 'ascii')
+        except (OSError, ValueError) as exc:
+            return {'error': f'Узор не сохранился: {exc}'}
+        return {'path': str(out)}
+
+    def weapon_colours(self) -> Dict[str, Any]:
+        """Главные цвета текстуры показанного оружия, частые первыми"""
+        from PIL import Image
+
+        shown = [p for p in self._host.preview.visible_textures().values() if p and os.path.isfile(p)]
+        if not shown:
+            return {'colours': []}
+        with Image.open(shown[0]) as img:
+            small = img.convert('RGB').resize((64, 64), Image.BILINEAR)
+        table = small.quantize(8, Image.Quantize.MEDIANCUT)
+        palette = table.getpalette()
+        ranked = sorted(table.getcolors(), reverse=True)
+        return {'colours': ['#%02x%02x%02x' % tuple(palette[i * 3:i * 3 + 3]) for _n, i in ranked]}
 
     def _game_sheet(self) -> Optional[Dict[str, Any]]:
         """Кадры игрового узора из VPK игры, None - игры нет"""
-        import tempfile
-        from pathlib import Path
-
         from src.services import sheen_game_mask
         from src.services.game_vpk_reader import GameVpkReader
 
@@ -126,23 +183,16 @@ class SheenEditor:
 
     def sheen_pattern_thumbs(self) -> Dict[str, Any]:
         """Картинки узоров для формы эффекта: {значение «Узора»: png}"""
-        import tempfile
-        from pathlib import Path
-
-        from src.services import sheen_builder, sheen_library
+        from src.services import sheen_library
 
         ready = self.sheen_preset_thumbs()
-        aspect = ready['aspect']
-        thumbs = {k if k == 'game' else sheen_library.PRESET_PREFIX + k: v
+        thumbs = {k if k == 'game' else sheen_library.preset_id(k): v
                   for k, v in ready['thumbs'].items()}
-        out = Path(tempfile.gettempdir()) / 'tf2sg_sheen_thumbs'
         for p in sheen_library.list_patterns():
-            png = out / f"{p['id']}_{sheen_library.content_hash(p['id'])}_{aspect}.png"
-            data = None if png.exists() else sheen_library.load(p['id'])
+            data = sheen_library.load(p['id'])
             if data:
-                sheen_builder.thumbnail(data['spec'], aspect, png)
-            if png.exists():
-                thumbs[p['id']] = str(png)
+                # Картинки слоёв в самом узоре - только имена файлов
+                thumbs[p['id']] = self._thumb(data['spec'], sheen_library.content_hash(p['id']))
         return {'thumbs': thumbs}
 
     def sheen_effect_preview(self, pattern: str, length: float) -> Dict[str, Any]:
@@ -161,25 +211,24 @@ class SheenEditor:
         if not game:
             return {'error': 'Кадры игрового блеска не прочитались'}
         aspect, weapon = self._sheen_aspect()
-        return {**game, 'palette': 'warm', 'aspect': aspect, 'weapon': weapon}
+        return {**game, 'tint': [1, 1, 1], 'aspect': aspect, 'weapon': weapon}
 
     def sheen_pattern_preview(self, spec: Dict[str, Any], length: float,
-                              full: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                              full: Optional[Dict[str, Any]] = None, aspect: float = 0) -> Dict[str, Any]:
         """Кадры узора из конструктора картинкой-сеткой - в пропорции
-        показанного оружия (как ляжет в игре), иначе обычного ствола
+        показанного оружия (как ляжет в игре), иначе обычного ствола.
+        `aspect` - примерить на оружие другой пропорции
 
         Новый вызов прерывает предыдущий ({'cancelled': True}): страница
         шлёт правку, не дожидаясь прошлого расчёта, и тяжёлый узор (высокое
         качество, 8 с прохода) не держит её секундами на устаревших кадрах"""
-        import tempfile
-        from pathlib import Path
-
         from src.services import sheen_builder, sheen_game_mask, sheen_patterns
 
         if (any(x.get('type') == 'game' for x in (spec or {}).get('layers') or [])
                 and sheen_game_mask.film() is None):
             return {'error': 'Кадры игрового блеска не прочитались'}
-        aspect, weapon = self._sheen_aspect()             # как в имени маски
+        aspect, weapon = ((min(12.0, max(0.5, float(aspect))), True) if aspect
+                          else self._sheen_aspect())      # как в имени маски
         mine = self._preview_seq = next(self._preview_numbers)
         # Черновики идут на каждое движение ползунка: в общей папке они
         # вытеснили бы кадры в качестве узора, и отмена считала бы их заново

@@ -27,9 +27,10 @@ const GIVE_UP_MS = 20000;
  * модель на обложке хуже никакой
  *
  * model() - модель в кадре, keep(mesh) - что снимать, plain() - в кадре
- * обычная модель предмета, а не особая сцена
+ * обычная модель предмета, а не особая сцена, calm() убирает на время снимка
+ * бегущий блеск и отдаёт функцию, которая его вернёт
  */
-export function snapshotWaiter(THREE, renderer, scene, model, keep, plain) {
+export function snapshotWaiter(THREE, renderer, scene, model, keep, plain, calm) {
   // Через этот менеджер идут все загрузчики вьювера: OBJ, текстуры, кадры гифок
   const manager = THREE.DefaultLoadingManager;
   let loading = false;
@@ -66,12 +67,15 @@ export function snapshotWaiter(THREE, renderer, scene, model, keep, plain) {
       const ready = target && plain() && !loading && now - touched >= QUIET_MS
         && hasMap(target);
       if (!ready) { setTimeout(check, 250); return; }
+      const back = calm();
       try {
         const flat = typeof lay === 'function' ? lay() : lay;
         resolve(snapshotModel(THREE, renderer, scene, target, { keep, lay: flat }));
       } catch (err) {
         console.warn('[3D viewer] snapshot failed:', err);
         resolve(null);
+      } finally {
+        back();
       }
     };
     check();

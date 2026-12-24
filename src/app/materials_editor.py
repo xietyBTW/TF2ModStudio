@@ -233,54 +233,20 @@ class MaterialsEditor:
         return result
 
     def _cubemap_strip(self, material: str, choice: str) -> Dict[str, Any]:
-        """Окружение отражения для превью: шесть граней кубмапы строкой
-        (+X -X +Y -Y +Z -Z, как в VTF). `env_cubemap` - окружение карты, его
+        """Окружение отражения для превью (cubemap_strip). `env_cubemap` - окружение карты, его
         в файлах нет: показываем студийный cubemap_specular001 (`stand_in`)"""
-        import tempfile
-        from pathlib import Path
-
-        import numpy as np
-        from PIL import Image
-
         from src.data.material_maps import CUBEMAPS
-        from src.services import vmt_parse
-        from src.services.game_vpk_reader import GameVpkReader
-        from src.services.vtflib_wrapper import VTFLib
+        from src.services import cubemap_strip, vmt_parse
 
         name = CUBEMAPS.get(choice)
         if choice == 'keep':
             vmt = self.open_vmt(material)
             name = vmt_parse.parse(vmt.get('content') or '').path('$envmap') or ''
         stand_in = not name or name == 'env_cubemap'     # path() уже с прямыми слэшами
-        if stand_in:
-            name = CUBEMAPS['specular']
-        out = Path(tempfile.gettempdir()) / 'tf2sg_mapview' / (
-            'env_' + name.replace('/', '_') + '.png')
-        if not out.exists():
-            paths = self._host.tf2_paths()
-            if 'error' in paths:
-                return {'env': '', 'stand_in': stand_in}
-            reader = GameVpkReader([paths['textures_vpk'], paths['misc_vpk']])
-            try:
-                data = reader.find_vtf_for_basetexture(name)
-            finally:
-                reader.close()
-            if not data:
-                return {'env': '', 'stand_in': stand_in}
-            vtf = out.with_suffix('.vtf')
-            vtf.write_bytes(data)
-            try:
-                faces = []
-                for face in range(6):
-                    raw, w, h = VTFLib.read_vtf_as_rgba(str(vtf), face)
-                    faces.append(np.frombuffer(raw, np.uint8).reshape(h, w, 4)[..., :3])
-                Image.fromarray(np.concatenate(faces, axis=1)).save(out)
-            except Exception as exc:                       # noqa: BLE001
-                logger.warning(f'[maps] кубмапа {name} не читается: {exc}')
-                return {'env': '', 'stand_in': stand_in}
-            finally:
-                vtf.unlink(missing_ok=True)
-        return {'env': str(out), 'stand_in': stand_in}
+        paths = self._host.tf2_paths()
+        env = '' if 'error' in paths else cubemap_strip.strip(
+            CUBEMAPS['specular'] if stand_in else name, [paths['textures_vpk'], paths['misc_vpk']])
+        return {'env': env, 'stand_in': stand_in}
 
     @staticmethod
     def phongwarp_preview(params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

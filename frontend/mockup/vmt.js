@@ -15,6 +15,7 @@ import { say, sayError } from './stage.js';
 import { ask } from './ask.js';
 import { dropForm, formDirty, formOpen, leaveForm, setApplied, showEffects } from './vmt-effects.js';
 import { refreshVmtMark } from './vmt-mark.js';
+import { refreshSheen } from './sheen-model.js';
 import { staggerIn, still } from './motion.js';
 import { currentMaterial, allMaterials } from './album.js';
 import { t } from './i18n.js';
@@ -420,6 +421,7 @@ async function saveVmt() {
   document.getElementById('vmt-reset').hidden = !vmtState.custom && !vmtState.all;
   syncSave();
   refreshVmtMark();
+  refreshSheen(0);
   vmtSay(...spreadReport(res.spread));
   return true;
 }
@@ -459,6 +461,7 @@ document.getElementById('vmt-reset').addEventListener('click', async () => {
   document.getElementById('vmt-reset').hidden = !vmtState.all;
   syncSave();
   refreshVmtMark();
+  refreshSheen(0);
   fillEffects();
   vmtSay(vmtState.like ? 'Правка синей удалена: как у красной'
                        : 'Правка удалена, показан игровой оригинал');

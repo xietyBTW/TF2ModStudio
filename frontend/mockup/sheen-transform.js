@@ -1,5 +1,6 @@
 /*
- * Рамка картинки на превью конструктора блеска: как в редакторах картинок
+ * Рамка картинки и надписи на превью конструктора блеска: как в редакторах
+ * картинок. У колец и лучей вместо рамки - точка их центра
  *
  * Тянуть за середину - двигать, за сторону или угол - менять размер
  * (sheen-resize.js), за кружок - поворачивать (с Shift - шагом 15°), колесо -
@@ -31,9 +32,10 @@ const svgEl = (name, attrs = {}) => {
 
 /**
  * `stage` - сцена превью, `canvas` - плитка. `onCommit()` - правка
- * закончена: пересчитать кадры и свойства слоя, `onDrag()` - ещё тянут.
+ * закончена: пересчитать кадры и свойства слоя, `onDrag()` - ещё тянут,
+ * `mirrored()` - плитка показана зеркально.
  */
-export function createTransform(stage, canvas, pattern, { onCommit, onDrag }) {
+export function createTransform(stage, canvas, pattern, { onCommit, onDrag, mirrored }) {
   const svg = svgEl('svg', { class: 'sheenb__xform' });
   const box = svgEl('polygon', { class: 'sheenb__xbox' });
   const arm = svgEl('line', { class: 'sheenb__xarm' });
@@ -49,12 +51,15 @@ export function createTransform(stage, canvas, pattern, { onCommit, onDrag }) {
   box.firstChild.textContent = t('Тяните - двигать, колесо - размер');
   spin.append(svgEl('title'));
   spin.firstChild.textContent = t('Повернуть (Shift - шагом 15°)');
-  svg.append(box, arm, ...grips, spin);
+  const dot = svgEl('circle', { class: 'sheenb__xspin', r: HANDLE + 2 });
+  dot.append(svgEl('title'));
+  dot.firstChild.textContent = t('Тяните - центр слоя');
+  svg.append(box, arm, ...grips, spin, dot);
   stage.append(svg);
 
   //: Пропорции картинок: путь -> {w, h}; грузятся один раз
   const sizes = new Map();
-  function natural(path) {
+  function picture(path) {
     if (!sizes.has(path)) {
       sizes.set(path, null);
       const img = new Image();
@@ -64,16 +69,19 @@ export function createTransform(stage, canvas, pattern, { onCommit, onDrag }) {
     return sizes.get(path);
   }
 
-  const layer = () => {
-    const l = pattern.layers[pattern.selected];
-    return l && l.type === 'image' && l.image && l.on ? l : null;
+  const layer = () => (!pattern.was && pattern.current?.on ? pattern.current : null);
+  /** Размер рисунка до вписывания: у картинки свой, у надписи его считает Python */
+  const natural = (l) => {
+    if (l.type === 'image') return l.image && picture(l.image);
+    const size = l.type === 'text' && l.mode !== 'run' && pattern.sizes[pattern.selected];
+    return size ? { w: size[0], h: size[1] } : null;
   };
 
   /** Центр, полуоси и угол рамки в пикселях плитки */
   function geometry(l) {
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
-    const nat = natural(l.image);
+    const nat = natural(l);
     if (!W || !H || !nat) return null;
     let bw = W;
     let bh = H;
@@ -96,10 +104,19 @@ export function createTransform(stage, canvas, pattern, { onCommit, onDrag }) {
   function sync() {
     const l = drag ? drag.layer : layer();
     const g = l && geometry(l);
-    svg.style.display = g ? '' : 'none';
-    if (!g) return;
+    const centre = Boolean(l && 'at_x' in l);
+    svg.style.display = g || centre ? '' : 'none';
+    for (const node of [box, arm, spin, ...grips]) node.style.visibility = g ? '' : 'hidden';
+    dot.style.visibility = centre ? '' : 'hidden';
+    if (!g && !centre) return;
+    const [W, H] = [canvas.clientWidth, canvas.clientHeight];
     Object.assign(svg.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`,
-                               width: `${g.W}px`, height: `${g.H}px` });
+                               width: `${W}px`, height: `${H}px` });
+    if (centre) {
+      dot.setAttribute('cx', clamp(l.at_x * W, HANDLE, W - HANDLE));
+      dot.setAttribute('cy', clamp(l.at_y * H, HANDLE, H - HANDLE));
+      return;
+    }
     const pts = [[-g.hw, -g.hh], [g.hw, -g.hh], [g.hw, g.hh], [-g.hw, g.hh]]
       .map(([x, y]) => turn(g, x, y));
     box.setAttribute('points', pts.map((p) => p.join(',')).join(' '));
@@ -129,7 +146,8 @@ export function createTransform(stage, canvas, pattern, { onCommit, onDrag }) {
   let drag = null;
   const local = (e) => {
     const r = svg.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
+    const x = e.clientX - r.left;
+    return [mirrored() ? r.width - x : x, e.clientY - r.top];
   };
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -145,13 +163,23 @@ export function createTransform(stage, canvas, pattern, { onCommit, onDrag }) {
   }
   box.addEventListener('pointerdown', (e) => start('move', e));
   spin.addEventListener('pointerdown', (e) => start('rotate', e));
+  dot.addEventListener('pointerdown', (e) => {
+    const l = layer();
+    if (!l) return;
+    e.preventDefault();
+    drag = { kind: 'centre', layer: l };
+    svg.setPointerCapture(e.pointerId);
+  });
   grips.forEach((grip, i) => grip.addEventListener('pointerdown', (e) => start('size', e, SIDES[i])));
 
   svg.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const [x, y] = local(e);
     const { g, layer: l } = drag;
-    if (drag.kind === 'move') {
+    if (drag.kind === 'centre') {
+      l.at_x = Number(clamp(x / canvas.clientWidth, 0, 1).toFixed(3));
+      l.at_y = Number(clamp(y / canvas.clientHeight, 0, 1).toFixed(3));
+    } else if (drag.kind === 'move') {
       l.pos_x = clamp(drag.pos[0] + (x - drag.x) / g.W, 0, 1);
       l.pos_y = clamp(drag.pos[1] + (y - drag.y) / g.H, 0, 1);
     } else if (drag.kind === 'size') {

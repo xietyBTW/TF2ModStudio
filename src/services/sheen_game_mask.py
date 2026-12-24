@@ -18,13 +18,11 @@ from src.shared.logging_config import get_logger
 logger = get_logger(__name__)
 
 TEXTURE = "effects/animatedsheen/animatedsheen0"
-_COLS = 10
-
 
 _film = None
 
 
-def _frames(vtf: bytes) -> list:
+def frames(vtf: bytes) -> list:
     """Кадры RGB, пусто - VTF не прочитан"""
     import numpy as np
     from srctools.vtf import VTF
@@ -58,32 +56,26 @@ def film():
         except Exception as exc:                           # noqa: BLE001 - путь задаёт пользователь
             logger.warning(f"[sheen] маска игры не прочитана: {exc}")
             return None
-        frames = _frames(found.data) if found else []
-        if frames:
+        made = frames(found.data) if found else []
+        if made:
             # Прозрачность блеска игра берёт из красного канала
-            _film = np.stack([f[..., 0] for f in frames])
+            _film = np.stack([f[..., 0] for f in made])
     return _film
 
 
 def sheet(vtf: bytes, folder: Path) -> Optional[dict]:
     """{'image', 'thumb', 'frames', 'cols', 'cell_w', 'cell_h'}, None - VTF не прочитан"""
-    import numpy as np
     from PIL import Image
 
-    frames = _frames(vtf)
-    if not frames:
+    from src.services import fast_png
+    from src.services.sheen_builder import write_sheet
+
+    made = frames(vtf)
+    if not made:
         return None
-    h, w = frames[0].shape[:2]
-    grid = np.zeros((-(-len(frames) // _COLS) * h, _COLS * w, 3), np.uint8)
-    for i, frame in enumerate(frames):
-        r, c = divmod(i, _COLS)
-        grid[r * h:(r + 1) * h, c * w:(c + 1) * w] = frame
+    thumb = folder / "game_thumb.png"
     folder.mkdir(parents=True, exist_ok=True)
-    out = {}
-    for name, pic in (("image", grid), ("thumb", max(frames, key=lambda f: int(f.sum())))):
-        path = folder / f"game_{name}.png"
-        part = path.with_name(f"{path.stem}.{secrets.token_hex(4)}.part")
-        Image.fromarray(pic).save(part, format="PNG", compress_level=1)
-        part.replace(path)
-        out[name] = str(path)
-    return {**out, "frames": len(frames), "cols": _COLS, "cell_w": w, "cell_h": h}
+    part = thumb.with_name(f"game_thumb.{secrets.token_hex(4)}.part")
+    fast_png.save(Image.fromarray(max(made, key=lambda f: int(f.sum()))), part)
+    part.replace(thumb)
+    return {**write_sheet(made, len(made), folder / "game_image.png"), "thumb": str(thumb)}

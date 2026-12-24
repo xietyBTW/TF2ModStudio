@@ -36,7 +36,9 @@ PY_SOURCES = (
     "src/data/particle_sources.py")
 #: Модули, которые сами отвечают на двух языках (пары ru/en в кортежах):
 #: их русские строки до английского экрана не доходят
-PY_LANG_AWARE = {"error_classifier.py", "vmt_tint.py", "vmt_effects.py", "sheen_builder.py"}
+PY_LANG_AWARE = {"error_classifier.py", "vmt_tint.py", "vmt_effects.py", "sheen_builder.py", "sheen_presets.py",
+                 "sheen_ideas.py"}
+PY_LANG_AWARE |= {p.name for p in (ROOT / "src/services/sheen_layers").glob("*.py")}
 
 CYRILLIC = re.compile("[А-яЁё]")
 LITERAL = re.compile(r"'([^'\n]*)'|\"([^\"\n]*)\"|`((?:[^`\\]|\\.)*)`", re.S)

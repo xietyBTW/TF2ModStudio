@@ -5,6 +5,8 @@
  * как закроется. Пункт со значением null рисуется разделителем, пункт
  * `{ heading }` - заголовком группы, `hint` у пункта - строкой пояснения под
  * подписью (в длинном меню одной подписи мало, чтобы понять, что выбираешь).
+ * `colours` - точка цвета (одного или двух), `checked` - выбранный пункт,
+ * `keys` - клавиша той же команды у правого края.
  * Пункт с `sub` раскрывает справа вложенный список при наведении или щелчке:
  * выбор в нём возвращается так же, как из обычного пункта.
  */
@@ -161,6 +163,21 @@ export function contextMenu(e, items) {
         b.className = 'menu__item';
         b.type = 'button';
         b.textContent = item.label;
+        if (item.colours) {
+          const dot = document.createElement('span');
+          dot.className = 'paint__dot ctx__dot';
+          dot.style.setProperty('--c', item.colours[0]);
+          dot.style.setProperty('--c2', item.colours[1] || item.colours[0]);
+          b.prepend(dot);
+        }
+        if (item.checked !== undefined) b.setAttribute('aria-checked', String(item.checked));
+        if (item.checked) b.classList.add('is-checked');
+        if (item.keys) {
+          const keys = document.createElement('span');
+          keys.className = 'mono ctx__keys';
+          keys.textContent = item.keys;
+          b.append(keys);
+        }
         if (item.hint) {
           const hint = document.createElement('span');
           hint.className = 'ctx__hint';

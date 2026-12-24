@@ -53,6 +53,9 @@ PEAK = 230                     # стоковая маска доходит до
 #: = 0.1 линейно: x10 даёт ровно цвет блеска по всему узору
 FLAT_CUBE = PREFIX + "flat"
 FLAT_GREY = 89
+#: Она же для смешанной записи (sheen_palette): в HDR игра читает маску без
+#: sRGB, и запас непрозрачности там нужен другой
+FLAT_CUBE_MIXED = PREFIX + "flatm"
 STOCK_CUBE = "cubemaps/cubemap_sheen001"
 
 #: Готовый узор: имя, «_r» - маска повёрнута (оружие длинное по Z), кадры
@@ -64,13 +67,13 @@ _VMT_RE = re.compile(r'("?\$sheenmapmask"?\s*"?)((?:[\w.\\/-]*[\\/])?tf2sg[\\/]s
 
 
 #: `$sheenmap` с нашей ровной кубмапой (не `$sheenmapmask`)
-_CUBE_RE = re.compile(r'("?\$sheenmap"?\s+"?)((?:[\w.\\/-]*[\\/])?tf2sg[\\/]sheen[\\/]flat)'
+_CUBE_RE = re.compile(r'("?\$sheenmap"?\s+"?)((?:[\w.\\/-]*[\\/])?tf2sg[\\/]sheen[\\/]flatm?)'
                       r'(?:\.vtf)?(?![\w])', re.IGNORECASE)
 
 
 def is_flat_cube(name: str) -> bool:
     """`$sheenmap` - наша ровная кубмапа (в том числе уже в папке-обходе)"""
-    return str(name or '').strip().lower().replace('\\', '/').endswith(FLAT_CUBE)
+    return str(name or '').strip().lower().replace('\\', '/').endswith((FLAT_CUBE, FLAT_CUBE_MIXED))
 
 
 def frames_for(seconds: float) -> int:
@@ -113,20 +116,20 @@ def parse(name: str) -> Optional[Tuple[str, int]]:
     return (m.group(1), frames) if MIN_FRAMES <= frames <= MAX_FRAMES else None
 
 
-#: Маска конструктора: id узора (свой u… или шаблон p_…), (в моде) отпечаток
-#: содержимого, пропорция, «r» - повёрнута, «k» - чёрный блеск, «g» - без
+#: Маска конструктора: id узора (свой u… или готовый p_…, c_…), (в моде) отпечаток
+#: содержимого, пропорция, «r» - повёрнута, запись цвета (_GAMUT), «g» - без
 #: цвета (красит цвет купленного блеска), кадры
 _CUSTOM_RE = re.compile(
-    r'^tf2sg/sheen/(u[0-9a-f]{8}|p_[a-z0-9]+)(?:_h[0-9a-f]{8})?_a(\d+)(r?)(k?)(g?)_(\d+)$')
+    r'^tf2sg/sheen/(u[0-9a-f]{8}|[pc]_[a-z0-9]+)(?:_h[0-9a-f]{8})?_a(\d+)(r?)([km]?)(g?)_(\d+)$')
+#: Буква в имени маски: какой записью она сделана (sheen_palette)
+_GAMUT = {"warm": "", "cold": "k", "mixed": "m"}
 
 
 def custom_name(pattern_id: str, aspect: float, frames: int, rotate: bool = False,
-                dark: bool = False, game_tint: bool = False) -> str:
-    """Своя маска из конструктора: id узора, пропорция оружия ×10 («r» -
-    маска повёрнута, «k» - только красный канал для чёрного блеска, «g» -
-    без цвета, его даёт игра), кадры"""
+                palette: str = "warm", game_tint: bool = False) -> str:
+    """Имя своей маски из конструктора (_CUSTOM_RE)"""
     return (f"{PREFIX}{pattern_id}_a{int(round(max(0.5, min(12.0, aspect)) * 10))}"
-            f"{'r' if rotate else ''}{'k' if dark and not game_tint else ''}"
+            f"{'r' if rotate else ''}{'' if game_tint else _GAMUT[palette]}"
             f"{'g' if game_tint else ''}_{int(frames)}")
 
 
@@ -144,16 +147,15 @@ def colourless(pic):
     return pic
 
 
-def darkened(name: str) -> bool:
-    """Маска чёрного блеска: узор только в красном канале
-
-    Непрозрачность прохода = яркость оттенка x КРАСНЫЙ канал маски, а цвет =
-    оттенок x маска по каналам (weapon_sheen_pass). Зелёный оттенок на красной
-    маске даёт цвет 0 при полной непрозрачности - полоса затемняет оружие.
-    Проверено в игре (обрез)
-    """
+def gamut_of(name: str) -> str:
+    """Запись цвета маски конструктора (sheen_palette) по её имени"""
     m = _CUSTOM_RE.match(str(name or '').strip().lower().replace('\\', '/'))
-    return bool(m and m.group(4))
+    return next(p for p, letter in _GAMUT.items() if letter == (m.group(4) if m else ""))
+
+
+def darkened(name: str) -> bool:
+    """Маска чёрного блеска: узор только в красном канале"""
+    return gamut_of(name) == "cold"
 
 
 def parse_custom(name: str) -> Optional[Tuple[str, float, int]]:
@@ -260,16 +262,37 @@ def write_vtf(pattern: str, count: int, out_path: Path) -> Path:
     return _write(frames(pattern, count), out_path)
 
 
-def _write(pics: List[np.ndarray], out_path: Path) -> Path:
+def _write(pics: List[np.ndarray], out_path: Path, raw: bool = False) -> Path:
     from src.services.vtflib_wrapper import VTFImageFormat, VTFImageFlags, VTFLib
 
     h, w = pics[0].shape[:2]
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     VTFLib.create_animated_vtf(
-        [p.tobytes() for p in pics], w, h, VTFImageFormat.DXT1,
+        [p.tobytes() for p in pics], w, h, VTFImageFormat.BGR888 if raw else VTFImageFormat.DXT1,
         VTFImageFlags.NOMIP | VTFImageFlags.NOLOD, str(out_path))
     return out_path
+
+
+def _write_flat_cube(out: Path, mixed: bool) -> None:
+    """Ровная кубмапа и её пара .hdr.vtf, как у всех кубмап Valve
+
+    С HDR игра берёт вторую и читает её без sRGB: из первой вместо 0.1 вышло
+    бы 0.35, и цвета узора выгорели бы. Формат с плавающей точкой, как у
+    Valve: байты движок в HDR мог бы ещё и умножить"""
+    from src.services import sheen_palette
+    from src.services.vtflib_wrapper import VTFImageFormat, VTFLib
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    VTFLib.create_cubemap_vtf([bytes((FLAT_GREY, FLAT_GREY, FLAT_GREY, 255)) * 16] * 6, 4, str(out))
+    green = 1.0
+    if mixed:
+        # Непрозрачность упирается в единицу на том же месте маски, что и без HDR
+        edge = float(sheen_palette.srgb(np.float32(1 / sheen_palette.CARRY)))
+        green = 1 / (sheen_palette.CARRY * edge)
+    texel = np.float16([0.1, 0.1 * green, 0.1, 1]).tobytes()
+    VTFLib.create_cubemap_vtf([texel * 16] * 6, 4, str(out.with_suffix(".hdr.vtf")),
+                              VTFImageFormat.RGBA16161616F)
 
 
 def _bypass_folder() -> str:
@@ -298,6 +321,51 @@ def _retint(text: str, palette: str) -> str:
     return _TINT_RE.sub(lambda t: f"{t.group(1)}[{vec}]{t.group(2)}", text)
 
 
+def palette_now(short: str) -> Optional[str]:
+    """Гамма узора со своими цветами - по его цветам СЕЙЧАС: узор могли
+    перекрасить после того, как эффект встал в VMT. None - красит не он"""
+    from src.services import sheen_library, sheen_palette
+    own = parse_custom(short)
+    if not own or game_tinted(short) or not sheen_library.painted(own[0]):
+        return None
+    return sheen_palette.palette_of(own[0])
+
+
+def named_now(short: str, palette: Optional[str], digest: str = "") -> str:
+    """Имя маски конструктора под нынешнюю гамму узора"""
+    pattern_id, aspect, count = parse_custom(short)
+    return (f"{PREFIX}{pattern_id}{'_h' + digest if digest else ''}_a{int(round(aspect * 10))}"
+            f"{'r' if rotated(short) else ''}{_GAMUT[palette or gamut_of(short)]}"
+            f"{'g' if game_tinted(short) else ''}_{count}")
+
+
+def pictures(short: str) -> List[np.ndarray]:
+    """Кадры маски по её имени - ровно те, что лягут в мод"""
+    own = parse_custom(short)
+    if own:
+        from src.services import sheen_builder, sheen_library
+        pattern_id, aspect, count = own
+        data = sheen_library.load(pattern_id, deleted=True)
+        if data is None:
+            raise RuntimeError(f"sheen pattern {pattern_id} not found in "
+                               f"{sheen_builder.library_dir()}")
+        if game_tinted(short):
+            # Цвет даст игра: узор только формой
+            pics = [colourless(p) for p in sheen_builder.render(data["spec"], count, aspect)]
+        elif sheen_library.painted(pattern_id):
+            pics = sheen_builder.render(data["spec"], count, aspect, palette=gamut_of(short))
+        else:
+            pics = sheen_builder.render(data["spec"], count, aspect)
+            if darkened(short):
+                # Чёрный готовый узор: форма в красном, цвета нет
+                for pic in pics:
+                    pic[..., 0] = pic[..., :3].max(axis=-1)
+                    pic[..., 1:3] = 0
+    else:
+        pics = frames(*parse(short))
+    return [along_height(p) for p in pics] if rotated(short) else pics
+
+
 def materialize(vpkroot_dir: Path, folder: Optional[str] = None,
                 namespace: str = "") -> int:
     """Маски узоров, на которые ссылаются VMT мода, - в мод, сколько создано
@@ -312,6 +380,8 @@ def materialize(vpkroot_dir: Path, folder: Optional[str] = None,
     прелоадер видел конфликт, а при разном содержимом один мод ломал бы
     блеск другого
     """
+    from src.services import sheen_builder
+
     root = Path(vpkroot_dir)
     materials = root / "materials"
     if not materials.is_dir():
@@ -347,21 +417,15 @@ def materialize(vpkroot_dir: Path, folder: Optional[str] = None,
             if own:
                 # В моде - с отпечатком содержимого: моды, собранные до и
                 # после правки узора, не делят один путь
-                from src.services import sheen_builder, sheen_library, sheen_palette
+                from src.services import sheen_library
                 digest = sheen_library.content_hash(own[0])
                 if not digest:
                     raise RuntimeError(f"sheen pattern {own[0]} not found in "
                                        f"{sheen_builder.library_dir()}")
-                dark = darkened(short)
-                game_tint = game_tinted(short)
-                if sheen_library.ID_RE.match(own[0]) and not game_tint:
-                    # Гамма своего узора - по его цветам СЕЙЧАС: узор могли
-                    # перекрасить после того, как эффект встал в VMT
-                    gamut.append(sheen_palette.palette_of(own[0]))
-                    dark = gamut[-1] == sheen_palette.COLD
-                short = (f"{PREFIX}{own[0]}_h{digest}_a{int(round(own[1] * 10))}"
-                         f"{'r' if rotated(short) else ''}{'k' if dark else ''}"
-                         f"{'g' if game_tint else ''}_{own[2]}")
+                palette = palette_now(short)
+                if palette:
+                    gamut.append(palette)
+                short = named_now(short, palette, digest)
             elif not parse(short):
                 return m.group(0)
             wanted.add(short)
@@ -370,8 +434,9 @@ def materialize(vpkroot_dir: Path, folder: Optional[str] = None,
         def cube(m):
             if ready(m.group(2)):
                 return m.group(0)
-            wanted.add(FLAT_CUBE)
-            return m.group(1) + (f"{folder}/{FLAT_CUBE}" if folder else FLAT_CUBE)
+            flat = FLAT_CUBE_MIXED if "mixed" in gamut else FLAT_CUBE
+            wanted.add(flat)
+            return m.group(1) + (f"{folder}/{flat}" if folder else flat)
 
         new = _CUBE_RE.sub(cube, _VMT_RE.sub(move, text))
         if gamut:
@@ -383,41 +448,12 @@ def materialize(vpkroot_dir: Path, folder: Optional[str] = None,
         target = materials / folder / (short + ".vtf") if folder else materials / (short + ".vtf")
         if target.exists():
             continue
-        if short == FLAT_CUBE:
-            from src.services.vtflib_wrapper import VTFLib
-            target.parent.mkdir(parents=True, exist_ok=True)
-            face = bytes((FLAT_GREY, FLAT_GREY, FLAT_GREY, 255)) * 16
-            VTFLib.create_cubemap_vtf([face] * 6, 4, str(target))
+        if is_flat_cube(short):
+            _write_flat_cube(target, short == FLAT_CUBE_MIXED)
             made += 1
             continue
-        own = parse_custom(short)
-        if own:
-            from src.services import sheen_builder, sheen_library
-            pattern_id, aspect, count = own
-            data = sheen_library.load(pattern_id, deleted=True)
-            if data is None:
-                raise RuntimeError(f"sheen pattern {pattern_id} not found in "
-                                   f"{sheen_builder.library_dir()}")
-            if game_tinted(short):
-                # Цвет даст игра: узор только формой
-                pics = [colourless(p) for p in sheen_builder.render(data["spec"], count, aspect)]
-            elif sheen_library.ID_RE.match(pattern_id):
-                # Свой узор: гамма по цветам слоёв (sheen_palette)
-                pics = sheen_builder.render(data["spec"], count, aspect,
-                                            palette="cold" if darkened(short) else "warm")
-            else:
-                pics = sheen_builder.render(data["spec"], count, aspect)
-                if darkened(short):
-                    # Чёрный готовый узор: форма в красном, цвета нет
-                    for pic in pics:
-                        pic[..., 0] = pic[..., :3].max(axis=-1)
-                        pic[..., 1:3] = 0
-        else:
-            pattern, count = parse(short)
-            pics = frames(pattern, count)
-        if rotated(short):
-            pics = [along_height(p) for p in pics]
-        _write(pics, target)
-        logger.info(f"[sheen] маска узора {target.relative_to(root).as_posix()} ({count} кадров)")
+        pics = pictures(short)
+        _write(pics, target, sheen_builder.mask_raw(len(pics), *pics[0].shape[:2], gamut_of(short)))
+        logger.info(f"[sheen] маска узора {target.relative_to(root).as_posix()} ({len(pics)} кадров)")
         made += 1
     return made

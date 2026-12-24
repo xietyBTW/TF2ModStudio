@@ -1,39 +1,28 @@
 /*
- * Цвет слоя в конструкторе блеска: один цвет, градиент по оружию, перелив
- * по ходу прохода или цвета самой картинки
- *
- * В игре у узора одна гамма (sheen_palette.py), поэтому готовые цвета,
- * которые не уживутся с другими слоями, зачёркнуты ещё до выбора
+ * Цвет слоя в конструкторе блеска: один цвет, градиент (по оружию, по ходу
+ * прохода, бегущий, по яркости) или цвета самой картинки
  */
 
 import { t } from './i18n.js';
 import { colorControls, tagRow } from './effect-fields.js';
 import { stopsEditor } from './lightwarp.js';
-import { el, angleDial } from './sheen-ui.js';
+import { el, button, gradientCss } from './sheen-ui.js';
+import { fieldRow } from './sheen-fields.js';
 
 /** `row(label, ...nodes)` - строка поля. `changed()` - правка цвета,
- *  `redraw()` - сменился вид заливки. Отдаёт {rows, mark} */
+ *  `redraw()` - сменился вид заливки */
 export function colourRows(pattern, schema, row, { changed, redraw }) {
   const layer = pattern.current;
   const field = (key) => schema.common.find((f) => f.key === key);
   const modes = tagRow(field('fill').choices.filter((c) => c.value !== 'image' || layer.type === 'image'),
     () => layer.fill,
     (v) => { layer.fill = v; redraw(); }).tags;
-  for (const b of modes) {
-    if (b.dataset.value === 'space') b.title = t('Цвет меняется по оружию');
-    if (b.dataset.value === 'time') b.title = t('Цвет меняется по ходу прохода');
-  }
+  const hints = { space: t('Цвет меняется по оружию'), time: t('Цвет меняется по ходу прохода'),
+                  flow: t('Градиент бежит по оружию'), heat: t('Слабое красится началом градиента, яркое - концом') };
+  for (const b of modes) if (hints[b.dataset.value]) b.title = hints[b.dataset.value];
   const rows = [row(t('Цвет'), ...modes)];
-  let mark = () => {};
   if (layer.fill === 'solid') {
-    const nodes = colorControls({ key: 'color', presets: schema.colours.map((c) => c.hex) }, layer, changed);
-    mark = () => schema.colours.forEach((c, i) => {
-      const lost = pattern.clashes(c.cold);
-      nodes[i].classList.toggle('is-lost', lost);
-      nodes[i].setAttribute('aria-label', c.hex);
-      nodes[i].title = lost ? t('Не уживётся с цветами других слоёв') : c.hex;
-    });
-    rows.push(row('', ...nodes));
+    rows.push(row('', ...colorControls({ key: 'color', presets: schema.colours }, layer, changed)));
   } else if (layer.fill !== 'image') {
     const editor = stopsEditor({
       point: t('Цвет точки'), position: t('Позиция, %'), remove_point: t('Убрать точку'),
@@ -42,11 +31,23 @@ export function colourRows(pattern, schema, row, { changed, redraw }) {
     editor.set(layer.stops || field('stops').default);
     editor.node.title = t('Щёлкните по полосе - новая точка; точку можно тянуть, Delete убирает.');
     const wrap = el('div', 'sheenb__grad');
-    wrap.append(editor.node);
-    rows.push(wrap);
-    if (layer.fill === 'space') {
-      rows.push(row(field('gangle').label, angleDial(layer.gangle, (a) => { layer.gangle = a; changed(); })));
+    const ready = el('div', 'sheenb__ramps');
+    for (const p of schema.palettes) {
+      const b = button('', 'sheenb__ramp', p.label);
+      b.setAttribute('aria-label', p.label);
+      b.style.background = gradientCss(p.colours);
+      b.addEventListener('click', () => {
+        const last = Math.max(1, p.colours.length - 1);
+        layer.stops = p.colours.map((c, i) => [i / last, c]);
+        editor.set(layer.stops);
+        changed();
+      });
+      ready.append(b);
     }
+    wrap.append(editor.node, ready);
+    rows.push(wrap);
+    if (layer.fill === 'space' || layer.fill === 'flow') rows.push(fieldRow(layer, field('gangle'), changed));
+    if (layer.fill === 'time' || layer.fill === 'flow') rows.push(fieldRow(layer, field('turns'), changed));
   }
-  return { rows, mark };
+  return rows;
 }

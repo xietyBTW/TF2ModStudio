@@ -361,10 +361,21 @@ export const sheenPresetThumbs = () => call('sheen_preset_thumbs', {});
 export const sheenPatternThumbs = () => call('sheen_pattern_thumbs', {});
 export const sheenEffectPreview = (pattern, length) => call('sheen_effect_preview', { pattern, length });
 export const sheenPatternLoad = (pattern_id) => call('sheen_pattern_load', { pattern_id });
-export const sheenPatternPreview = (spec, length, full) =>
-  call('sheen_pattern_preview', { spec, length, full });
+export const sheenPatternPreview = (spec, length, full, aspect = 0) =>
+  call('sheen_pattern_preview', { spec, length, full, aspect });
 export const sheenPatternSave = (pattern_id, name, spec, length) =>
   call('sheen_pattern_save', { pattern_id, name, spec, length });
+export const sheenPatternUpdate = (pattern_id, values) => call('sheen_pattern_update', { pattern_id, ...values });
+export const sheenPatternDuplicate = (pattern_id, name) => call('sheen_pattern_duplicate', { pattern_id, name });
+export const sheenSpecThumbs = (specs, moving = false) => call('sheen_spec_thumbs', { specs, moving });
+export const sheenPatternCode = (spec, name, length) => call('sheen_pattern_code', { spec, name, length });
+//: kind: 'file' - файл для обмена, 'gif' - гифка прохода
+export const sheenPatternExport = (spec, name, length, kind) =>
+  call('sheen_pattern_export', { spec, name, length, kind });
+export const sheenPatternImport = (from) => call('sheen_pattern_import', from);
+export const sheenWeaponColours = () => call('sheen_weapon_colours', {});
+export const sheenScene = (bought) => call('sheen_scene', { bought });
+export const sheenStage = () => call('sheen_stage', {});
 export const sheenPatternDelete = (pattern_id) => call('sheen_pattern_delete', { pattern_id });
 export const setSettings  = (values) => call('set_settings', { values });
 //: Мелочь раскладки (ширина панели, громкость): её правят прямо на экране, и

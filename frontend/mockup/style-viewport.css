@@ -66,6 +66,7 @@
 /* Лупа - квадрат ростом с плашку меток */
 .vcorner__btn { width: auto; height: auto; min-width: 31px; min-height: 31px; }
 .vcorner__btn svg { width: 14px; height: 14px; }
+.vsheen { display: inline-flex; align-items: center; gap: 7px; }
 .vcorner__group .festive__note { padding: 0 8px; align-self: center; }
 .vcorner > .vfov { align-items: center; gap: 8px; padding: 3px 9px; }
 .vfov .slider { flex: none; width: 96px; }

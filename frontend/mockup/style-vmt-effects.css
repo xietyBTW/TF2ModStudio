@@ -153,6 +153,8 @@
   cursor: pointer;
   transition: border-color var(--dur), color var(--dur);
 }
+/* display выше сильнее атрибута hidden */
+.sheenf__tile[hidden] { display: none; }
 .sheenf__tile:hover { border-color: var(--ink); color: var(--ink); }
 .sheenf__tile.is-active { border-color: var(--accent); outline: 1px solid var(--accent); color: var(--ink); }
 .sheenf__pic { display: grid; place-items: center; height: 38px; overflow: hidden; background: #2c2f33; }

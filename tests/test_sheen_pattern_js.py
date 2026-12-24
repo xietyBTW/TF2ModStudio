@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from src.services import sheen_builder as sb
+from src.services import sheen_palette
 
 MODULE = Path(__file__).resolve().parents[1] / "frontend" / "mockup" / "sheen-pattern.js"
 
@@ -27,10 +28,6 @@ p.travel(-1);
 p.add('clouds');
 out.order = p.layers.map((l) => l.type);
 out.selected = p.selected;
-p.needs = [[], ['warm']];
-out.clash = [p.clashes(true), p.clashes(false)];
-p.selected = 1;
-out.alone = p.clashes(true);
 p.remove(0); p.remove(0);
 out.empty = [p.layers.length, p.current === undefined];
 p.travel(-1); p.travel(1); p.travel(-1);
@@ -58,7 +55,6 @@ def test_history_order_and_colour_clash(tmp_path) -> None:
     assert out["undone"] == [2.5, "medium", False]
     assert out["redone"] == [6, "high"]
     assert out["order"] == ["clouds", "stripe"] and out["selected"] == 0
-    assert out["clash"] == [True, False] and out["alone"] is False
     # Цвет от видимого слоя, а не от маски; второй такой же сдвинут по времени
     assert out["added"] == [["clouds", "#2a6bff", 0.2, 1, 2, "a.png"],
                             ["stripe", "#2a6bff", 0.4, 1, 0, ""],
@@ -81,15 +77,14 @@ def test_schema_main_fields_and_colours() -> None:
     schema = sheen_builder_schema(lang="ru")
     for kind in schema["types"]:
         assert set(kind["main"]) <= {f["key"] for f in kind["fields"]}, kind["id"]
-    assert {c["cold"] for c in schema["colours"]} == {True, False}
 
 
-def test_preview_tells_what_each_layer_needs(tmp_path) -> None:
-    white = sb.new_layer("stripe")
-    blue = {**sb.new_layer("flash"), "color": "#2a6bff"}
-    mask = {**sb.new_layer("clouds"), "blend": "mask"}
-    res = sb.preview({"layers": [mask, blue, white], "quality": "low"}, 10, 3.0, tmp_path)
-    assert res["needs"] == [[], ["cold"], ["warm"]] and res["lost"] == [1]
+def test_solo_preview_keeps_the_tint_of_the_whole_pattern(tmp_path) -> None:
+    white, blue = sb.new_layer("stripe"), {**sb.new_layer("flash"), "color": "#2a6bff"}
+    whole = {"layers": [blue, white], "quality": "low"}
+    res = [sb.preview(spec, 10, 3.0, tmp_path, gamut_spec=whole)["tint"]
+           for spec in (whole, {"layers": [white], "quality": "low"})]
+    assert res[0] == res[1] == sheen_palette.tint(sheen_palette.MIXED, 1)
 
 
 def test_game_layer_repeats_the_game_mask(monkeypatch) -> None:

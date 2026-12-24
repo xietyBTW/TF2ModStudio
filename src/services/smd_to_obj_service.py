@@ -21,6 +21,7 @@ UV:
                                                           корректной ориентации]
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -67,6 +68,9 @@ class MeshPart:
 #: Строка шапки OBJ: с какого номера треугольника материала начинаются
 #: «поздние» детали (`мат=номер|…`)
 LATE_PREFIX = '# Late:'
+#: Строки в конце OBJ: точки материала из SMD до позы, float32 в base64. По
+#: ним игра кладёт маску блеска (sheen_shape), а в `v` они уже сдвинуты
+REST_PREFIX = '# Rest:'
 
 #: Последние готовые OBJ: {ключ входа: (OBJ, MTL, материалы)}. Каталог щёлкают
 #: туда-обратно, а разбор SMD и запись OBJ - 0,4 с на модель, вход тот же -
@@ -92,8 +96,9 @@ def _convert_key(parts: Sequence[MeshPart], obj_path: str, source_zup: bool,
         items.append((stamps, tuple(part.late_smd_paths),
                       sorted(part.include_mats) if part.include_mats is not None else None,
                       part.material_prefix, skinning))
-    # Имя файла входит в OBJ ссылкой на MTL
-    raw = repr((items, os.path.basename(obj_path), source_zup, keep_source_axes))
+    # Имя файла входит в OBJ ссылкой на MTL. REST_PREFIX - версия записи: OBJ
+    # без этих строк из запаса на диске не годятся
+    raw = repr((REST_PREFIX, items, os.path.basename(obj_path), source_zup, keep_source_axes))
     return hashlib.blake2b(raw.encode('utf-8'), digest_size=16).digest()
 
 
@@ -198,6 +203,10 @@ def _obj_blocks(mesh: Dict[str, smd_mesh.Triangles], axes: str) -> Iterator[str]
         first += len(tris.pos)
         yield f"g {mat}\nusemtl {mat}\n"
         yield _rows("f %d/%d/%d %d/%d/%d %d/%d/%d\n", numbers) + "\n"
+    for mat, tris in mesh.items():
+        if tris.rest is not None and axes == "zup":
+            packed = base64.b64encode(tris.rest.astype("<f4").tobytes()).decode("ascii")
+            yield f"{REST_PREFIX} {packed} {mat}\n"
 
 
 def _rows(line: str, values: np.ndarray) -> str:

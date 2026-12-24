@@ -22,6 +22,7 @@ import { hideWarpaint, warpaintPreview } from './warpaint.js';
 import { closeParts, bindParts, syncParts } from './parts.js';
 import { updateDockSummary } from './build.js';
 import { refreshNormal } from './normals.js';
+import { refreshSheen } from './sheen-model.js';
 import { bindCharmsViewer, charmsHaveTeams, showCharmsButton } from './charms.js';
 import { offerHat, showArmsButton } from './arms.js';
 import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
@@ -191,6 +192,37 @@ export async function startHatWork(work) {
 //: в _restore_plain_model)
 export let lastModel = null;
 
+/** Кладёт модель события в окно вьювера. false - пока грузилась, её сменили */
+async function loadInto(w, ev, isCurrent) {
+  const obj = await (await fetch(api.fileUrl(ev.obj))).text();
+  if (!isCurrent()) return false;
+  const b = ev.bounds || { cx: 0, cy: 0, cz: 0, scale: 1 };
+  w.loadModelFromContent(obj, ev.texture ? api.texUrl(ev.texture, ev.stamps) : '',
+                         b.cx, b.cy, b.cz, b.scale, 0, ev.pose || null);
+  return true;
+}
+
+/** Красит меши картинками. У одноматериальной модели ключ служебный: такая
+ *  картинка идёт на все меши сразу */
+function paintMeshes(w, entries, stamps) {
+  if (entries.length === 1 && entries[0][0] === SINGLE_TEX) {
+    w.updateTextureFromDataUrl(api.texUrl(entries[0][1], stamps));
+  } else if (entries.length) {
+    // applyMaterialMap ждёт ОБЪЕКТ, несмотря на имя параметра texMapJson:
+    // внутри он делает Object.entries. Строка перебиралась бы посимвольно
+    w.applyMaterialMap(Object.fromEntries(
+      entries.map(([mat, png]) => [mat, api.texUrl(png, stamps)])));
+  }
+}
+
+/** Показанная модель ещё в одном окне вьювера (конструктор блеска): без
+ *  частей и анимаций. false - показывать нечего */
+export async function showCopy(w, isCurrent = () => true) {
+  if (!lastModel?.obj || !await loadInto(w, lastModel, isCurrent)) return false;
+  paintMeshes(w, Object.entries(lastView?.scene || lastView?.textures || {}), lastView?.stamps);
+  return true;
+}
+
 export async function showModel(ev) {
   const w = viewer();
   const isCurrent = takeFrame();
@@ -212,11 +244,7 @@ export async function showModel(ev) {
   }
 
   try {
-    const obj = await (await fetch(api.fileUrl(ev.obj))).text();
-    if (!isCurrent()) return;
-    const b = ev.bounds || { cx: 0, cy: 0, cz: 0, scale: 1 };
-    w.loadModelFromContent(obj, ev.texture ? api.texUrl(ev.texture, ev.stamps) : '',
-                           b.cx, b.cy, b.cz, b.scale, 0, ev.pose || null);
+    if (!await loadInto(w, ev, isCurrent)) return;
     bindParts(w);
     bindFitViewer(w);
     bindCharmsViewer(w);
@@ -355,7 +383,6 @@ export function applyView(st) {
     ([mesh]) => !partsLive || (mesh !== SINGLE_TEX && mesh !== partsAnim.mesh));
   const live = new Set(moving.map(([mesh]) => mesh));
   const entries = shown.filter(([mat]) => !live.has(mat));
-  const single = entries.length === 1 && entries[0][0] === SINGLE_TEX;
 
   // Куски своих материалов частей - до раздачи: текстуры ищут меши по имени
   withViewer((w) => w.setPartMaterials(st.part_materials || {}));
@@ -364,14 +391,7 @@ export function applyView(st) {
     // Сцена сама решила, куда положить картинку: обычная раздача по
     // материалам здесь только испортила бы её
   } else withViewer((w) => {
-    if (single) {
-      w.updateTextureFromDataUrl(api.texUrl(entries[0][1], st.stamps));
-    } else if (entries.length) {
-      // applyMaterialMap ждёт ОБЪЕКТ, несмотря на имя параметра texMapJson:
-      // внутри он делает Object.entries. Строка перебиралась бы посимвольно
-      w.applyMaterialMap(Object.fromEntries(
-        entries.map(([mat, png]) => [mat, api.texUrl(png, st.stamps)])));
-    }
+    paintMeshes(w, entries, st.stamps);
     // Раздача текстур останавливает анимацию во вьювере, если на сцене всё
     // ещё та склейка, для которой считались кадры, - запускаем их заново
     replayPartsAnimation(w, entries);
@@ -468,6 +488,7 @@ export function applyView(st) {
   updateDockSummary();
   // Рельеф строится из текстуры: сменилась она или предмет - и он
   refreshNormal();
+  refreshSheen();
 }
 
 /**

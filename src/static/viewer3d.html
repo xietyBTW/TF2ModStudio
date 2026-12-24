@@ -280,6 +280,7 @@ import * as _select from './js/viewer_select.js';
 import * as _tex from './js/viewer_textures.js';
 import { createAnims as _createAnims } from './js/viewer_anims.js';
 import { createFire as _createFire } from './js/viewer_fire.js';
+import { createSheenLayer as _createSheenLayer } from './js/viewer_sheen.js';
 import { createScroll as _createScroll } from './js/viewer_scroll.js';
 import { createFitPivot as _createFitPivot, fitPose as _fitPoseOf, fitFromNode as _fitFromNode,
          vectorInParent as _inParent, quatInParent as _quatInParent } from './js/viewer_fit_pivot.js';
@@ -936,7 +937,7 @@ function makeMeshMaterial(opts) {
     m.name = opts.name;
     return m;
   }
-  return _fire.wear(_normals.dress(_makeMeshMaterial(THREE, opts, _matHints)));
+  return _sheen.wear(_fire.wear(_normals.dress(_makeMeshMaterial(THREE, opts, _matHints))));
 }
 
 // Огонь горящего игрока поверх раскраски: js/viewer_fire.js
@@ -955,6 +956,12 @@ const _normals = _createNormalLayer(THREE, { model: () => currentModel, isDecor:
   load: _loadTextureThen, requestRender });
 window.setNormalMaps = list => _normals.set(list);
 window.normalDebug = () => _normals.debug();
+
+// Блеск Killstreak: js/viewer_sheen.js
+const _sheen = _createSheenLayer(THREE, { model: () => currentModel, still: () => _noMotion(), requestRender });
+window.setSheen = scene => _sheen.set(scene);
+window.holdSheen = at => _sheen.hold(at);
+window.sheenDebug = () => _sheen.debug();
 
 // Подгонка своей модели
 // Масштаб, поворот (вокруг X -> Y -> Z) и сдвиг в осях SMD оружия - те же
@@ -1488,13 +1495,26 @@ window.cameraDebug = () => ({
 });
 
 // Geometry helpers
+//: Маленькое окно (конструктор блеска): модель занимает его целиком
+let _tightFrame = false;
+window.setTightFrame = on => { _tightFrame = Boolean(on); };
+
+/** Половина высоты кадра: 1.8 - запас вокруг модели в обычном окне */
+function _frameHalf(object) {
+  if (!_tightFrame) return 1.8;
+  object.updateMatrixWorld(true);
+  const { x, y, z } = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3());
+  return 0.62 * Math.max(y, Math.hypot(x, z) / camera.aspect);
+}
+
 function applyTransform(object, cx, cy, cz, scale) {
   if (_viewRig) { _applyFirstPersonRig(object); return; }
   object.position.set(-cx * scale, -cy * scale, -cz * scale);
   object.scale.setScalar(scale);
   const fovRad   = (DEFAULT_FOV * Math.PI) / 180;
-  const distance = 1.0 / Math.tan(fovRad / 2) * 1.8;
-  _flyCamera([0, 0.2, distance], [0, 0, 0], DEFAULT_FOV, [0, 1, 0]);
+  const half     = _frameHalf(object);
+  const distance = 1.0 / Math.tan(fovRad / 2) * half;
+  _flyCamera([0, half / 9, distance], [0, 0, 0], DEFAULT_FOV, [0, 1, 0]);
 }
 
 // Вид от первого лица: сцена уже стоит там, где надо относительно глаза,
@@ -1560,7 +1580,8 @@ function _loadTextureThen(dataUrl, onLoaded) {
 
 // Снимок обложки (js/viewer_snapshot.js): FP, крит и скайбокс - сцена, не предмет
 window.snapshotWhenSettled = _snapshotWaiter(THREE, renderer, scene, () => currentModel,
-  o => !_isGhost(o), () => !_viewRig && !_isCritHitMode && !_skinned && !_isSkyboxMode);
+  o => !_isGhost(o), () => !_viewRig && !_isCritHitMode && !_skinned && !_isSkyboxMode,
+  () => _sheen.mute());
 // Анимирует CritHIT billboard массивом уже загруженных Three.js текстур
 function _animateCritSprite(textures, fps) {
   if (_critAnimTimer !== null) { clearInterval(_critAnimTimer); _critAnimTimer = null; }
@@ -3325,6 +3346,7 @@ function animate() {
   if (_skinned && _skinned.mixer) _skinned.mixer.update(delta);
   _updateSkinnedHidden(_skinned);
   const swinging = _charms.step(delta);
+  const shining = _sheen.step(delta);
   // Флаги берём до шага: последний шаг перелёта их снимает, а кадр нужен
   const moving = !!(_camFly || _fitTween);
   const playing = !!(_skinned && _skinned.action && !_skinned.action.paused);
@@ -3338,7 +3360,7 @@ function animate() {
   controls.update();
   // Инспектор - только у обычной модели (не CritHIT); модели не стало - гаснет
   if (_inspectMode && (!currentModel || _isCritHitMode)) _setInspectMode(false);
-  if (!(_renderQueued || moving || playing || swinging)) return;
+  if (!(_renderQueued || moving || playing || swinging || shining)) return;
   _renderQueued = false;
   renderer.render(scene, camera);
 }

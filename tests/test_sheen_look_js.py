@@ -12,7 +12,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
+
+from src.services import sheen_palette as pal
 
 MOCKUP = Path("frontend/mockup").resolve()
 
@@ -34,9 +37,10 @@ for (const [kind, pattern] of [['game', 'game'], ['ready', 'p_two'], ['own', 'u0
 out.stale.push(colorMode({ ...base, pattern: 'game', dark: 'on' }));
 out.stale.push(colorMode({ ...base, pattern: 'u0123abcd', color_mode: 'rainbow' }));
 const px = (look) => { const d = [200, 100, 50, 255]; blendSheen(d, look); return d; };
-out.color = px(lookOf({ ...base, pattern: 'p_two', color: '#ff0000' }, 'warm', 0));
-out.black = px(lookOf({ ...base, pattern: 'p_two', dark: 'on' }, 'warm', 0));
-out.cold = px(lookOf({ ...base, pattern: 'u0123abcd' }, 'cold', 0));
+out.color = px(lookOf({ ...base, pattern: 'p_two', color: '#ff8000' }, [1, 1, 1], 0));
+out.black = px(lookOf({ ...base, pattern: 'p_two', dark: 'on' }, [1, 1, 1], 0));
+out.cold = px(lookOf({ ...base, pattern: 'u0123abcd' }, [0, 1, 1], 0));
+out.mixed = px(lookOf({ ...base, pattern: 'u0123abcd', bright: 0.5 }, [1, 20, 1], 0));
 console.log(JSON.stringify(out));
 """
 
@@ -53,7 +57,14 @@ def test_color_row_round_trips_and_paints(tmp_path) -> None:
         assert all(want == got for want, got in pairs), (kind, pairs)
     assert [m for m, _ in out["trip"]["game"]] == ["solid", "rainbow", "bought"]
     assert out["stale"] == ["solid", "solid"]
-    # Непрозрачность - красный канал маски, цвет - маска на оттенок
-    assert out["color"] == [200, 0, 0, 200]
-    assert out["black"] == [0, 0, 0, 200]
-    assert out["cold"] == [0, 100, 50, 200]
+    half = float(pal.linear(np.float32(128 / 255)))
+    for name, tint, cover in (("color", (1, half, 0), 1), ("black", (0, 0, 0), 1),
+                              ("cold", (0, 1, 1), 1), ("mixed", (0.5, 10, 0.5), 10)):
+        light = pal.linear(np.float32([200, 100, 50]) / 255)
+        alpha = min(1.0, light[0] * cover)
+        want = pal.srgb(np.float32(alpha * np.minimum(1, light * tint) + (1 - alpha) * 0.05))
+        # Холст кладёт цвет поверх оружия в sRGB
+        got = (np.clip(out[name][:3], 0, 255) / 255 * alpha
+               + float(pal.srgb(np.float32(0.05))) * (1 - alpha))
+        assert out[name][3] == pytest.approx(alpha * 255, abs=1), name
+        assert got == pytest.approx(want, abs=0.01), name

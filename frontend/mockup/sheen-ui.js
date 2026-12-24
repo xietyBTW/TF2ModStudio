@@ -28,14 +28,18 @@ export function fillCss(layer) {
   if (!layer.fill || layer.fill === 'solid' || !layer.stops) return layer.color;
   const stops = layer.stops.map(([pos, c]) => `${c} ${Math.round(pos * 100)}%`).join(', ');
   // У CSS 0° - вверх, у узора 0° - вправо (к дулу)
-  const deg = layer.fill === 'space' ? (Number(layer.gangle) || 0) + 90 : 90;
+  const deg = layer.fill === 'space' || layer.fill === 'flow' ? (Number(layer.gangle) || 0) + 90 : 90;
   return `linear-gradient(${deg}deg, ${stops})`;
 }
+
+export const gradientCss = (colours) => (colours.length > 1
+  ? `linear-gradient(90deg, ${colours.join(', ')})` : colours[0]);
 
 /**
  * Циферблат направления: стрелку тянут мышью, шаг 15° (с Alt - любой угол),
  * число рядом - для точности. 0° - вдоль оружия к дулу, 90° - вниз, как на
- * плитке превью. `onInput` зовётся на каждое движение.
+ * плитке превью: показана слева (.is-left) - стрелка тоже зеркальная.
+ * `onInput` зовётся на каждое движение.
  */
 export function angleDial(value, onInput) {
   const box = el('div', 'sheenb__dial');
@@ -66,7 +70,8 @@ export function angleDial(value, onInput) {
     e.preventDefault();
     const pick = (ev) => {
       const r = svg.getBoundingClientRect();
-      const a = Math.atan2(ev.clientY - (r.top + r.height / 2), ev.clientX - (r.left + r.width / 2));
+      const way = svg.closest('.is-left') ? -1 : 1;
+      const a = Math.atan2(ev.clientY - (r.top + r.height / 2), way * (ev.clientX - (r.left + r.width / 2)));
       const deg = (a * 180) / Math.PI;
       set(ev.altKey ? deg : Math.round(deg / 15) * 15);
     };

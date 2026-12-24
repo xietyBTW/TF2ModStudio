@@ -6,8 +6,11 @@
  * Здесь перевод между ними и вид блеска для превью. Без DOM: проверяется в Node
  */
 
-//: Свой узор из конструктора: u + 8 hex (sheen_library.ID_RE)
-const OWN_PATTERN = /^u[0-9a-f]{8}$/;
+import { toLinear } from './sheen-frames.js';
+
+//: Узоры, которые красят их слои: свой (u + 8 hex) и многоцветный готовый
+//: (sheen_library.painted)
+const OWN_PATTERN = /^(u[0-9a-f]{8}$|c_)/;
 
 /** 'game' - узор игры, 'own' - свой из конструктора, 'ready' - готовый */
 export function patternKind(pattern) {
@@ -34,15 +37,15 @@ export function setColorMode(values, mode) {
   if (mode === 'solid' || mode === 'rainbow') values.color_mode = mode;
 }
 
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(String(hex).slice(i, i + 2), 16) / 255 || 0);
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(String(hex).slice(i, i + 2), 16) / 255 || 0).map(toLinear);
 
-/** Вид блеска для превью (blendSheen) в секунду `time`. `palette` - гамма листа */
-export function lookOf(values, palette, time) {
+/** Вид блеска для превью (blendSheen) в секунду `time`. `tint` - оттенок листа */
+export function lookOf(values, tint, time) {
   const mode = colorMode(values);
   if (mode === 'bought') return {};
   const gain = Number(values.bright) || 1;
   if (mode === 'black') return { black: true, gain };
-  if (patternKind(values.pattern) === 'own') return { cold: palette === 'cold', gain };
+  if (patternKind(values.pattern) === 'own') return { tint, gain };
   if (mode === 'solid') return { tint: rgb(values.color), gain };
   const turn = time / (Number(values.speed) || 3);
   return { tint: [0, 1, 2].map((k) => 0.5 + 0.5 * Math.sin(2 * Math.PI * (turn + k / 3))), gain };

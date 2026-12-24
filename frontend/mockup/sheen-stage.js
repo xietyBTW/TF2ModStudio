@@ -15,7 +15,7 @@ import { FPS, createFramePainter, fitCanvas, paintBack } from './sheen-frames.js
 //: Пауза между проходами, секунды. Игровые 5 с держали бы плитку пустой
 const REST = 0.6;
 
-/** `lookAt(palette, time)` - вид блеска сейчас (sheen-look.js) */
+/** `lookAt(tint, time)` - вид блеска сейчас (sheen-look.js) */
 export function createSheenStage(lookAt) {
   const canvas = node('canvas', { className: 'sheenf__canvas' });
   const busy = node('span', { className: 'sheenf__busy', textContent: t('Считаю…'), hidden: true });
@@ -64,7 +64,7 @@ export function createSheenStage(lookAt) {
     paintBack(ctx, canvas.width, canvas.height);
     const frame = clock < pass ? Math.floor(clock * FPS) : 0;
     if (frame > 0) {
-      painter.paint(ctx, sheet, Math.min(frame, sheet.frames - 1), lookAt(sheet.palette, color),
+      painter.paint(ctx, sheet, Math.min(frame, sheet.frames - 1), lookAt(sheet.tint, color),
                     canvas.width, canvas.height);
     }
   }

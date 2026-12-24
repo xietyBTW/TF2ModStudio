@@ -39,6 +39,9 @@ htmlcov/
 *.log.*
 *.tmp
 
+# Рабочие заметки
+/docs/dev/
+
 # Редакторы и система
 .vscode/
 frontend/node_modules/

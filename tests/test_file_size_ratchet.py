@@ -2,8 +2,7 @@
 Храповик размера файлов: god-файлы не должны расти обратно
 
 Новый код по привычке кладут разделом в большой класс, и разрезанный файл
-снова дорастает. Тест закрепляет то, что уже разрезано (план -
-docs/dev/god-files-plan.md):
+снова дорастает. Тест закрепляет то, что уже разрезано:
 
 - файл логики длиннее LIMIT строк - ошибка, если его нет в BASELINE;
 - файл из BASELINE может вырасти не больше чем на SLACK (мелкая правка),
@@ -72,7 +71,7 @@ class FileSizeRatchetTests(unittest.TestCase):
         big = {rel: n for rel, path in _files()
                if rel not in BASELINE and (n := _lines(path)) > LIMIT}
         self.assertEqual(big, {}, f"Файл длиннее {LIMIT} строк: разделите его по "
-                         "ответственности (docs/dev/god-files-plan.md)")
+                         "ответственности")
 
     def test_big_files_do_not_grow(self):
         grown = {}

@@ -14,7 +14,7 @@
 [data-panels="float"] .catalog,
 .viewport__hint,
 #fpbar, #tauntbar, #wearbar, #skinbar, #bodybar, #festivebar, #fovbar, #hatstyles,
-#partsbar, #fitpanel, #partspaint,
+#partsbar, #fitpanel, #partspaint, #skinpanel,
 .build, .pbuild, .menu__list, .ctx, .console {
   --reveal-from: translateY(-4px);
   transition: opacity var(--dur-panel), transform var(--dur-panel),
@@ -24,7 +24,7 @@
 .viewport__hint[hidden],
 #fpbar[hidden], #tauntbar[hidden], #wearbar[hidden], #skinbar[hidden], #bodybar[hidden], #festivebar[hidden], #fovbar[hidden],
 #hatstyles[hidden],
-#partsbar[hidden], #fitpanel[hidden], #partspaint[hidden],
+#partsbar[hidden], #fitpanel[hidden], #partspaint[hidden], #skinpanel[hidden],
 .build[hidden], .pbuild[hidden], .menu__list[hidden], .ctx[hidden],
 .console[hidden] {
   opacity: 0;
@@ -35,7 +35,7 @@
   .viewport__hint:not([hidden]),
   #fpbar:not([hidden]), #tauntbar:not([hidden]), #wearbar:not([hidden]), #skinbar:not([hidden]),
   #bodybar:not([hidden]), #festivebar:not([hidden]), #fovbar:not([hidden]), #hatstyles:not([hidden]),
-  #partsbar:not([hidden]), #fitpanel:not([hidden]), #partspaint:not([hidden]),
+  #partsbar:not([hidden]), #fitpanel:not([hidden]), #partspaint:not([hidden]), #skinpanel:not([hidden]),
   .build:not([hidden]), .pbuild:not([hidden]), .menu__list:not([hidden]),
   .ctx:not([hidden]), .console:not([hidden]) {
     opacity: 0;
@@ -53,7 +53,7 @@
    со столбиком у правого края и панелью настроек в 280 px от него, сдвиг
    контейнера на столько же уводит обе за край */
 #partsbar { --reveal-from: translateX(calc(-100% - 12px)); }
-#fitpanel, #partspaint { --reveal-from: translateX(280px); }
+#fitpanel, #partspaint, #skinpanel { --reveal-from: translateX(280px); }
 
 /* «Вместе / Текстура / Модель»
    View Transitions: каждая половина - именованный участник. Та, что есть в

@@ -449,6 +449,9 @@ class ViewmodelController:
         #: Что сейчас в кадре: (предмет, режим, команда). По нему решается,
         #: можно ли сменить анимацию одними дорожками
         self._shown: Optional[tuple] = None
+        #: Руки в кадре: дорожкам нужны и кости скрутки, и чья это модель
+        self._hands = {'arm_wear': [], 'hands_only': False}
+        self._built = False
 
     def stop(self) -> None:
         self._stop_worker()
@@ -471,8 +474,9 @@ class ViewmodelController:
 
     def shows(self, weapon_key: str, mode: str, decor_smd: str = '',
               states: Optional[dict] = None) -> bool:
-        """Та же сцена уже в кадре - значит хватит одних дорожек"""
-        return self._shown == (weapon_key, mode, self._session.textures.active_team,
+        """Та же сцена уже в кадре - значит хватит одних дорожек. Пока она собирается, их
+        не хватит: они отменили бы сборку, и в кадре осталась бы прошлая сцена"""
+        return self._built and self._shown == (weapon_key, mode, self._session.textures.active_team,
                                decor_smd, repr(states or {}))
 
     def load(self, weapon_key: str, mode: str, misc_vpk: str, textures_vpk: str,
@@ -516,8 +520,8 @@ class ViewmodelController:
             **(states or {}),
         )
         w.progress.connect(self.progress.emit)
-        w.ready.connect(lambda obj, _tex: self.ready.emit(obj))
-        w.animated_ready.connect(self.animated.emit)
+        w.ready.connect(lambda obj, _tex: self._arrived(w, self.ready, obj))
+        w.animated_ready.connect(lambda scene: self._arrived(w, self.animated, scene))
         w.multi_material.connect(self._on_materials)
         w.editable_materials.connect(self._on_editable)
         w.actions_available.connect(lambda n: self.actions.emit(list(n or [])))
@@ -526,7 +530,14 @@ class ViewmodelController:
         self._worker = w
         self._shown = (weapon_key, mode, self._session.textures.active_team,
                        decor_smd, repr(states or {}))
+        self._hands = {'arm_wear': (states or {}).get('arm_wear', []),
+                       'hands_only': bool((states or {}).get('hands_only'))}
+        self._built = False
         w.start()
+
+    def _arrived(self, worker, signal, scene) -> None:
+        self._built = self._built or worker is self._worker
+        signal.emit(scene)
 
     def load_taunt(self, prop_key: str, prop_mdl: str, misc_vpk: str,
                    textures_vpk: str, tf2_root: str, tf2_class: str = '',
@@ -654,6 +665,7 @@ class ViewmodelController:
             tf2_class=viewmodel_anims.class_from_mode(mode),
             action=Action.__members__.get(action, Action.IDLE),
             clip_only=True,
+            **self._hands,
             lang=lang,
         )
         w.progress.connect(self.progress.emit)

@@ -46,6 +46,47 @@ Good to know:
 - **On servers** the same rules apply as for any model replacement. See [where mods work](troubleshooting.md#casual-servers-and-sv_pure).
 - A part of an item can't get its own material. For parts of the hands themselves it works under the clothes too.
 
+### Bare arms
+
+The same **Clothes** panel has two buttons above the list of items. **No sleeves** takes off the stock sleeve, **No gloves** takes off the gloves or the bandages. Under them are plain arms up to the shoulder, with skin in the tone of the class.
+
+| Class | No sleeves | No gloves |
+| --- | --- | --- |
+| Scout, Heavy | no, the sleeves are short already | yes |
+| Soldier, Demoman | yes | no, the hands are bare already |
+| Pyro, Engineer, Medic, Sniper, Spy | yes | yes |
+
+The buttons work separately and together, and any cosmetic from the list can be worn on top. <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings everything back.
+
+- **Skin of the arms** is a separate card: the left arm is on its left side, the right arm on its right side, hands on top and the arms themselves below. No two places share the same spot on the card.
+- **Tattoos and layers.** Once something is taken off, this button appears in the **Skin** row. It opens a panel on the right of the frame with three sections, see below.
+- **A picture over a whole part.** Press **Split into parts**, cut the forearm off the hand with the scissors and put your picture on the part you need. It shows up only there.
+- **On the Spy** the hand with the watch and the one with the disguise kit change too. To see it, choose the **Watch** slot in the **First person** scene.
+- **On the Engineer** the arms with the Gunslinger change as well: the mechanical hand stays, the sleeve goes. The slot is called **Robot hand**.
+
+What the **Tattoos and layers** panel has:
+
+- **Skin.** The regular one or the class's own, see the table below. **Liveliness** adds a flush, creases, pores and moles. With the class's own skin on, **Another pattern** lays the drawings out anew and **Strength** makes them paler.
+- **Tattoos.** 13 ready sketches: old school and patterns around the arm. Pick a sketch and it lands on the arm. The selected tattoo has a box around it in the frame: drag the middle to move it, a corner to resize it, the round handle to turn it, with **Shift** in steps of 15 degrees. Click another tattoo to select it, click bare skin to move the selected one there. Every tattoo has its own size, tilt, strength and arm, and **Ink** draws it in a single color. Twelve of them fit at most.
+- **Your own tattoo.** Press **Your image** or drop a file on the panel or on the arm. A plain background is removed by itself, and the picture stays in the **Own** section for all classes. The cross takes it off the list, the arms keep it.
+- **Layers.** Veins, bruises, scars, hair (down to the wrist) and dirt, each with a slider. They go over any skin and mix with each other. **Rearrange** changes the places.
+
+All of it shows on the **Skin of the arms** card too. The round arrow in the panel brings the regular skin back.
+
+| Class | Own skin | Where it comes from |
+| --- | --- | --- |
+| Scout | bruises, scraped knuckles, sticking plasters | grew up the youngest of eight brothers and got used to fights |
+| Soldier | crooked homemade tattoos: a star, a medal, stripes | the army turned him down, so he made up his own medals |
+| Pyro | healed burns | a fan idea: the game never shows the Pyro without the suit |
+| Demoman | Celtic knots in blue paint | comes from Ullapool in Scotland |
+| Heavy | old claw marks | grew up in the Siberian wilderness |
+| Engineer | a gear with eleven teeth, a set square, oil stains | eleven PhDs and ten years in the oilfields |
+| Medic | stitches with skin of another shade between them | a doctor who will operate on anyone, himself included |
+| Sniper | crocodile tooth marks, a snake bite | grew up in the Australian outback |
+| Spy | Morse code winding around the arm | one of his lines, written in code |
+
+The drawings themselves were made up for the app, the game has no such arms.
+
 ### Isolating the shoulders
 
 On several classes the sleeve and shoulder in first person use the same material as the class's body in third person. Without care, a repainted sleeve would show up on the whole character model as well.

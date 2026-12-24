@@ -26,10 +26,11 @@ class Hits(NamedTuple):
 
 
 def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np.ndarray,
-          below: Union[float, np.ndarray], above: float, nearest_layer: bool = False) -> Hits:
+          below: Union[float, np.ndarray], above: float, nearest_layer: bool = False,
+          bunch: int = _BUNCH) -> Hits:
     """Поверхность над точкой вдоль её нормали. Высота меньше нуля - точка
     выступает наружу, у каждой не глубже своего `below`. Слоёв бывает несколько: берётся нижний, а с
-    `nearest_layer` ближайший"""
+    `nearest_layer` ближайший. `bunch` - точек в пачке: густым выгоднее крупные"""
     out = Hits(np.full(len(point), np.inf), np.zeros(len(point), int), np.zeros((len(point), 3)))
     edge1, edge2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
     plane = np.cross(edge1, edge2)
@@ -46,7 +47,7 @@ def along(point: np.ndarray, normal: np.ndarray, tri: np.ndarray, tri_normal: np
     facing = tri_normal[known].mean(1)
     height0, u0, v0 = ((start * way).sum(1) for way in (plane, to_u, to_v))
     below = np.broadcast_to(below, len(point))
-    for rows, middle, spread in _bunches(point):
+    for rows, middle, spread in _bunches(point, bunch):
         p, n = point[rows], normal[rows]
         reach = spread + max(below[rows].max(), above)
         close = np.flatnonzero(np.linalg.norm(centre - middle, axis=1) < reach + radius)
@@ -92,14 +93,14 @@ def around(points: np.ndarray, reach: float) -> Iterator[Tuple[np.ndarray, np.nd
         yield part, close, _squares(points[part] - middle, points[close] - middle)
 
 
-def _bunches(points: np.ndarray) -> Iterator[Tuple[np.ndarray, np.ndarray, float]]:
+def _bunches(points: np.ndarray, size: int = _BUNCH) -> Iterator[Tuple[np.ndarray, np.ndarray, float]]:
     """Соседи по месту пачками: (номера, середина, радиус). Таблица всех со всеми
     росла квадратом, и несколько курток на пулемётчике считались минутами"""
     stack = [np.arange(len(points))] if len(points) else []
     while stack:
         part = stack.pop()
         own = points[part]
-        if len(part) > _BUNCH:
+        if len(part) > size:
             half = len(part) // 2
             order = np.argpartition(own[:, np.ptp(own, axis=0).argmax()], half)
             stack += [part[order[:half]], part[order[half:]]]
@@ -145,12 +146,14 @@ def from_axis(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Joint])
     for b, joint in joints.items():
         children.setdefault(joint.parent, []).append(b)
     for b in np.unique(owner):
-        start = joints[b].world[:3, 3]
+        start, rows = joints[b].world[:3, 3], owner == b
+        # Кости скрутки стоят в том же суставе, что и своя кость, и ось у них её
+        while b not in children and joints[b].parent in joints and np.allclose(joints[joints[b].parent].world[:3, 3], start):
+            b = joints[b].parent
         ends = [joints[c].world[:3, 3] for c in children.get(int(b), [])]
         if not ends and joints[b].parent in joints:
             ends = [2 * start - joints[joints[b].parent].world[:3, 3]]
         axis = np.mean(ends, axis=0) - start if ends else np.zeros(3)
-        rows = owner == b
         away = point[rows] - start
         length = np.linalg.norm(axis)
         if length > 1e-6:

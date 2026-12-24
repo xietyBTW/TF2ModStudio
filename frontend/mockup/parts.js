@@ -691,7 +691,8 @@ function partsKey(e) {
  */
 function historyKey(e) {
   if (partsKey(e)) return;
-  const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  // У ползунка своей отмены нет, а фокус после щелчка остаётся на нём
+  const editing = document.activeElement?.matches('input:not([type="range"]), textarea, select');
   if (!(e.ctrlKey || e.metaKey) || editing
       || document.querySelector('dialog[open]')
       // У эффектов история своя, у звуков предмета нет вовсе

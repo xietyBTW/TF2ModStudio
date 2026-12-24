@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Collection, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -47,10 +47,11 @@ class Body:
     origin: np.ndarray                    # (T,) номер треугольника в файле
     bases: Mapping[str, str]              # {материал части: материал рук}
     alike: Dict[int, Alike] = field(default_factory=dict)      # {деталь (part): ...}, см. sleeve
+    held: Collection[str] = ARMS_PROP_MATERIALS               # материалы того, что лежит в руке, строчные
 
     def prop(self) -> np.ndarray:
-        """Треугольники ракеты в руке солдата: она в этом же меше, но не рука"""
-        return np.array([name.lower() in ARMS_PROP_MATERIALS for name in self.material], bool)
+        """Треугольники ракеты в руке солдата и часов шпиона: они в этом же меше, но не рука"""
+        return np.array([name.lower() in self.held for name in self.material], bool)
 
     def named(self, t: int) -> str:
         """Материал треугольника для файла: отданный части остаётся за ней"""
@@ -70,12 +71,13 @@ class Body:
         """Делит пополам рёбра, на которые указал `wanted(начала, концы)`
 
         Решение зависит только от концов ребра, поэтому соседние треугольники
-        делятся одинаково и щелей между ними нет
+        делятся одинаково и щелей между ними нет. Предмет в руке остаётся как есть
         """
         for _ in range(passes):
             start = np.arange(len(self.rows))
             end = start - start % 3 + (start + 1) % 3
             cut = wanted(self.position[start], self.position[end]).reshape(-1, 3)
+            cut[self.prop()] = False
             if not cut.any():
                 return
             self.split(cut)
@@ -142,9 +144,10 @@ def row(position, normal, uv, links: Links) -> str:
     return f"  {links[0][0]} {values} {len(links)} " + " ".join(f"{b} {w:.6f}" for b, w in links)
 
 
-def read(path: str, bases: Optional[Mapping[str, str]] = None) -> Body:
+def read(path: str, bases: Optional[Mapping[str, str]] = None,
+         held: Collection[str] = ARMS_PROP_MATERIALS) -> Body:
     """`bases` - {материал части: материал рук, от которого она отделена}: вещь
-    садится на руки одинаково, делили их на части или нет"""
+    садится на руки одинаково, делили их на части или нет. `held` - см. Body"""
     lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     at = next(i for i, line in enumerate(lines) if line.strip() == "triangles")
     material: List[str] = []
@@ -161,7 +164,7 @@ def read(path: str, bases: Optional[Mapping[str, str]] = None) -> Body:
                 material=[bases.get(m, m) for m in material], rows=rows, position=values[:, :3], normal=values[:, 3:6],
                 uv=values[:, 6:], links=[_links(n) for n in numbers],
                 part=islands(values[:, :3])[::3],
-                given=material, origin=np.arange(len(material)), bases=bases)
+                given=material, origin=np.arange(len(material)), bases=bases, held=held)
 
 
 def write(body: Body, keep: np.ndarray, extra: Sequence[str] = ()) -> None:

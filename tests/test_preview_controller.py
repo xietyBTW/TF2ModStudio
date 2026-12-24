@@ -331,6 +331,7 @@ class _SceneWorker(BaseWorker):
     multi_material = Signal(object)
     editable_materials = Signal(object)
     classes_available = Signal(object)
+    actions_available = Signal(object)
     render_hints = Signal(object)
     failed = Signal(str)
 
@@ -379,6 +380,37 @@ class SceneControllersDoNotWaitTests(unittest.TestCase):
         with patch("src.services.taunt_worker.TauntPreviewWorker", _SceneWorker):
             self._check(c, lambda: c.load_taunt("prop", "p.mdl", "misc.vpk", "tex.vpk", "tf"),
                         "animated", lambda w: w.animated_ready.emit({"old": 1}))
+
+    def test_next_animation_knows_what_the_hands_wear(self):
+        """Без этого в новых дорожках нет костей скрутки, и запястье сжимается"""
+        c, wear = ViewmodelController(PreviewSession()), [{"model": "bare:sleeve"}]
+        where = "misc.vpk", "tex.vpk", "tf"
+        with patch("src.services.viewmodel_worker.ViewmodelPreviewWorker") as worker:
+            c.load("c_knife", "spy_hands", *where, states={"arm_wear": wear, "hands_only": True})
+            c.load_clip("c_knife", "spy_hands", *where, action="DRAW")
+            self.assertEqual(worker.call_args.kwargs["arm_wear"], wear)
+            # Иначе Ганслингер в правке рук стал бы оружием без анимаций
+            self.assertTrue(worker.call_args.kwargs["hands_only"])
+            c.load("c_knife", "spy_c_knife", *where)
+            c.load_clip("c_knife", "spy_c_knife", *where, action="DRAW")
+            self.assertEqual(worker.call_args.kwargs["arm_wear"], [])
+
+    def test_scene_being_built_is_not_in_the_frame_yet(self):
+        """Иначе следующий шаг осмотра просил бы одни дорожки и отменял сборку: вещь
+        отмечена, а в кадре её нет"""
+        c = ViewmodelController(PreviewSession())
+        scene, where = ("c_knife", "spy_hands"), ("misc.vpk", "tex.vpk", "tf")
+        with patch("src.services.viewmodel_worker.ViewmodelPreviewWorker", _SceneWorker):
+            c.load(*scene, *where)
+            old = c._worker
+            self.assertFalse(c.shows(*scene))
+            old.animated_ready.emit({"scene": 1})
+            self.assertTrue(c.shows(*scene))
+            c.load(*scene, *where)
+            old.animated_ready.emit({"scene": 1})
+            self.assertFalse(c.shows(*scene))
+            c._worker.ready.emit("scene.obj", "")
+            self.assertTrue(c.shows(*scene))
 
     def test_skybox(self):
         c = SkyboxController(PreviewSession())

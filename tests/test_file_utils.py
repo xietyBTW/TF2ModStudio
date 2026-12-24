@@ -12,6 +12,7 @@ from src.shared.file_utils import (
     get_temp_file_path,
     cleanup_stale_temp_artifacts,
     make_preview_dir,
+    touch_preview_dir,
 )
 
 
@@ -100,6 +101,17 @@ class FileUtilsTests(unittest.TestCase):
         try:
             self.assertEqual([os.path.isdir(p) for p in made],
                              [False, False, True, True])
+        finally:
+            for p in made:
+                safe_remove(p, is_dir=True)
+
+    def test_preview_dir_in_use_outlives_newer_ones(self):
+        prefix = f"tf2sg_used_{os.getpid()}_"
+        made = [make_preview_dir(prefix, keep=2) for _ in range(2)]
+        try:
+            touch_preview_dir(made[0])
+            made.append(make_preview_dir(prefix, keep=2))
+            self.assertEqual([os.path.isdir(p) for p in made], [True, False, True])
         finally:
             for p in made:
                 safe_remove(p, is_dir=True)

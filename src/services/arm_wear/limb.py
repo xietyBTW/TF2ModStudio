@@ -30,13 +30,14 @@ class Limb:
     def __init__(self, cloud: np.ndarray, joints: Mapping[str, Joint], side: str) -> None:
         shoulder, self._elbow, wrist = (joints[f"bip_{part}_{side}"].world[:3, 3]
                                         for part in ("upperarm", "lowerarm", "hand"))
-        self._up, self._front = unit(np.array([shoulder - self._elbow, wrist - self._elbow]))
+        self._up, self.front = unit(np.array([shoulder - self._elbow, wrist - self._elbow]))
         self._reach = _REACH * np.linalg.norm(shoulder - self._elbow)
-        self.length = np.linalg.norm(wrist - self._elbow) - _SLICE
+        self.wrist = np.linalg.norm(wrist - self._elbow)
+        self.length = self.wrist - _SLICE
         cloud = self._near(cloud)
-        self.fore = _line(cloud, self._elbow, self._front, self.length)
+        self.fore = _line(cloud, self._elbow, self.front, self.length)
         # Прямая рука продолжает предплечье, а не идёт по кости плеча
-        self.upper = _line(cloud, self._elbow, -self._front, np.inf)
+        self.upper = _line(cloud, self._elbow, -self.front, np.inf)
         self.end = self._width = np.inf
         if self.upper:
             at = (cloud - self._elbow) @ self.upper.way
@@ -47,7 +48,7 @@ class Limb:
         """{"lowerarm", "upperarm": 4x4} - чем довернуть руку персонажа `body`"""
         body = self._near(body)
         out = {}
-        for part, mine, way, far in (("lowerarm", self.fore, self._front, self.length),
+        for part, mine, way, far in (("lowerarm", self.fore, self.front, self.length),
                                      ("upperarm", self.upper, self._up, self.end)):
             theirs = _line(body, self._elbow, way, far)
             if mine and theirs:
@@ -64,6 +65,10 @@ class Limb:
     def along(self, position: np.ndarray) -> np.ndarray:
         """Сколько от локтя до точек вдоль плеча"""
         return (position - self._elbow) @ self.way
+
+    def down(self, position: np.ndarray) -> np.ndarray:
+        """Сколько от локтя до точек вдоль предплечья"""
+        return (position - self._elbow) @ self.front
 
     def across(self, position: np.ndarray) -> np.ndarray:
         """От оси плеча до точек поперёк неё"""
@@ -91,9 +96,9 @@ class Limb:
 
     def plugs(self, tri: np.ndarray) -> np.ndarray:
         """Донышки: треугольники, что закрывают манжету поперёк предплечья"""
-        fore = self.fore or Line(self._elbow, self._front)
+        fore = self.fore or Line(self._elbow, self.front)
         point = tri.reshape(-1, 3)
-        at = ((point - self._elbow) @ self._front).reshape(-1, 3)
+        at = self.down(point).reshape(-1, 3)
         wide = np.linalg.norm(_across(point, fore), axis=1).reshape(-1, 3)
         face = unit(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))
         return ((at > 0.0) & (at < self.length)).all(1) & (wide.min(1) < _CORE) & (np.abs(face @ fore.way) > 0.5)

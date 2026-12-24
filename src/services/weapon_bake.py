@@ -42,6 +42,6 @@ def bake_into_weapon(ctx, r, qc_path: str, weapon_key: str, tools, textures_vpk:
         from src.services.arm_wear import build as arm_build
 
         return arm_build.bake(ctx, r, qc_path, weapon_key, class_from_mode(r.mode),
-                              misc_vpk=tools.tf2_misc_vpk, textures_vpk=textures_vpk,
+                              tools=tools, textures_vpk=textures_vpk,
                               bypass_prefix=bypass_prefix, part_bases=part_variants or {})
     return None

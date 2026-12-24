@@ -17,8 +17,9 @@ import numpy as np
 from PIL import Image
 
 from src.domain.preview.side_cards import WEAR_PREFIX
+from src.services.arm_bare import skin as bare_skin
 from src.services.arm_wear.garment import Garment, read
-from src.services.arm_wear.model import Wear
+from src.services.arm_wear.model import BARE, Wear
 from src.services.item_paint import Reader, painted
 from src.shared.logging_config import get_logger
 from src.shared.skin_rows import blue_row
@@ -51,6 +52,8 @@ class Fabrics:
 def tag(model: str) -> str:
     """Начало имён материалов вещи. По самой модели, а не по месту в списке:
     под этими именами лежат правки карточек"""
+    if model in BARE:
+        return bare_skin.NAME
     return f"{WEAR_PREFIX}{zlib.crc32(model.lower().encode()):08x}_"
 
 
@@ -112,6 +115,17 @@ class Look:
         return self._resolver.describe(self._paths.get(material, material), self._cds)
 
 
+def folders(qc_path: str) -> List[str]:
+    """Папки материалов рук, какие они в игре. Сборка к этому времени уже перевела QC в
+    папку обхода, а разбор QC убирает из путей только console"""
+    from src.services.qc_skin_parser import parse_cdmaterials
+    from src.shared.constants import SVPURE_BYPASS_PREFIXES, strip_bypass_console
+
+    vgui = SVPURE_BYPASS_PREFIXES["vgui"].replace("\\", "/")
+    return [strip_bypass_console(re.sub(f"^{vgui}(?=/)", "console", p, flags=re.IGNORECASE))
+            for p in parse_cdmaterials(qc_path)]
+
+
 def weave(used: Mapping[int, Worn], wears: Sequence[Wear], reader, split: Container[str] = ()) -> Fabrics:
     """Материалы одетых вещей: `used` - что вернул build.dress, `split` -
     кому нужен свой синий материал, даже если он такой же, как красный"""
@@ -124,6 +138,8 @@ def weave(used: Mapping[int, Worn], wears: Sequence[Wear], reader, split: Contai
             fabrics.red.append(skin.name)
             fabrics.blue.append(f"{skin.name}_blue")
         wear = wears[number]
+        if wear.model in BARE:
+            continue
         cloth = read(reader, wear.model)
         red, blue = cloth.row(wear.row), cloth.row(blue_row(cloth.skins, wear.row))
         paints = wear.paint or ("", "")
@@ -138,17 +154,32 @@ def weave(used: Mapping[int, Worn], wears: Sequence[Wear], reader, split: Contai
 
 
 def paint(used: Mapping[int, Worn], wears: Sequence[Wear], reader, hands: Look, rows: Sequence[Sequence[str]],
-          folder: str, own: Sequence[Mapping[str, str]] = ()) -> Dict[str, Tuple[str, Image.Image]]:
+          folder: str, own: Sequence[Mapping[str, str]] = (),
+          flat: Optional[Dict[str, Tuple[str, Image.Image]]] = None) -> Dict[str, Tuple[str, Image.Image]]:
     """{материал кожи: (VMT, картинка)}. `rows` - строки скина рук, красная и синяя
-    первыми, `own` - {материал рук: картинка человека} красной и синей команды"""
+    первыми, `own` - {материал рук: картинка человека} красной и синей команды, в `flat`
+    кладётся голая кожа на развёртке игры: на ней лежит кожа вещей"""
     from src.services import vmt_tint
     from src.services.part_materials import without_uv_maps
     from src.services.vmt_spread import set_key
 
     teams = dict(zip(rows[0], rows[1])) if len(rows) > 1 else {}
     out: Dict[str, Tuple[str, Image.Image]] = {}
+    flat = {} if flat is None else flat
     for number, worn in used.items():
         if not worn.skins:
+            continue
+        if wears[number].model in BARE:
+            bare = worn.skins[0]
+            for blue, name in enumerate((bare_skin.NAME, f"{bare_skin.NAME}_blue")):
+                hand = teams.get(bare.hand, bare.hand) if blue else bare.hand
+                own_picture = _own(hands, own[blue], bare.hand) if own else None
+                own_picture = own_picture or (hands.image(hand) if hand else None)
+                text, picture = bare.flat(reader, hands.vmt(hand) if hand else "",
+                                          None if own_picture is None else np.asarray(own_picture, np.float32))
+                text = set_key(text, "$basetexture", f'"{folder}/{name}"')
+                flat[name] = text, _image(picture)
+                out[name] = text, _image(bare.picture(np.asarray(flat[name][1]), wears[number].look))
             continue
         cloth, row = read(reader, wears[number].model), wears[number].row
         look = Look(reader, cloth.cdmaterials, cloth.paths)
@@ -157,9 +188,9 @@ def paint(used: Mapping[int, Worn], wears: Sequence[Wear], reader, hands: Look, 
             meshes = cloth.row(blue_row(cloth.skins, row) if blue else row)
             for skin in worn.skins:
                 # Тату поверх тату: рукой становится уже разрисованная
-                under = out.get(skin.hand + suffix)
+                under = flat.get(skin.hand + suffix) or out.get(skin.hand + suffix)
                 hand = teams.get(skin.hand, skin.hand) if blue else skin.hand
-                text, picture = under or (hands.vmt(hand), _opened(own[blue].get(skin.hand)) if own else None)
+                text, picture = under or (hands.vmt(hand), _own(hands, own[blue], skin.hand) if own else None)
                 picture = picture or hands.image(hand)
                 mesh = meshes.get(skin.mesh) or skin.mesh
                 item, vmt = look.image(mesh), painted(look.vmt(mesh), paints[blue])
@@ -173,6 +204,17 @@ def paint(used: Mapping[int, Worn], wears: Sequence[Wear], reader, hands: Look, 
                 out[name] = (set_key(vmt if skin.glove else without_uv_maps(text), "$basetexture",
                                      f'"{folder}/{name}"'), skin.picture(look.key(mesh), item, picture))
     return out
+
+
+def _image(picture: np.ndarray) -> Image.Image:
+    return Image.fromarray(picture.clip(0, 255).round().astype(np.uint8), "RGBA")
+
+
+def _own(hands: Look, own: Mapping[str, str], hand: str) -> Optional[Image.Image]:
+    """Картинка человека на материале `hand`. У пулемётчика кисть и предплечье - два
+    материала с одной картинкой, а карточка у них общая"""
+    key = hands.key(hand)
+    return _opened(own.get(hand) or next((png for name, png in own.items() if key and hands.key(name) == key), None))
 
 
 def _opened(path: Optional[str]) -> Optional[Image.Image]:

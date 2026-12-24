@@ -112,7 +112,7 @@ def tattooed(hand: np.ndarray, layout: Layout, marks: np.ndarray) -> np.ndarray:
     """Картинка для развёртки вещи: кожа рук `hand` с её рисунком"""
     size = layout.size(marks.shape[1::-1], hand.shape[1::-1])
     look = layout.carried(hand, size)
-    look[..., :3] *= _resized(marks, size, Image.BILINEAR) if size != marks.shape[1::-1] else marks
+    look[..., :3] *= resized(marks, size, Image.BILINEAR) if size != marks.shape[1::-1] else marks
     return look
 
 
@@ -125,7 +125,7 @@ def softened(picture: np.ndarray) -> np.ndarray:
     """Без мелочи вроде пор: у стыка цвет берётся по углам треугольников"""
     high, wide = picture.shape[:2]
     small = max(wide // _PORES, 1), max(high // _PORES, 1)
-    return _resized(_resized(picture, small, Image.BOX), (wide, high), Image.BILINEAR)
+    return resized(resized(picture, small, Image.BOX), (wide, high), Image.BILINEAR)
 
 
 def lift(picture: np.ndarray, layout: Layout, sheet: np.ndarray, fade: np.ndarray) -> np.ndarray:
@@ -134,7 +134,7 @@ def lift(picture: np.ndarray, layout: Layout, sheet: np.ndarray, fade: np.ndarra
     size = picture.shape[1::-1]
     worn = covered(sheet, size)
     # У края куска подмешан цвет соседнего
-    worn &= _around(~worn[..., None])[..., 0] == 0
+    worn &= around(~worn[..., None])[..., 0] == 0
     look = np.log(np.maximum(picture, 6.0)).astype(np.float32)
     hue = np.stack([look[..., 0] - look[..., 1], look[..., 1] - look[..., 2]], -1)
     light = look.mean(-1)
@@ -168,20 +168,20 @@ def _blur(look: np.ndarray, weight: np.ndarray) -> np.ndarray:
     out, usual = None, np.average(look.reshape(-1, look.shape[2]), 0, weight.ravel() + 1e-9).astype(np.float32)
     for cells in _CELLS:
         grid = cells, max(round(cells * high / wide), 1)
-        total = _around(_resized(look * weight[..., None], grid, Image.BOX))
-        share = _around(_resized(weight[..., None], grid, Image.BOX))
-        near = _resized((total + usual * 1e-3) / (share + 1e-3), (wide, high), Image.BICUBIC)
-        known = np.clip(_resized(share, (wide, high), Image.BILINEAR) / 1.35, 0.0, 1.0)
+        total = around(resized(look * weight[..., None], grid, Image.BOX))
+        share = around(resized(weight[..., None], grid, Image.BOX))
+        near = resized((total + usual * 1e-3) / (share + 1e-3), (wide, high), Image.BICUBIC)
+        known = np.clip(resized(share, (wide, high), Image.BILINEAR) / 1.35, 0.0, 1.0)
         out = near if out is None else near * known + out * (1.0 - known)
     return out
 
 
-def _resized(planes: np.ndarray, size: Tuple[int, int], how) -> np.ndarray:
+def resized(planes: np.ndarray, size: Tuple[int, int], how) -> np.ndarray:
     return np.stack([np.asarray(Image.fromarray(planes[..., k]).resize(size, how))
                      for k in range(planes.shape[2])], -1)
 
 
-def _around(cells: np.ndarray) -> np.ndarray:
+def around(cells: np.ndarray) -> np.ndarray:
     """Сумма каждой клетки с восемью соседними"""
     high, wide = cells.shape[:2]
     wider = np.pad(cells, ((1, 1), (1, 1), (0, 0)), "edge")

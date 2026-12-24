@@ -26,6 +26,7 @@ from src.services.arm_wear.limb import Limb
 from src.services.arm_wear.tail import Tail, attached
 from src.services.arm_wear.surface import (
     SHOULDERS, along, below, from_axis, islands, nearest, samples, sections, skinned, unit)
+from src.services.arm_wear.watch import Sleeve
 
 #: Меньшую долю веса на руке держит туловище: такой кусок остаётся у шапки
 _ON_ARM = 0.5
@@ -88,9 +89,10 @@ def _turn(source: np.ndarray, target: np.ndarray) -> np.ndarray:
 
 
 class Skin:
-    """Как пространство персонажа ложится на модель рук. Один на класс"""
+    """Как пространство персонажа ложится на модель рук. Один на класс. `watch` -
+    на какой руке часы"""
 
-    def __init__(self, player: Garment, bodies: Sequence[Body]) -> None:
+    def __init__(self, player: Garment, bodies: Sequence[Body], watch: str = "") -> None:
         self.bodies = list(bodies)
         self.joints = bodies[0].joints
         self._player = {b.name.lower(): i for i, b in enumerate(player.bones)}
@@ -110,11 +112,14 @@ class Skin:
         for side in "lr":
             self._hold_palm(player, arm, side)
         self._limbs = {side: limb for side in "lr" if (limb := self._hold_limb(player, arm, side))}
+        self._watch = Sleeve(bodies, self.joints, self._limbs[watch], watch) if watch in self._limbs else None
         if any(map(sleeve.cut_of, bodies)):
             corner, weight = self.on_arm(player.bone, player.weight)
             seat = self._move(player.position[corner], player.normal[corner], player.bone[corner], weight)
             for limb in self._limbs.values():
                 sleeve.widen(bodies, limb, (*seat, player.uv[corner]))
+        if self._watch:
+            self._watch.trim(bodies)
         self._cuff = Cuff(bodies, self.joints, self._limbs)
         self._bend = Bend(bodies)
         self._layers = self._player_layers(player)
@@ -220,6 +225,8 @@ class Skin:
             return None
         kept = np.repeat(whole, 3)
         cloth = self._cuff.reach(cloth.only(whole), side[kept])
+        if self._watch:
+            cloth = self._watch.clear(cloth, side[kept])
         tail = self._tail.grow(cloth, side[kept], torn[kept])
         cloth, over, under = self._layers.hide(cloth)
         if not len(cloth.position):

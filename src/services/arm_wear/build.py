@@ -8,13 +8,17 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Callable, Collection, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 
-from src.services import build_notes, qc_skin_parser
-from src.services.arm_wear import arms, cards, fit, garment, materials, tuck, twist
-from src.services.arm_wear.model import shown
+from src.data.viewmodel_anims import ARMS_PROP_MATERIALS, animations_mdl
+from src.services import build_notes
+from src.services.arm_bare import skin as bare_skin
+from src.services.arm_bare import sheet, strip
+from src.services.arm_wear import arms, cards, fit, garment, materials, pose, strap, tuck, twist
+from src.services.arm_wear.charts import Pictures
+from src.services.arm_wear.model import BARE, shown
 from src.services.arm_wear.numbers import Native
 from src.services.arm_wear.part import holds, part
 from src.services.arm_wear.skin import Skin
@@ -30,11 +34,19 @@ _LINED = 6.0                # от запястья: дальше изнанка
 class Worn(NamedTuple):
     """Что осталось от вещи на руках"""
     materials: List[str]            # материалы её ткани
-    skins: Sequence[Skin] = ()
+    skins: Sequence[Union[Skin, bare_skin.Bare]] = ()
 
     def cards(self, model: str) -> List[str]:
         """Имена её материалов в модели рук"""
         return [*(s.name for s in self.skins), *materials.names(model, self.materials).values()]
+
+
+class View(NamedTuple):
+    """Модель, в которой игра показывает руки класса"""
+    moves: str                      # откуда анимации
+    held: Collection[str] = ARMS_PROP_MATERIALS     # см. arms.Body
+    watch: str = ""                 # на какой руке часы
+    strap: str = ""                 # на какой они на ремешке, а не в ладони
 
 
 class Dressed(NamedTuple):
@@ -44,19 +56,39 @@ class Dressed(NamedTuple):
 
 
 def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
-          reader, part_bases: Optional[Mapping[str, str]] = None) -> Dressed:
-    """Вшивает модели косметики в SMD рук. `part_bases` - см. arms.read"""
+          reader, part_bases: Optional[Mapping[str, str]] = None, view: Optional[View] = None,
+          known: Optional[Mapping[int, Worn]] = None) -> Dressed:
+    """Вшивает модели косметики в SMD рук. `part_bases` - см. arms.read, `known` -
+    что вышло у модели рук: материалы у остальных моделей класса те же"""
     paths = _bodies(qc_path, weapon_key) if models else []
     if not paths:
         return Dressed({}, {}, set())
-    bodies = [arms.read(p, part_bases) for p in paths]
+    view = view or View(animations_mdl(tf2_class))
+    bodies = [arms.read(p, part_bases, view.held) for p in paths]
     # До правки меша: от него зависел бы порядок треугольников, а с ним и части вещи
     clouds = [np.unique(b.position, axis=0) for b in bodies]
-    seat = fit.Skin(_player(tf2_class, reader), bodies)
+    off = strip.offered(tf2_class, models)
+    # Вещь садится на руки, какие они в игре: без рукава она лежит там же
+    seat = fit.Skin(_player(tf2_class, reader), bodies, view.watch) if set(models) - set(BARE) else None
+    turn = twist.Twist(twist.helpers(view.moves, reader, bool(off)), bodies[0].joints)
     pieces, names, used = [], [], {}
-    hands = materials.Look(reader, qc_skin_parser.parse_cdmaterials(qc_path))
+    hands = materials.Look(reader, materials.folders(qc_path))
+    bare = bare_skin.Bare(tf2_class)
+    if off:
+        elbow = not view.watch or pose.elbow_seen(view.moves, view.watch, reader)
+        bodies, printed = strip.undress(bodies, off, tf2_class, bare_skin.NAME, reader, turn.bare, view.strap, elbow, hands.pixels)
+        bare = bare_skin.Bare(tf2_class, printed)
+        used[list(models).index(off[0])] = Worn([])
     printed: Dict[str, str] = {}            # {материал с рисунком: родной материал рук}
+
+    def skin(name: str) -> Optional[np.ndarray]:
+        """Картинка материала рук. Голой кожи среди игровых нет, она рисуется"""
+        name = printed.get(name, name)
+        return bare.flat(reader, own=hands.pixels(bare.hand))[1] if name == bare_skin.NAME else hands.pixels(name)
+
     for number, model in enumerate(models):
+        if model in BARE:
+            continue
         try:
             cloth = garment.read(reader, model)
         except garment.GarmentError as e:
@@ -68,37 +100,55 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
             continue
         for body in bodies:
             tuck.refine(body, piece)
-        piece, skins = part_skin(model, cloth, piece, bodies, hands, printed, reader)
+        piece, skins = part_skin(model, cloth, piece, bodies, skin, printed, reader)
         fabric = [cloth.materials[m] for m in np.unique(piece.material) if m < len(cloth.materials)]
+        if known and number in known:
+            fabric = known[number].materials + [m for m in fabric if m not in known[number].materials]
         used[number] = Worn(fabric, skins)
         table = materials.names(model, fabric)
         own = {len(cloth.materials) + i: s.name for i, s in enumerate(skins)}
         pieces.append(piece)
         names.append([*(table.get(m, "") for m in cloth.materials), *own.values()])
-    if not pieces:
+    if not (pieces or off):
         return Dressed({}, {}, set())
-    turn = twist.Twist(twist.helpers(tf2_class, reader), seat.joints)
-    for body in bodies:
+    for body in bodies if pieces else ():
         turn.refine(body)
     keep = [np.ones(len(b.material), bool) for b in bodies]
     extra: List[List[str]] = [[] for _ in bodies]
+    dressed = []
     # Сначала чистка под каждой вещью, потом ткань: вещи друг друга не прячут,
     # как и в игре
     for piece, table in zip(pieces, names):
         if not len(piece.material):
             continue
         for i, body in enumerate(bodies):
-            keep[i] &= tuck.tuck(body, piece)
-        piece = turn.wear(lined(piece, seat.joints))
+            keep[i] &= tuck.tuck(body, piece, bare_skin.NAME)
+        dressed.append((turn.wear(lined(piece, bodies[0].joints)), table))
+    if off and dressed:
+        keep = [k & ~strip.stumps(b, k, tf2_class, bare_skin.NAME) for b, k in zip(bodies, keep)]
+    for body in bodies:
+        turn.join(body)
+    if view.watch:
+        belt = strap.Strap(bodies[0], view.moves, reader, turn.bones, view.watch)
+        strap.screens(qc_path, bodies[0].joints, belt.lift(bodies, [piece for piece, _table in dressed]))
+    for piece, table in dressed:
         for owner, block in zip(_owners(piece, clouds), _blocks(piece, table)):
             extra[owner].append(block)
+    if off:
+        bodies, keep = strip.apart(bodies, keep, tf2_class, bare_skin.NAME)
+        # Последней: до этого кожа рук и кожа вещей узнаются по картинкам игры
+        rows = strip.skin(bodies, off, tf2_class, bare_skin.NAME)
+        native = {b.material[t] for b, own in zip(bodies, rows) for t in np.flatnonzero(own)} - {bare_skin.NAME}
+        laid = sheet.lay(bodies, rows, tf2_class, bare_skin.NAME, strip.build(tf2_class))
+        bare = bare._replace(native=min(native, default=""), sheet=laid)
+        used[list(models).index(off[0])] = Worn([], [bare] if laid else [])
+        strip.straighten(bodies, rows, off, tf2_class)
     for body, left, blocks in zip(bodies, keep, extra):
-        turn.join(body)
         arms.write(body, left, blocks)
     twist.describe(turn.bones, qc_path, paths[0])
     seen = {body.material[t] for body, left in zip(bodies, keep) for t in np.flatnonzero(left)}
     seen.update(table[m] for piece, table in zip(pieces, names) for m in np.unique(piece.material))
-    logger.info(f"[руки] {tf2_class}: вещей {len(pieces)}, треугольников {sum(map(len, extra))}, "
+    logger.info(f"[руки] {tf2_class}: вещей {len(pieces)}, снято {len(off)}, треугольников {sum(map(len, extra))}, "
                 f"скрыто под ними {sum(int((~k).sum()) for k in keep)}")
     return Dressed(used, {
         Path(b.path).name.lower(): Native(b.given, b.origin[left].tolist(), [b.material[t] for t in np.flatnonzero(left)])
@@ -106,31 +156,33 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
 
 
 def part_skin(model: str, cloth: garment.Garment, piece: fit.Piece, bodies: Sequence[arms.Body],
-              hands: materials.Look, printed: Dict[str, str], reader) -> Tuple[fit.Piece, List[Skin]]:
+              hand: Pictures, printed: Dict[str, str], reader) -> Tuple[fit.Piece, List[Skin]]:
     """Кожа вещи отдельно от ткани (см. part). `printed` пополняется"""
     if not holds(model):
         return piece, []
     look = materials.Look(reader, cloth.cdmaterials, cloth.paths)
-    piece, skins = part(cloth, piece, bodies, f"{materials.tag(model)}skin", look.pixels,
-                        lambda name: hands.pixels(printed.get(name, name)))
+    piece, skins = part(cloth, piece, bodies, f"{materials.tag(model)}skin", look.pixels, hand)
     printed.update({s.name: printed.get(s.hand, s.hand) for s in skins})
     return piece, skins
 
 
-def bake(ctx, r, qc_path: str, weapon_key: str, tf2_class: str, *, misc_vpk: str, textures_vpk: str,
+def bake(ctx, r, qc_path: str, weapon_key: str, tf2_class: str, *, tools, textures_vpk: str,
          bypass_prefix: str, part_bases: Mapping[str, str]) -> Optional[Callable[[], None]]:
     """Вещи запроса `r` в QC рук перед компиляцией. Вернёт, чем дописать кожу и
     правки карточек, когда свои текстуры рук уже лежат в моде"""
     from src.services import decor_bake
+    from src.services.arm_wear import companions
     from src.services.game_vpk_reader import GameVpkReader
     from src.services.model_build_service import ModelBuildService
 
+    misc_vpk = tools.tf2_misc_vpk
     wears = shown(r.arm_wear)
+    models = [w.model for w in wears]
     apart = cards.split(r.arm_cards or {})
     with GameVpkReader([misc_vpk, textures_vpk]) as reader:
-        used = dress(qc_path, weapon_key, tf2_class, [w.model for w in wears], reader, part_bases).used
+        used = dress(qc_path, weapon_key, tf2_class, models, reader, part_bases).used
         fabrics = materials.weave(used, wears, reader, apart)
-    if not fabrics.red:
+    if not used:
         return None
     cd_dir = ModelBuildService.apply_cdmaterials_prefix(f"{materials.ROOT}\\{tf2_class}", bypass_prefix)
     decor_bake.add_to_qc(qc_path, cd_dir, fabrics.rows)
@@ -151,15 +203,33 @@ def bake(ctx, r, qc_path: str, weapon_key: str, tf2_class: str, *, misc_vpk: str
 
     put(fabrics.vmts)
 
+    def dressed(qc: str, key: str, view: View) -> bool:
+        with GameVpkReader([misc_vpk, textures_vpk]) as game:
+            own = dress(qc, key, tf2_class, models, game, view=view, known=used).used
+            if own:
+                decor_bake.add_to_qc(qc, cd_dir, materials.weave(own, wears, game, apart).rows)
+        return bool(own)
+
     def finish() -> None:
+        with GameVpkReader([misc_vpk, textures_vpk]) as game:
+            companions.build(ctx, tf2_class, game, tools, dressed)
         if any(worn.skins for worn in used.values()):
             rows = ModelBuildService._parse_texturegroup_rows(qc_path)
             with GameVpkReader([misc_vpk, textures_vpk]) as game:
                 mod = GameVpkReader.over([materials.Folder(ctx.vpkroot_dir), *game.paks])
-                hands = materials.Look(mod, qc_skin_parser.parse_cdmaterials(qc_path))
-                put(materials.write(materials.paint(used, wears, game, hands, rows, folder), out, folder, apart))
+                put(materials.write(materials.paint(used, wears, game, _hands(mod, qc_path, bypass_prefix), rows, folder),
+                                    out, folder, apart))
         cards.finish(r, pairs, cards.Place(out, folder, Path(ctx.vpkroot_dir), misc_vpk, textures_vpk))
     return finish
+
+
+def _hands(mod, qc_path: str, bypass_prefix: str) -> materials.Look:
+    """Материалы рук в моде. Под родным путём у служебных лежит игровой VMT, а модель
+    читает их по пути мода"""
+    from src.services.model_build_service import ModelBuildService
+
+    cds = materials.folders(qc_path)
+    return materials.Look(mod, [*(ModelBuildService.apply_cdmaterials_prefix(cd, bypass_prefix) for cd in cds), *cds])
 
 
 def _bodies(qc_path: str, weapon_key: str) -> List[str]:

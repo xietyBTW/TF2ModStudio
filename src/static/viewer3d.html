@@ -289,6 +289,8 @@ import { SRC_FACE_MAP, buildSkyCube } from './js/viewer/skybox.js';
 import { snapshotWaiter as _snapshotWaiter } from './js/viewer_snapshot.js';
 import { layItem as _layItem } from './js/viewer_lay.js';
 import { createCharmLayer as _createCharmLayer } from './js/viewer_charms.js';
+import { createSkinLive as _createSkinLive } from './js/viewer_skin_live.js';
+import { createSkinFrame as _createSkinFrame } from './js/viewer_skin_frame.js';
 import { createNormalLayer as _createNormalLayer } from './js/viewer_normals.js';
 
 // Что было на window до модуля: в конце отличаем свой API от чужого
@@ -937,7 +939,7 @@ function makeMeshMaterial(opts) {
     m.name = opts.name;
     return m;
   }
-  return _sheen.wear(_fire.wear(_normals.dress(_makeMeshMaterial(THREE, opts, _matHints))));
+  return _skinLive.wear(_sheen.wear(_fire.wear(_normals.dress(_makeMeshMaterial(THREE, opts, _matHints)))));
 }
 
 // Огонь горящего игрока поверх раскраски: js/viewer_fire.js
@@ -950,6 +952,16 @@ window.fireDebug = () => ({ active: _fire.active(), level: _fire.level() });
 const _charms = _createCharmLayer(THREE, { scene, model: () => currentModel, skinned: () => _skinned,
   firstPerson: () => !!_viewRig, crit: () => _isCritHitMode, canvas: renderer.domElement,
   hits: e => _hitsAt(_ndcFromEvent(e)), win: window, requestRender, camera, orbit: controls, TransformControls, fly: _flyCamera });
+// Голая кожа рук, пока её правят: сложенная картинка и рамка наколки (js/viewer_skin_live.js, viewer_skin_frame.js)
+const _skinEnv = { material: 'tf2sg_arm_bare_skin', model: () => currentModel, requestRender };
+const _skinLive = _createSkinLive(THREE, { ..._skinEnv, renderer });
+const _skinFrame = _createSkinFrame(THREE, { ..._skinEnv, canvas: renderer.domElement, win: window,
+  hits: e => _hitsAt(_ndcFromEvent(e)), image: _skinLive.image, camera, orbit: controls, fly: _flyCamera,
+  firstPerson: () => !!_viewRig, hold: on => { if (_skinned) _skinned.mixer.timeScale = on ? 0 : 1; } });
+window.setSkinKit = kit => _skinFrame.kit(_skinLive.kit(kit));
+window.setSkinLook = look => { if (look.covered) _skinLive.drop([]); else _skinLive.set(look); _skinFrame.set(look); };
+window.dropSkinLook = paths => { _skinLive.drop(paths || []); _skinFrame.set(null); };
+window.skinDebug = () => ({ ..._skinLive.debug(), ..._skinFrame.debug(), pixels: _skinLive.pixels });
 
 // Карты нормалей, превью галки «Normal Map»: js/viewer_normals.js
 const _normals = _createNormalLayer(THREE, { model: () => currentModel, isDecor: _isDecorName,
@@ -3346,7 +3358,7 @@ function animate() {
   if (_skinned && _skinned.mixer) _skinned.mixer.update(delta);
   _updateSkinnedHidden(_skinned);
   const swinging = _charms.step(delta);
-  const shining = _sheen.step(delta);
+  const shining = _sheen.step(delta) | _skinLive.step();
   // Флаги берём до шага: последний шаг перелёта их снимает, а кадр нужен
   const moving = !!(_camFly || _fitTween);
   const playing = !!(_skinned && _skinned.action && !_skinned.action.paused);
@@ -3363,6 +3375,7 @@ function animate() {
   if (!(_renderQueued || moving || playing || swinging || shining)) return;
   _renderQueued = false;
   renderer.render(scene, camera);
+  _skinFrame.draw();
 }
 animate();
 

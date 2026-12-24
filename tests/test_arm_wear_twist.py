@@ -12,15 +12,21 @@ from tests.test_arm_wear import _FOREARM, _HAND, _arm, _garment, _joined, _owner
 _TURN = np.radians(150)
 
 
-def _bones(turns=(0.0, _TURN / 2, _TURN)):
-    """Кости левой руки из анимаций, где кисть крутится вокруг предплечья"""
-    bones = [SimpleNamespace(name="bip_lowerarm_l", parent=-1, pos=np.zeros(3), rot=np.zeros(3)),
-             *(SimpleNamespace(name=f"bip_hand_{side}", parent=0, pos=np.array([10.0, 0, 0]), rot=np.zeros(3))
-               for side in "lr")]
-    frames = np.zeros((len(turns), 3, 6))
-    frames[:, 1:, 3] = np.array(turns)[:, None]
+def _built(turns, sides="lr"):
+    """Все кости из анимаций, где кисть крутится вокруг предплечья"""
+    bones = [SimpleNamespace(name="bip_upperarm_l", parent=-1, pos=np.zeros(3), rot=np.zeros(3)),
+             SimpleNamespace(name="bip_lowerarm_l", parent=0, pos=np.zeros(3), rot=np.zeros(3)),
+             *(SimpleNamespace(name=f"bip_hand_{side}", parent=1, pos=np.array([10.0, 0, 0]), rot=np.zeros(3))
+               for side in sides)]
+    frames = np.zeros((len(turns), len(bones), 6))
+    frames[:, 2:, 3] = np.array(turns)[:, None]
     return twist._build(SimpleNamespace(bones=bones, anims={"idle": 0}, frames=lambda _name: frames,
-                                        _int=lambda _at: 0))[:2]
+                                        _int=lambda _at: 0))
+
+
+def _bones(turns=(0.0, _TURN / 2, _TURN)):
+    """Кости вещи на левой руке"""
+    return [h for h in _built(turns, "l") if not h.name.startswith((twist.ROLL, twist.BEND))]
 
 
 def _shared(x):
@@ -72,6 +78,20 @@ def test_bones_take_a_third_and_two_thirds_of_the_twist():
         assert np.diff(got).min() > 0
 
 
+def test_bare_forearm_twists_evenly_and_never_bends():
+    """Часы шпиона: рука в модели одна, скрутка нужна при любом повороте"""
+    turns = np.radians([0.0, 30, 60])
+    rolls = [h for h in _built(turns, "r") if not h.name.startswith(twist.BEND)]
+    assert [h.name for h in rolls] == [f"{twist.ROLL}r{i}" for i in range(1, twist.ROLLS + 1)]
+    hand = np.array([[np.cos(turns[2] / 2), np.sin(turns[2] / 2), 0, 0]])
+    bent = twist._times(np.array([[np.cos(0.4), 0, 0, np.sin(0.4)]]), hand)
+    got = [bone.follow(hand)[0] for bone in rolls]
+    angle = np.array([2 * np.arctan2(x, w) for w, x, _y, _z in got])
+    assert angle[-1] > 0.75 * turns[2]
+    assert angle == pytest.approx(angle[-1] * np.arange(1, twist.ROLLS + 1) / twist.ROLLS, abs=0.01)
+    assert all(np.abs(bone.follow(bent)[0][2:]).max() < 1e-6 for bone in rolls)
+
+
 def test_hand_that_hardly_twists_gets_no_bones(tmp_path):
     """Сгиб через лишние кости вздувал снайперу перчатку при выстреле из лука"""
     assert _bones(np.radians([0.0, 30, 60])) == []
@@ -79,6 +99,12 @@ def test_hand_that_hardly_twists_gets_no_bones(tmp_path):
     piece = replace(piece, links=[_shared(x) for x in piece.position[:, 0]])
     worn = twist.Twist([], body.joints).wear(piece)
     assert len(worn.material) == len(piece.material) and worn.links == piece.links
+
+
+def test_dust_of_a_weight_is_not_divided_by(tmp_path):
+    turn = twist.Twist(_bones(), _arm(tmp_path / "arm.smd").joints)
+    links = [(_HAND, 1.0), (_FOREARM, 1e-17)]
+    assert turn._spread(links) == links
 
 
 def test_bones_reach_the_mesh_and_the_qc(tmp_path):

@@ -8,6 +8,10 @@
 В анимациях их нет, поворот считает сам движок (`$proceduralbones`): берёт среднее
 по опорным положениям кисти, до которых недалеко. Опорные взяты из кадров класса.
 Если движок их не посчитает, кости едут за предплечьем, как родной рукав
+
+У голой руки скрутка идёт по всему предплечью, как у живой, и сгиб кисти туда не
+доходит. Для неё свои шесть костей (`ROLL`) и ещё три в локте (`BEND`), веса им
+даёт arm_bare.strip. Локоть гнётся до 140 градусов, и на одном сгибе заламывался бы
 """
 
 from __future__ import annotations
@@ -20,13 +24,17 @@ from typing import Dict, List, Mapping, NamedTuple, Sequence, Tuple
 
 import numpy as np
 
-from src.data.viewmodel_anims import animations_mdl
 from src.services.arm_wear.arms import Body, Joint, Links, blend_links, row
 from src.services.arm_wear.fit import Piece
 from src.services.arm_wear.surface import halve, sections, unit
 from src.services.mdl_anims import MdlAnims
 
 _SHARES = (1 / 3, 2 / 3)
+ROLL = "tf2sg_roll_"
+ROLLS = 6
+BEND = "tf2sg_bend_"
+BENDS = 3
+_BARE = (ROLL, BEND)
 _SEEN = 32                          # больше опорных положений studiomdl не берёт
 _REACH = np.radians(60.0)           # дальше опорное положение не влияет
 _STEP = 0.2                         # на сколько доля кисти меняется вдоль одного ребра
@@ -38,8 +46,8 @@ _cache: Dict[Tuple[str, int], Tuple["Helper", ...]] = {}
 
 
 class Helper(NamedTuple):
-    """Кость скрутки. Кватернионы (w, x, y, z) относительно родителя, он у неё
-    общий с кистью"""
+    """Кость скрутки или сгиба. Кватернионы (w, x, y, z) относительно родителя, он у
+    неё общий с костью, за которой она идёт: с кистью или, в локте, с предплечьем"""
     name: str
     hand: str
     parent: str
@@ -59,14 +67,15 @@ class Helper(NamedTuple):
         return out / np.linalg.norm(out, axis=1, keepdims=True)
 
 
-def helpers(tf2_class: str, reader) -> Tuple[Helper, ...]:
-    data = reader.read(animations_mdl(tf2_class))
+def helpers(moves: str, reader, bare: bool = False) -> Tuple[Helper, ...]:
+    """`moves` - модель с анимациями рук, `bare` - вместе с костями голой руки"""
+    data = reader.read(moves)
     if data is None:
         return ()
-    key = tf2_class, zlib.crc32(data)
+    key = moves, zlib.crc32(data)
     if key not in _cache:
         _cache[key] = tuple(_build(MdlAnims(data)))
-    return _cache[key]
+    return tuple(h for h in _cache[key] if bare or not h.name.startswith(_BARE))
 
 
 def _build(anims: MdlAnims) -> List[Helper]:
@@ -74,24 +83,43 @@ def _build(anims: MdlAnims) -> List[Helper]:
     poses = [anims.frames(name) for name, at in anims.anims.items() if not anims._int(at + 12) & _DELTA]
     out = []
     for side in "lr":
-        at = number[f"bip_hand_{side}"]
+        if (at := number.get(f"bip_lowerarm_{side}")) is not None:
+            out += _bends(anims.bones[at], anims.bones[anims.bones[at].parent].name, side,
+                          [p[:, at, 3:] for p in poses if p is not None])
+        if (at := number.get(f"bip_hand_{side}")) is None:
+            continue        # у часов шпиона рука одна
         bone = anims.bones[at]
         rest = quaternion(bone.rot[None])
         hand = np.concatenate([rest, *(quaternion(p[:, at, 3:]) for p in poses if p is not None)])
         axis = bone.pos / np.linalg.norm(bone.pos)
         moved = _times(hand, rest * _BACK)
         turn = _twist(moved, axis)
-        if (np.abs(turn) > _FAR).mean() < _OFTEN:
-            continue        # запястье и так цело, а сгиб через лишние кости вздувал бы манжету
+        often = (np.abs(turn) > _FAR).mean() >= _OFTEN
         turn = _unwrapped(turn)
         seen = _spread_out(hand)
+
+        def helper(name: str, turned: np.ndarray) -> Helper:
+            return Helper(name, bone.name, anims.bones[bone.parent].name, bone.pos, hand[seen], _times(turned, rest))
+
+        out += [helper(f"{ROLL}{side}{i}", _around(axis, turn[seen] * i / ROLLS)) for i in range(1, ROLLS + 1)]
+        if not often:
+            continue        # запястье и так цело, а сгиб через лишние кости вздувал бы манжету
         bend = _times(moved[seen], _around(axis, turn[seen]) * _BACK)
         for i, share in enumerate(_SHARES, 1):
             # Сгиб делится так же: без него он весь приходился на край перчатки
-            part = _times(_part(bend, share), _around(axis, turn[seen] * share))
-            out.append(Helper(f"tf2sg_twist_{side}{i}", bone.name, anims.bones[bone.parent].name, bone.pos,
-                              hand[seen], _times(part, rest)))
+            out.append(helper(f"tf2sg_twist_{side}{i}",
+                              _times(_part(bend, share), _around(axis, turn[seen] * share))))
     return out
+
+
+def _bends(bone, parent: str, side: str, angles: Sequence[np.ndarray]) -> List[Helper]:
+    """Кости локтя: каждая согнута на свою долю"""
+    rest = quaternion(bone.rot[None])
+    fore = np.concatenate([rest, *map(quaternion, angles)])
+    fore = fore[_spread_out(fore)]
+    moved = _times(fore, rest * _BACK)
+    return [Helper(f"{BEND}{side}{i}", bone.name, parent, bone.pos, fore,
+                   _times(_part(moved, i / (BENDS + 1)), rest)) for i in range(1, BENDS + 1)]
 
 
 def _around(axis: np.ndarray, angle: np.ndarray) -> np.ndarray:
@@ -139,19 +167,27 @@ class Twist:
     def __init__(self, bones: Sequence[Helper], joints: Mapping[int, Joint]) -> None:
         by_name = {joint.name.lower(): b for b, joint in joints.items()}
         self.bones = [h for h in bones if h.hand.lower() in by_name and h.parent.lower() in by_name]
+        first = max(joints) + 1
         section = sections(joints)
         self.joints: Dict[int, Joint] = {}
-        twisted = {by_name[h.hand.lower()] for h in self.bones}
+        twisted = {by_name[h.hand.lower()] for h in self.bones if not h.name.startswith(_BARE)}
         names = {section[hand]: i for i, hand in enumerate(sorted(twisted), 1)}
         #: {кость: номер кисти с костями скрутки, 0 - не она}
-        self._side = np.array([names.get(section.get(b), 0) for b in range(max(joints) + 1)])
+        self._side = np.array([names.get(section.get(b), 0) for b in range(first + len(self.bones))])
         #: {кисть: (кости руки до запястья, кости скрутки по порядку)}
         self._limbs: Dict[int, Tuple[frozenset, List[int]]] = {}
-        for number, bone in enumerate(self.bones, max(joints) + 1):
+        for number, bone in enumerate(self.bones, first):
             hand, parent = by_name[bone.hand.lower()], by_name[bone.parent.lower()]
             self.joints[number] = Joint(bone.name, parent, joints[hand].world)
+            if bone.name.startswith(_BARE):
+                continue
             arm = frozenset(b for b, name in section.items() if name == section[hand].replace("hand", "arm"))
             self._limbs.setdefault(hand, (arm, []))[1].append(number)
+
+    @property
+    def bare(self) -> Dict[int, Joint]:
+        """Кости голой руки: веса им даёт не ткань, а сама рука"""
+        return {b: joint for b, joint in self.joints.items() if joint.name.startswith(_BARE)}
 
     def wear(self, piece: Piece) -> Piece:
         """Вещь на костях скрутки"""
@@ -188,7 +224,8 @@ class Twist:
             own = sum(w for b, w in links if b == hand)
             rest = [(b, w) for b, w in links if b in arm]
             whole = own + sum(w for _b, w in rest)
-            if not own or not rest:
+            # Доля руки бывает меньше точности числа, и делить её нечем
+            if not own or whole == own:
                 continue
             place = own / whole * (len(between) + 1)
             share = [max(0.0, 1 - abs(place - i)) for i in range(len(between) + 2)]

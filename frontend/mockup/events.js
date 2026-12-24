@@ -15,6 +15,7 @@ import { dockFx } from './buildfx.js';
 import { ask } from './ask.js';
 import { showReport } from './diagnostics.js';
 import { showCharms } from './charms.js';
+import { skinPainted } from './arm-skin.js';
 import { showFailure } from './fail.js';
 import { askForModel } from './build.js';
 import { showCpModel } from './particles/points.js';
@@ -94,6 +95,8 @@ api.subscribe((ev) => {
     // Материалы, командные текстуры и вариант меняют то, ЧТО показывать.
     // Пересчитывает это Python, поэтому спрашиваем состояние целиком
     case 'materials':
+      if (ev.skin) skinPainted(ev.skin);
+      // fallthrough
     case 'blu_materials':
     case 'blu_ready':
     case 'australium':

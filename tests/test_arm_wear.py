@@ -820,7 +820,7 @@ def hands():
     session._mode = "medic_hands"
     session._reload_item = lambda lang="ru": {"reloaded": True}
     session._autosave = lambda *a, **k: None
-    session.arms._repaint = lambda: painted.append(1)
+    session.arms.repaint = lambda: painted.append(1)
     painted = []
     return session, painted
 

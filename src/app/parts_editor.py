@@ -346,6 +346,13 @@ class PartsEditor:
         if isinstance(found, dict):
             return found
         model, obj_mat, card = found
+        if not material and self._in_frame(obj_mat) == []:
+            # Рукава и перчатки сняты, делят кожу под ними
+            from src.services.arm_bare.skin import NAME
+
+            skin = self.describe(NAME, known_shape)
+            if 'error' not in skin:
+                return skin
 
         slot = self._slot(card)
         images = self.preview.part_textures.get(slot, {})

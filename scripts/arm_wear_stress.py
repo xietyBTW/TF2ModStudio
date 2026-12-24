@@ -16,6 +16,7 @@
   python scripts/arm_wear_stress.py                       # все классы, минуты три
   python scripts/arm_wear_stress.py spy --poses 12        # один класс подробнее
   python scripts/arm_wear_stress.py spy --find dressperado
+  python scripts/arm_wear_stress.py spy --view v_watch_spy    # рука с часами
 """
 import argparse
 import copy
@@ -32,7 +33,7 @@ import numpy as np
 from src.config.app_config import AppConfig
 from src.data import viewmodel_anims
 from src.services import model_decompile_service, smd_service, viewmodel_worker
-from src.services.arm_wear import arms, build, catalog, fit, garment, surface, tuck, twist
+from src.services.arm_wear import arms, build, catalog, companions, fit, garment, surface, tuck, twist
 from src.services.game_vpk_reader import GameVpkReader
 from src.services.mdl_anims import MdlAnims
 
@@ -140,20 +141,23 @@ def stretch(rest, pose):
 
 
 class Hands:
-    def __init__(self, tf2_class, root, poses):
+    def __init__(self, tf2_class, root, poses, view=""):
         tf = os.path.join(root, "tf")
         self.misc, self.root = os.path.join(tf, "tf2_misc_dir.vpk"), root
         self.reader = GameVpkReader([os.path.join(tf, "tf2_textures_dir.vpk"), self.misc])
+        mdl = next((m for m in companions.MODELS.get(tf2_class, ()) if view and view in m), "")
         folder = model_decompile_service.ensure_decompiled(
-            f"__arms_{tf2_class}", self.misc, [viewmodel_anims.arms_mdl(tf2_class)]).directory
-        main = smd_service.find_reference_smd(folder, "arms")
-        self.bodies = [arms.read(p) for p in (main, *viewmodel_worker._default_body_parts(folder, main))]
+            f"__vm_{view}" if mdl else f"__arms_{tf2_class}", self.misc,
+            [mdl or viewmodel_anims.arms_mdl(tf2_class)]).directory
+        main = smd_service.find_reference_smd(folder, view if mdl else "arms")
+        look = companions.view(mdl, tf2_class, self.reader) if mdl else build.View(viewmodel_anims.animations_mdl(tf2_class))
+        self.bodies = [arms.read(p, held=look.held) for p in (main, *viewmodel_worker._default_body_parts(folder, main))]
         player = garment.read(self.reader, f"models/player/{viewmodel_anims.CLASS_MODEL_STEM[tf2_class]}.mdl")
-        self.skin = fit.Skin(player, self.bodies)
-        self.helpers = twist.helpers(tf2_class, self.reader)
+        self.skin = fit.Skin(player, self.bodies, look.watch)
+        self.helpers = twist.helpers(look.moves, self.reader)
         self.turn = twist.Twist(self.helpers, self.skin.joints)
         self.index = {b: i for i, b in enumerate([*self.skin.joints, *self.turn.joints])}
-        self.poses = self._pick(MdlAnims(self.reader.read(viewmodel_anims.animations_mdl(tf2_class))), poses)
+        self.poses = self._pick(MdlAnims(self.reader.read(look.moves)), poses)
         bare = [self._bend(m, self.bodies, None) for _name, m in self.poses]
         self.bare = [draw(t[front(t)])[0] >= 0 for t in bare]
 
@@ -175,7 +179,7 @@ class Hands:
                              for i, k in enumerate(at)]
                             + [self._helper(world, frames[pick], h, number) for h in self.helpers], 1)
             look = []
-            for side in "rl":
+            for side in (s for s in "rl" if f"bip_hand_{s}" in own):
                 hand, arm = pose[:, own[f"bip_hand_{side}"]], pose[:, own[f"bip_lowerarm_{side}"], :3, :3]
                 place = camera(hand[:, :3, :3] @ joints[own[f"bip_hand_{side}"]].world[:3, 3] + hand[:, :3, 3])
                 half = place[:, 2] / FOCAL * 1.1
@@ -295,8 +299,8 @@ def models(tf2_class, root, misc):
 
 def run(job):
     """Одна доля вещей класса: [(класс, вещь, {поза: проценты})]"""
-    tf2_class, root, poses, find, part, parts = job
-    hands = Hands(tf2_class, root, poses)
+    tf2_class, root, poses, find, view, part, parts = job
+    hands = Hands(tf2_class, root, poses, view)
     wanted = [(m, n) for m, n in models(tf2_class, root, hands.misc).items() if find in n.lower()]
     return [(tf2_class, name, hands.check(model)) for model, name in wanted[part::parts]]
 
@@ -306,12 +310,13 @@ def main():
     parser.add_argument("classes", nargs="*", default=[], metavar="класс")
     parser.add_argument("--poses", type=int, default=5)
     parser.add_argument("--find", default="", help="часть английского названия вещи")
+    parser.add_argument("--view", default="", help="модель вместо рук класса, где у руки свой меш")
     parser.add_argument("--worst", type=int, default=5)
     args = parser.parse_args()
     root = AppConfig.get_tf2_game_folder()
     classes = args.classes or list(viewmodel_anims.CLASS_MODEL_STEM)
     parts = 1 if args.find else 2
-    jobs = [(c, root, args.poses, args.find.lower(), i, parts) for c in classes for i in range(parts)]
+    jobs = [(c, root, args.poses, args.find.lower(), args.view, i, parts) for c in classes for i in range(parts)]
     with ProcessPoolExecutor(min(len(jobs), max(1, (os.cpu_count() or 2) - 1))) as pool:
         rows = [(c, name, pose, values) for part in pool.map(run, jobs)
                 for c, name, got in part for pose, values in got.items()]

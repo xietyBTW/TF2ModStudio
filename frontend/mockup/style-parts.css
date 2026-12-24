@@ -254,7 +254,7 @@
 /* Подпись НАД ползунком: в столбце шириной с сам ползунок «Нарезать по островам» рядом
    с ним не помещается */
 .ptools .parts__strength { flex-direction: column; align-items: stretch; gap: 5px; }
-.ptools .parts__strength input { width: 100%; }
+.ptools :is(.parts__strength, .skin__range) input { width: 100%; }
 
 /* Подгонка своей модели: числа столбцом в той же панели, что настройки
    частей, три поля поворота или сдвига - в ряд, шире панель не станет */
@@ -572,7 +572,7 @@
 /* Свой ползунок: нативный рисуется системным акцентом и круглой ручкой -
    единственное скругление и единственная заливка на экране */
 .parts__detail input,
-.parts__strength input {
+:is(.parts__strength, .skin__range) input {
   appearance: none;
   -webkit-appearance: none;
   width: 64px;
@@ -582,12 +582,12 @@
   cursor: pointer;
 }
 .parts__detail input::-webkit-slider-runnable-track,
-.parts__strength input::-webkit-slider-runnable-track {
+:is(.parts__strength, .skin__range) input::-webkit-slider-runnable-track {
   height: 1px;
   background: var(--hairline-strong);
 }
 .parts__detail input::-webkit-slider-thumb,
-.parts__strength input::-webkit-slider-thumb {
+:is(.parts__strength, .skin__range) input::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 3px;
   height: 11px;

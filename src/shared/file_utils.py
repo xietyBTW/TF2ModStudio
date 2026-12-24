@@ -227,6 +227,15 @@ def make_preview_dir(prefix: str, keep: int = PREVIEW_DIRS_KEPT) -> str:
     return path
 
 
+def touch_preview_dir(path: str) -> None:
+    """Папка снова нужна: удалят её последней, иначе она пропала бы у читающего"""
+    with _preview_lock:
+        for made in _preview_dirs.values():
+            if path in made:
+                made.remove(path)
+                made.append(path)
+
+
 def get_temp_file_path(prefix: str = "temp", suffix: str = ".tmp") -> Path:
     """
     Генерирует путь к временному файлу (безопасная замена tempfile.mktemp)

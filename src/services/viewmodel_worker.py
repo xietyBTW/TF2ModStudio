@@ -42,6 +42,13 @@ from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+#: Ганслингер. В правке рук он показан не оружием, а руками класса. Модель ему
+#: назначает код игры, поэтому по ней предмета в items_game не найти
+_ROBOT_HAND = "c_engineer_gunslinger"
+_ROBOT_PROFILE = anim_catalog.WeaponProfile(
+    slot="item2", loadout_slot="melee", item_class="tf_weapon_robot_arm", tf2_class="engineer",
+    replacement={f"ACT_MELEE_VM_INSPECT_{part}": f"ACT_ITEM2_VM_INSPECT_{part}" for part in ("START", "IDLE", "END")})
+
 
 class ViewmodelPreviewWorker(BaseWorker):
     """Готовит OBJ вьюмодели и текстуры к нему"""
@@ -206,6 +213,8 @@ class ViewmodelPreviewWorker(BaseWorker):
             # Часы шпиона показываются СВОЕЙ моделью вида: руки, часы и
             # последовательности лежат в ней вместе, и рук класса ей не надо
             own_view = viewmodel_anims.viewmodel_mdl(self.weapon_key)
+            if self.hands_only and self.weapon_key == _ROBOT_HAND:
+                own_view = viewmodel_anims.ROBOT_ARMS
             if own_view:
                 self._run_own_viewmodel(reader, own_view, tf2_class)
                 return
@@ -231,7 +240,7 @@ class ViewmodelPreviewWorker(BaseWorker):
                 return
 
             if self.clip_only:
-                self._emit_clip(arms_dir, sequence, twist=self._twist(reader, tf2_class))
+                self._emit_clip(arms_dir, sequence, twist=self._twist(reader, viewmodel_anims.animations_mdl(tf2_class)))
                 return
 
             self.progress.emit(self._p['converting'])
@@ -247,7 +256,7 @@ class ViewmodelPreviewWorker(BaseWorker):
                 self.failed.emit(self._p['scene_error'])
                 return
             if self.animate:
-                arm_twist.animate(scene["clip"], self._twist(reader, tf2_class))
+                arm_twist.animate(scene["clip"], self._twist(reader, viewmodel_anims.animations_mdl(tf2_class)))
             if self.isInterruptionRequested():
                 return
 
@@ -290,16 +299,31 @@ class ViewmodelPreviewWorker(BaseWorker):
             return
 
         self.progress.emit(self._p['pose'])
-        sequence = self._find_sequence(
-            view_dir, anim_catalog.WeaponProfile(slot=anim_catalog.VIEWMODEL_SLOT))
+        moves, clips, profile = mdl_path, view_dir, anim_catalog.WeaponProfile(slot=anim_catalog.VIEWMODEL_SLOT)
+        if mdl_path == viewmodel_anims.ROBOT_ARMS:
+            # Своих последовательностей у неё нет, она ходит под общими
+            moves, profile = viewmodel_anims.animations_mdl(tf2_class), _ROBOT_PROFILE
+            shared = mds.ensure_decompiled(f"__anims_{tf2_class}", self.misc_vpk_path, [moves],
+                                           cancelled=self.isInterruptionRequested)
+            clips = shared.directory if shared else view_dir
+        sequence = self._find_sequence(clips, profile)
         if sequence is None:
             self.failed.emit(self._p['no_pose'])
             return
         if self.isInterruptionRequested():
             return
+        twist = self._twist(reader, moves)
         if self.clip_only:
-            self._emit_clip(view_dir, sequence, arms_smd=ref)
+            self._emit_clip(view_dir, sequence, arms_smd=ref, twist=twist)
             return
+        if self.arm_wear:
+            from src.services.arm_wear import companions, preview
+            self._wear = preview.dressed(view_dir, os.path.splitext(os.path.basename(mdl_path))[0], tf2_class,
+                                         self.arm_wear, reader, self._preview_dir,
+                                         view=companions.view(mdl_path, tf2_class, reader))
+            if self._wear:
+                view_dir = self._wear.directory
+                ref = smd_service.find_reference_smd(view_dir, self.weapon_key)
 
         self.progress.emit(self._p['converting'])
         extra = _default_body_parts(view_dir, ref)
@@ -315,6 +339,7 @@ class ViewmodelPreviewWorker(BaseWorker):
         if scene is None:
             self.failed.emit(self._p['scene_error'])
             return
+        arm_twist.animate(scene["clip"], twist)
         self.progress.emit(self._p['texture'])
         self._emit_scene(reader, scene, view_dir, view_dir)
 
@@ -329,6 +354,7 @@ class ViewmodelPreviewWorker(BaseWorker):
         )
         arms_smd = smd_service.find_reference_smd(hands.directory, "arms")             if hands else ""
         skip = SmdToObjService.scan_material_names([arms_smd]) if arms_smd else set()
+        skip |= set(self._wear.names) if self._wear else set()
         editable = sorted(found - skip)
         logger.info(f"[fp] {self.weapon_key}: правится {editable}, "
                     f"руки {sorted(found & skip)}")
@@ -409,9 +435,12 @@ class ViewmodelPreviewWorker(BaseWorker):
             f"{sequence.name} ({sequence.activity})")
         return sequence
 
-    def _twist(self, reader, tf2_class: str) -> tuple:
+    def _twist(self, reader, moves: str) -> tuple:
         """Кости скрутки: они есть только у одетых рук"""
-        return arm_twist.helpers(tf2_class, reader) if self.arm_wear else ()
+        from src.services.arm_wear.model import BARE, shown
+
+        models = {w.model for w in shown(self.arm_wear)}
+        return arm_twist.helpers(moves, reader, not models.isdisjoint(BARE)) if models else ()
 
     def _emit_clip(self, arms_dir: str, sequence, arms_smd: str = "", twist: tuple = ()) -> None:
         """Только дорожки кадров - сцена на экране остаётся прежней

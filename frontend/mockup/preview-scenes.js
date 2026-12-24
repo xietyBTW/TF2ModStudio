@@ -59,7 +59,10 @@ export let fpAction = 'IDLE';
 let fpHands = null;
 
 async function loadFp(full = false, slot = '') {
+  // Цепочка ждёт новую сцену, сколько бы та ни собиралась: её шаг начал бы сборку заново
+  if (full) fpWaiting = Infinity;
   const res = await api.loadFirstPerson(fpAction, full, slot);
+  if (full && res.error) fpWaiting = 0;
   fpHands = res.slots ? { slot: res.slot, slots: res.slots } : null;
   // Полоса анимаций могла приехать раньше ответа
   const bar = document.getElementById('fpbar');
@@ -150,7 +153,7 @@ let fpWaiting = 0;
 async function playChain(chain, busy = true) {
   fpChain = chain;
   fpStep = 0;
-  fpWaiting = performance.now();
+  fpWaiting = Math.max(fpWaiting, performance.now());
   fpAction = chain[0];
   // Из кэша сцена приезжает дорожками за треть секунды - при такой
   // скорости подпись только мигнёт, поэтому она отложенная
@@ -315,7 +318,7 @@ export let wearSlot = '';
 //: набор маскировки, у инженера четвёртый - КПК постройки
 const SLOT_TITLES = {
   primary: 'Основное', secondary: 'Вспомогательное', building: 'Сапёр',
-  melee: 'Ближний бой', pda: 'КПК',
+  melee: 'Ближний бой', pda: 'КПК', watch: 'Часы', robot: 'Рука робота',
 };
 
 /**

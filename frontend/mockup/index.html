@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="style-viewport.css">
 <link rel="stylesheet" href="style-warpaint.css">
 <link rel="stylesheet" href="style-charms.css">
+<link rel="stylesheet" href="style-skin.css">
 <link rel="stylesheet" href="style-dock.css">
 <link rel="stylesheet" href="style-vmt.css">
 <link rel="stylesheet" href="style-settings.css">
@@ -360,6 +361,13 @@
           </div>
           <button class="textbtn textbtn--sm" type="button" id="arms-close">Готово</button>
         </header>
+        <div class="cpanel__seg" id="arms-bare" role="group" aria-label="Голые руки" hidden>
+          <button class="tag" type="button" data-v="bare:sleeve">Без верхней одежды</button>
+          <button class="tag" type="button" data-v="bare:glove">Без перчаток</button>
+        </div>
+        <div class="cpanel__line" id="arms-skin" hidden><span>Кожа</span><div class="cpanel__seg">
+          <button class="tag" type="button" id="arms-skin-open" title="Вид кожи, наколки и слои - панелью в кадре">Наколки и слои</button>
+        </div></div>
         <div class="cpanel__screen" id="arms-picker" hidden>
           <div class="cpanel__pin">
             <input class="input cpanel__search" id="arms-q" type="search" placeholder="Название предмета">
@@ -945,6 +953,83 @@
           <!-- Сеткой, а не столбцом: частей бывает под три десятка, и столбец
                из одинаковых номеров уходил под подсказку и в прокрутку -->
           <div class="parts__grid" id="parts-grid"></div>
+        </div>
+
+        <!-- Кожа голых рук: вид, наколки, слои (arm-skin.js) -->
+        <div class="parts ptools" id="skinpanel" hidden>
+          <div class="ptools__bar">
+            <button class="ptools__btn ptools__fold" type="button" id="skin-fold" title="Свернуть палитру" aria-label="Свернуть палитру">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 11 8l-5 5"/></svg>
+            </button>
+            <div class="ptools__body">
+              <button class="ptools__btn" type="button" data-show="look" title="Кожа: вид и живость" aria-label="Кожа">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 14v-3.2L2.6 8.2a1 1 0 0 1 1.6-1.2l1.3 1.5V3.2a.9.9 0 0 1 1.8 0V7 2.4a.9.9 0 0 1 1.8 0V7 3a.9.9 0 0 1 1.8 0v4.5-2.7a.9.9 0 0 1 1.8 0V10c0 1.5-.6 2.4-1.2 3v1"/></svg>
+              </button>
+              <button class="ptools__btn" type="button" data-show="tattoo" title="Наколки" aria-label="Наколки">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.2" r="1.5"/><path d="M8 4.7V14M5 7h6M2.5 9.5c.3 2.8 2.4 4.5 5.5 4.5s5.2-1.7 5.5-4.5"/></svg>
+              </button>
+              <button class="ptools__btn" type="button" data-show="layers" title="Слои: вены, шрамы, волосы, грязь" aria-label="Слои">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 14 5.5 8 8.5 2 5.5zM2 8.2l6 3 6-3M2 10.9l6 3 6-3"/></svg>
+              </button>
+              <span class="ptools__sep"></span>
+              <button class="ptools__btn" type="button" id="skin-reset" title="Вернуть обычную кожу" aria-label="Вернуть обычную кожу">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2v3h3"/></svg>
+              </button>
+              <button class="ptools__btn" type="button" id="skin-done" title="Готово" aria-label="Готово">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="skin__col"><div class="ptools__opts">
+            <span class="label ptools__title" id="skin-title"></span>
+
+            <div class="skin__group" data-group="look">
+              <div class="skin__seg" id="skin-look" role="group" aria-label="Вид кожи">
+                <button class="tag" type="button" data-row="0">Обычная</button>
+                <button class="tag" type="button" data-row="1"></button>
+              </div>
+              <div class="skin__block" id="skin-pattern">
+                <label class="skin__range" title="Насколько заметен рисунок на коже"><span>Сила</span><input type="range" id="skin-power" min="10" max="100" step="5"><output></output></label>
+                <button class="textbtn textbtn--sm" type="button" id="skin-other" title="Рисунки встанут по-новому, прежние вернёт Ctrl+Z">Другой узор</button>
+              </div>
+              <label class="skin__range" title="Румянец, складки, поры и родинки"><span>Живость</span><input type="range" data-layer="alive" min="0" max="100" step="5"><output></output></label>
+            </div>
+
+            <div class="skin__group" data-group="tattoo">
+              <div class="skin__tiles" id="skin-placed" role="group" aria-label="Наколки на руках"></div>
+              <div class="skin__block" id="skin-pick">
+                <button class="tag" type="button" id="skin-own" title="Одноцветный фон уберётся сам">Своя картинка</button>
+                <div class="skin__tiles" id="skin-gallery" role="group" aria-label="Эскизы"></div>
+              </div>
+              <div class="skin__block" id="skin-tattoo">
+                <p class="skin__note">Двигайте, крутите и растягивайте наколку прямо на руке</p>
+                <div class="skin__seg" id="skin-side" role="group" aria-label="Рука">
+                  <button class="tag" type="button" data-v="left">Левая</button>
+                  <button class="tag" type="button" data-v="right">Правая</button>
+                </div>
+                <label class="skin__range"><span>Размер</span><input type="range" data-field="size" data-by="100" min="30" max="300" step="1"><output></output></label>
+                <label class="skin__range"><span>Наклон</span><input type="range" id="skin-angle" data-field="angle" data-unit="°" min="-180" max="180" step="1"><output></output></label>
+                <label class="skin__range"><span>Сила</span><input type="range" data-field="power" min="10" max="100" step="5"><output></output></label>
+                <div class="skin__inks">
+                  <div class="skin__seg" id="skin-inks" role="group" aria-label="Краска">
+                    <button class="tag" type="button">В цвете</button>
+                    <button class="tag" type="button">Чернила</button>
+                  </div>
+                  <input class="cpanel__color" type="color" id="skin-color" title="Цвет чернил" hidden>
+                </div>
+                <button class="textbtn textbtn--sm" type="button" id="skin-remove">Убрать наколку</button>
+              </div>
+            </div>
+
+            <div class="skin__group" data-group="layers">
+              <label class="skin__range"><span>Вены</span><input type="range" data-layer="veins" min="0" max="100" step="5"><output></output></label>
+              <label class="skin__range"><span>Синяки</span><input type="range" data-layer="bruises" min="0" max="100" step="5"><output></output></label>
+              <label class="skin__range"><span>Шрамы</span><input type="range" data-layer="scars" min="0" max="100" step="5"><output></output></label>
+              <label class="skin__range"><span>Волосы</span><input type="range" data-layer="hair" min="0" max="100" step="5"><output></output></label>
+              <label class="skin__range"><span>Грязь</span><input type="range" data-layer="dirt" min="0" max="100" step="5"><output></output></label>
+              <button class="textbtn textbtn--sm" type="button" id="skin-shuffle" title="Слои лягут по-новому, прежние вернёт Ctrl+Z">Другая расстановка</button>
+            </div>
+          </div></div>
         </div>
 
         <!-- Подгонка своей модели

@@ -24,6 +24,7 @@ import { updateDockSummary } from './build.js';
 import { refreshNormal } from './normals.js';
 import { refreshSheen } from './sheen-model.js';
 import { bindCharmsViewer, charmsHaveTeams, showCharmsButton } from './charms.js';
+import { bindSkinViewer, dropTattoo } from './arm-skin.js';
 import { offerHat, showArmsButton } from './arms.js';
 import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
   from './custom-model.js';
@@ -248,6 +249,7 @@ export async function showModel(ev) {
     bindParts(w);
     bindFitViewer(w);
     bindCharmsViewer(w);
+    bindSkinViewer(w);
     say('');                            // модель на экране - подпись убираем
 
     // Материалы могли приехать раньше, чем OBJ попал в сцену: тогда они легли
@@ -569,6 +571,7 @@ function choiceRow(fig, entries, now, pick) {
  * у него есть карточка, иначе главная (первая в альбоме).
  */
 function acceptModelDrop(material, file) {
+  if (dropTattoo(material, file)) return;
   const frames = [...stage.album.querySelectorAll('.frame')];
   const frame = frames.find((f) => f.dataset.mat === material) || frames[0];
   if (frame) acceptTexture(frame.dataset.mat, file);

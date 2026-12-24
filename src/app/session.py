@@ -1388,7 +1388,7 @@ class AppSession:
             was_smd, obj, was_fit = p.custom_smd_path, p.custom_obj_path, p.custom_fit
             was_pano = p.textures.skybox_pano()
             was_decor = self.decor.shapes()
-            was_parts = dict(p.part_models), list(p.arm_wear)
+            was_parts, was_wear = (dict(p.part_models), self.arms.shape()), list(p.arm_wear)
             painted = set(p.part_textures) | set(p.part_colors)
             p.forget_user_edits()
             # Своя модель уходит - кадр возвращается к игровой: с её кадрами
@@ -1425,7 +1425,7 @@ class AppSession:
 
         # Своя модель снаряда сменилась - кадр игровой модели заново (своя
         # модель оружия и переход к игровой собирают его сами, ниже)
-        shell_moved = (p.part_models, p.arm_wear) != was_parts and not to_game and not p.custom_smd_path
+        shell_moved = (p.part_models, self.arms.shape()) != was_parts and not to_game and not p.custom_smd_path
         # Склейки частей: старые файлы уже могли уйти с диска (см.
         # `_drop_old_composites`), а без части - вернуть материалу основу.
         # Сменился снаряд - мазки снимка лежат на треугольниках ЕГО снаряда, а
@@ -1438,6 +1438,8 @@ class AppSession:
         self.charms.refresh()
         if shell_moved:
             self._reload_item(lang)
+        elif p.arm_wear != was_wear:
+            self.arms.repaint()
 
         if mode == SKYBOX_MODE:
             pano = p.textures.skybox_pano()

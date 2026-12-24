@@ -14,6 +14,8 @@ import numpy as np
 from src.services.arm_wear.arms import Body, Joint, Links, dense, sparse
 from src.services.arm_wear.fit import Piece
 from src.services.arm_wear.surface import BELL, Hits, along, around, below, from_axis, islands, nearest, sections, skinned, unit
+from src.services.arm_wear.twist import ROLL
+from src.services.arm_wear.watch import SLIDES
 
 _OUTSIDE = 3.0              # ткань дальше от руки её не закрывает: это рукав мантии
 _INSIDE = 1.0               # рука выступает из ткани не глубже
@@ -62,8 +64,9 @@ def refine(body: Body, piece: Piece) -> None:
     body.refine(wanted)
 
 
-def tuck(body: Body, piece: Piece) -> np.ndarray:
-    """Прячет руку под ткань. Возвращает треугольники, которые остались видны"""
+def tuck(body: Body, piece: Piece, bare: str = "") -> np.ndarray:
+    """Прячет руку под ткань. Возвращает треугольники, которые остались видны. `bare` -
+    материал голой кожи"""
     piece = _open(piece)
     owner = np.array([max(own, key=lambda p: p[1])[0] for own in body.links])
     _points, first, back = np.unique(np.column_stack([body.position, body.normal, owner]).round(4),
@@ -79,11 +82,15 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
         # Прямая рука идёт мимо кости плеча, и луч цеплял изнанку рукава напротив
         away[upper == side] = limb.across(point[upper == side])
     ways = [body.normal[first], unit(away)]
+    tri = back.reshape(-1, 3)
+    # Голая рука выступает из вещи дальше родной: вещь шили по рукаву и перчатке
+    skin = np.isin(owner[first], [b for b, j in body.joints.items() if j.name.startswith(ROLL)])
+    skin[tri[[name == bare for name in body.material]]] = True
+    sleeve = _sleeve(len(point), tri, body.material, bare)
     # У самой оси искать нельзя: там изнанка вещи с другой стороны руки
-    reach = np.where(upper != "",
+    reach = np.where((upper != "") | skin,
                      (_THIN * np.linalg.norm(away, axis=1)).clip(_INSIDE, _UPPER_INSIDE), _INSIDE)
     above, way = _over(point, ways, cloth, reach)
-    tri = back.reshape(-1, 3)
     for part, how in body.alike.items():
         # Рукав закрывает то, что надето на него, а рубашку в нём - то, что под ним.
         # Глубже ткань и на персонаже внутри: манжеты нижней кромкой утоплены в рукав
@@ -100,6 +107,8 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     together = _together(own, cloth_links, body.joints)
     opening = _opening(point, depth)
     together = np.maximum(together, np.clip(_TIGHT + 0.5 - depth, 0.0, 1.0))
+    slides = np.array([body.joints[b].name.lower() == SLIDES for b in order])
+    together *= _alike(cloth_links, own, slides)
     # Перчатка, в которую уходит рукав, остаётся как есть
     over = body.prop() | np.isin(body.part, [part for path, part in piece.over if path == body.path])
     bare, rough = np.ones((2, len(point)), bool)
@@ -110,10 +119,10 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     covered &= (together > 0.5) & bare
     if not covered.any():
         return np.ones(len(body.material), bool)
-    inside = _inside(point, tri, body.material, above, ways, cloth, reach, upper != "")
+    inside = _inside(point, tri, sleeve, above, ways, cloth, reach, upper != "")
     deep = inside > _EDGE + _PEEK * opening
     # У стыка кожа вещи лежит прямо на родной: видна была бы то одна, то другая
-    still = _joined(piece, point) & ~_sleeve(len(point), tri, body.material)
+    still = _joined(piece, point) & ~sleeve
     deep = np.where(still, inside > _HAIR, deep)
     loose = np.flatnonzero(deep & np.isfinite(depth) & ~covered)
     if len(loose):
@@ -126,7 +135,7 @@ def tuck(body: Body, piece: Piece) -> np.ndarray:
     low = np.flatnonzero(covered & (depth < wanted))
     sink[low] = np.array(ways)[way[low], low] * (depth[low] - wanted[low])[:, None]
     share = _share(point, covered) * bare
-    links = sparse(_with_cloth(point, share, covered, own, cloth_links, together), order)
+    links = sparse(_with_cloth(point, share, covered, own, cloth_links, together, slides), order)
     under = np.flatnonzero(covered & ~deep)
     way = np.array(ways)[way[under], under]
     out = _comes_out(point[under] + sink[under], [links[i] for i in under],
@@ -184,18 +193,17 @@ def _near_shoulder(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Jo
     return out
 
 
-def _sleeve(count: int, tri: np.ndarray, material: Sequence[str]) -> np.ndarray:
+def _sleeve(count: int, tri: np.ndarray, material: Sequence[str], bare: str) -> np.ndarray:
     """Точки родного рукава: у него свой материал, без "hand" в имени"""
     out = np.zeros(count, bool)
-    out[tri[["hand" not in name.lower() for name in material]]] = True
+    out[tri[["hand" not in name.lower() and name != bare for name in material]]] = True
     return out
 
 
-def _inside(point: np.ndarray, tri: np.ndarray, material: Sequence[str], above: Hits,
+def _inside(point: np.ndarray, tri: np.ndarray, sleeve: np.ndarray, above: Hits,
             ways: Sequence[np.ndarray], cloth, reach: np.ndarray, upper: np.ndarray) -> np.ndarray:
     """Сколько от точки под тканью до открытой руки, у открытой 0"""
     covered = np.isfinite(above.height)
-    sleeve = _sleeve(len(point), tri, material)
     scrap = _scraps(point, tri[sleeve[tri].all(1)], covered, np.where(upper, _TORN, _SCRAP))
     hidden = covered | scrap | _specks(point, tri, covered)
     hole, edge = _gaps(point, tri[hidden[tri].all(1)], above.triangle, ways, cloth, reach)
@@ -416,8 +424,13 @@ def _together(own: np.ndarray, cloth: np.ndarray, joints: Mapping[int, Joint]) -
     return np.minimum(own @ parts.T, cloth @ parts.T).sum(1)
 
 
+def _alike(one: np.ndarray, other: np.ndarray, slides: np.ndarray) -> np.ndarray:
+    """1 - оба веса на рукаве, что ездит сам, или оба нет. Иначе одно тянуло бы другое за собой"""
+    return 1.0 - np.abs(one[:, slides].sum(1) - other[:, slides].sum(1))
+
+
 def _with_cloth(point: np.ndarray, share: np.ndarray, covered: np.ndarray, own: np.ndarray,
-                cloth: np.ndarray, together: np.ndarray) -> np.ndarray:
+                cloth: np.ndarray, together: np.ndarray, slides: np.ndarray) -> np.ndarray:
     """Веса руки у ткани: под ней рука гнётся вместе с ней, иначе на согнутом
     запястье край манжеты прорывается наружу"""
     change = (cloth - own) * together[:, None]
@@ -426,5 +439,6 @@ def _with_cloth(point: np.ndarray, share: np.ndarray, covered: np.ndarray, own: 
         under = np.flatnonzero(covered)
         near, _gap = nearest(point[bare], point[under], 1)
         # Кубом: на открытой коже чужие веса видны складками
-        change[bare] = change[under[near[:, 0]]] * share[bare, None] ** 3
+        near = under[near[:, 0]]
+        change[bare] = change[near] * (share[bare] ** 3 * _alike(own[near], own[bare], slides))[:, None]
     return np.maximum(own + change, 0.0)

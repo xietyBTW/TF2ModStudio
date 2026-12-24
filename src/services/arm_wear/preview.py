@@ -11,11 +11,17 @@ import threading
 from pathlib import Path
 from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
+import numpy as np
+
 from src.services import qc_skin_parser
+from src.services.arm_bare.looks.classes import LOOKS
+from src.services.arm_bare.skin import NAME, Bare
 from src.services.arm_wear import build, materials, numbers
 from src.services.arm_wear.model import Wear, shown
+from src.services.arm_wear.skin_kit import Coat
 
-_KEEP = 4
+#: Обычный вид и рука с часами - два набора на одну одежду
+_KEEP = 8
 _lock = threading.Lock()
 _ready: Dict[tuple, Tuple[Path, build.Dressed]] = {}
 
@@ -29,6 +35,7 @@ class Dressed(NamedTuple):
     vmts: Dict[str, str]            # {материал ткани: его VMT, красный}
     native: Dict[str, numbers.Native]
     bare: str                       # разборка голых рук
+    coat: Optional[Coat] = None     # голая кожа
 
     def put_bare(self, folder: str, smds: Sequence[str], zup: bool) -> List[str]:
         """Голые руки рядом с одетыми (numbers), вернёт их материалы"""
@@ -40,21 +47,32 @@ class Dressed(NamedTuple):
 
 
 def dressed(arms_dir: str, weapon_key: str, tf2_class: str, wears_raw: Sequence[dict], reader,
-            out_dir: str, own: Sequence[Mapping[str, str]] = ()) -> Optional[Dressed]:
-    """None - одевать нечего. `out_dir` - куда класть картинки, `own` - см. materials.paint"""
+            out_dir: str, own: Sequence[Mapping[str, str]] = (), view: Optional[build.View] = None) -> Optional[Dressed]:
+    """None - одевать нечего. `out_dir` - куда класть картинки, `own` - см. materials.paint,
+    `view` - руки не из модели рук (companions)"""
     wears = shown(wears_raw)
     if not wears:
         return None
-    directory, (used, native, seen) = _geometry(arms_dir, weapon_key, tf2_class, tuple(w.model for w in wears), reader)
+    directory, (used, native, seen) = _geometry(arms_dir, weapon_key, tf2_class, tuple(w.model for w in wears), reader, view)
     if not used:
         return None
     qc = str(next(directory.glob("*.qc")))
     hands = materials.Look(reader, qc_skin_parser.parse_cdmaterials(qc))
-    skins = materials.paint(used, wears, reader, hands, qc_skin_parser.parse_texturegroup_rows(qc), "tf2sg", own)
+    flat: Dict[str, tuple] = {}
+    skins = materials.paint(used, wears, reader, hands, qc_skin_parser.parse_texturegroup_rows(qc), "tf2sg", own, flat)
     fabrics = materials.weave(used, wears, reader)
     texts = {**fabrics.vmts, **{name: text for name, (text, _picture) in skins.items()}}
     return Dressed(str(directory), *materials.looks(fabrics, skins, reader, out_dir), _labels(used, wears, seen),
-                   {name: texts[name] for name in fabrics.red if name in texts}, native, arms_dir)
+                   {name: texts[name] for name in fabrics.red if name in texts}, native, arms_dir,
+                   _coat(used, flat, tf2_class))
+
+
+def _coat(used: Mapping[int, build.Worn], flat: Mapping[str, tuple], tf2_class: str) -> Optional[Coat]:
+    sheet = next((s.sheet for worn in used.values() for s in worn.skins if isinstance(s, Bare)), None)
+    if sheet is None or NAME not in flat:
+        return None
+    red, blue = (np.asarray(flat[name][1]) for name in (NAME, f"{NAME}_blue"))
+    return Coat(sheet, red, blue, tf2_class if tf2_class in LOOKS else "")
 
 
 def _labels(used: Mapping[int, build.Worn], wears: Sequence[Wear], seen: Set[str]) -> Dict[str, str]:
@@ -67,8 +85,9 @@ def _labels(used: Mapping[int, build.Worn], wears: Sequence[Wear], seen: Set[str
     return out
 
 
-def _geometry(arms_dir: str, weapon_key: str, tf2_class: str, models: Tuple[str, ...], reader):
-    from src.shared.file_utils import make_preview_dir
+def _geometry(arms_dir: str, weapon_key: str, tf2_class: str, models: Tuple[str, ...], reader,
+              view: Optional[build.View]):
+    from src.shared.file_utils import make_preview_dir, touch_preview_dir
 
     qc = next(Path(arms_dir).glob("*.qc"))
     # Разборка у двух видов своя, а модель одна: путь в ключ не входит
@@ -79,8 +98,9 @@ def _geometry(arms_dir: str, weapon_key: str, tf2_class: str, models: Tuple[str,
         if found is None or not found[0].is_dir():
             copy = Path(make_preview_dir("tf2sg_wear_", keep=_KEEP)) / "arms"
             shutil.copytree(arms_dir, copy, ignore=shutil.ignore_patterns("*_anims"))
-            found = copy, build.dress(str(copy / qc.name), weapon_key, tf2_class, models, reader)
+            found = copy, build.dress(str(copy / qc.name), weapon_key, tf2_class, models, reader, view=view)
             for old in [k for k, (folder, _used) in _ready.items() if not folder.is_dir()]:
                 del _ready[old]
             _ready[key] = found
+        touch_preview_dir(str(found[0].parent))
         return found

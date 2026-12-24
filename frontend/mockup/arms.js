@@ -4,7 +4,8 @@
  * Вещь берут из косметики, которая закрывает руки открытого класса, меняют ей
  * стиль и краску. Одевает руки Python, страница показывает готовую модель.
  * Список возвращает и Ctrl+Z: при каждом новом состоянии предмета он
- * перечитывается
+ * перечитывается. В том же списке лежат отметки «без одежды» и «без перчаток»:
+ * строк у них нет, их ставят кнопки сверху
  */
 
 import * as api from './api.js';
@@ -17,6 +18,7 @@ import { clearCovers, dropCovers, fillCover } from './catalog-cover.js';
 import { contextMenu } from './menu.js';
 import { matchTypos, wordsOf } from './typo-search.js';
 import { act, panelRow } from './panel-row.js';
+import { bindSkin, closeSkin, isSkinOpen, openSkin, renewSkin, showSkin } from './arm-skin.js';
 import { loadPaints, paintCans, paintOf, paintsNow } from './paint-cans.js';
 import { applyView } from './preview.js';
 import { reloadSceneIfFp } from './preview-scenes.js';
@@ -34,11 +36,17 @@ const query = $('arms-q');
 const style = $('arms-style');
 const swatches = $('arms-paints');
 const hatButton = $('hat-arms');
+const bare = $('arms-bare');
+const skin = $('arms-skin');
 
-let list = [];
+let all = [];
+let list = [];          // вещи из `all`, `at` - место там
 let sel = 0;
 let catalog = { cls: '', lang: '', items: [] };
 let busy = false;
+let look = '';           // свой вид кожи у класса, имя кнопки
+let cls = '';
+let team = '';
 
 const itemOf = (wear) => catalog.items.find((it) => it.key === wear.key);
 const styleOf = (wear) => (itemOf(wear)?.styles || [])
@@ -47,6 +55,7 @@ const styleOf = (wear) => (itemOf(wear)?.styles || [])
 /** «Одежда» - только у рук класса, когда они в кадре */
 export function showArmsButton(st) {
   const can = Boolean(modeControls.arm_wear && st.team);
+  team = st.team;
   button.hidden = !can;
   if (!can) setOpen(false);
   else if (!panel.hidden) refresh();
@@ -55,7 +64,9 @@ export function showArmsButton(st) {
 async function refresh() {
   const res = await api.armWearList();
   if (panel.hidden) return;
-  if (JSON.stringify(res.items) !== JSON.stringify(list)) render(res.items);
+  offer(res);
+  if (JSON.stringify(res.items) !== JSON.stringify(all)) render(res.items);
+  else renewSkin(team);
   if (!knows(res.tf2_class)) await showCatalog(res.tf2_class);
 }
 
@@ -65,12 +76,21 @@ async function setOpen(on) {
   panel.hidden = !on;
   panel.parentElement.classList.toggle('is-charms', on);
   button.classList.toggle('is-active', on);
-  if (!on) { pick(false); return; }
+  if (!on) { closeSkin(); pick(false); return; }
   const res = await api.armWearList();
   if (panel.hidden) return;
+  offer(res);
   render(res.items);
   staggerIn([...rows.children, addBtn]);
   await showCatalog(res.tf2_class);
+}
+
+/** Что у рук класса снимается и какая бывает кожа */
+function offer(res) {
+  bare.hidden = !res.bare.length;
+  for (const b of bare.children) b.hidden = !res.bare.includes(b.dataset.v);
+  look = res.look;
+  cls = res.tf2_class;
 }
 
 const knows = (cls) => catalog.cls === cls && catalog.lang === api.lang();
@@ -96,7 +116,7 @@ async function showCatalog(cls) {
     }
   }
   if (panel.hidden) return;
-  render(list);
+  render(all);
   if (list.length) $('arms-note').textContent = '';
   else pick(true);
 }
@@ -119,8 +139,20 @@ async function apply(send, at = null) {
   } finally { busy = false; }
 }
 
+const isBare = (wear) => wear.model.startsWith('bare:');
+
+function press(b, on) {
+  b.classList.toggle('is-active', on);
+  b.setAttribute('aria-pressed', String(on));
+}
+
 function render(items) {
-  list = items;
+  all = items;
+  list = items.map((wear, at) => ({ ...wear, at })).filter((wear) => !isBare(wear));
+  for (const b of bare.children) press(b, all.some((wear) => wear.model === b.dataset.v));
+  const off = all.find(isBare);
+  skin.hidden = !off;
+  showSkin(off || null, look, team);
   sel = Math.min(Math.max(sel, 0), Math.max(list.length - 1, 0));
   dropCovers(rows);
   rows.replaceChildren(...list.map(row));
@@ -145,15 +177,15 @@ function row(wear, i) {
     note: [wear.style, paint && paint.name].filter(Boolean).join(' · '),
     acts: [
       act(wear.visible ? 'eye' : 'off', wear.visible ? t('Скрыть: в мод не попадёт') : t('Показать вещь'),
-        () => apply(() => api.updateArmWear(i, { visible: !wear.visible }))),
+        () => apply(() => api.updateArmWear(wear.at, { visible: !wear.visible }))),
       act('drop', t('Снять вещь'), () => remove(i))],
-    choose: () => { sel = i; render(list); },
+    choose: () => { sel = i; render(all); },
     drop: () => remove(i),
   });
 }
 
 function remove(i) {
-  apply(() => api.removeArmWear(i), i < sel ? sel - 1 : sel);
+  apply(() => api.removeArmWear(list[i].at), i < sel ? sel - 1 : sel);
 }
 
 const fieldsOf = (it, s) => ({
@@ -163,17 +195,17 @@ const fieldsOf = (it, s) => ({
 style.addEventListener('change', () => {
   const wear = list[sel];
   const s = itemOf(wear)?.styles[Number(style.value)];
-  if (s) apply(() => api.updateArmWear(sel, { style: s.name, model: s.model, row: s.row, ...(s.paint ? {} : { paint: [] }) }));
+  if (s) apply(() => api.updateArmWear(wear.at, { style: s.name, model: s.model, row: s.row, ...(s.paint ? {} : { paint: [] }) }));
 });
 
 async function showPaints(wear) {
   if (!paintsNow().length) {
     await loadPaints();
-    if (!panel.hidden) render(list);
+    if (!panel.hidden) render(all);
     return;
   }
   swatches.replaceChildren(...paintCans(paintOf(wear.paint),
-    (p) => apply(() => api.updateArmWear(sel, { paint: p ? [p.red, p.blu] : [] }))));
+    (p) => apply(() => api.updateArmWear(wear.at, { paint: p ? [p.red, p.blu] : [] }))));
 }
 
 /** Экран выбора вещи на месте списка */
@@ -221,8 +253,26 @@ async function add(it, s) {
   const at = list.findIndex((wear) => wear.key === it.key);
   if (at < 0) { await apply(() => api.addArmWear(fieldsOf(it, s)), list.length); return; }
   sel = at;
-  render(list);
+  render(all);
 }
+
+bare.addEventListener('click', (e) => {
+  const kind = e.target.closest('.tag')?.dataset.v;
+  if (!kind) return;
+  const at = all.findIndex((wear) => wear.model === kind);
+  apply(() => (at < 0 ? api.addArmWear({ model: kind, name: t('Кожа рук') }) : api.removeArmWear(at)));
+});
+
+bindSkin(async (fields, late) => {
+  // Вещь ещё одевается, и номер отметки может съехать
+  while (busy) await new Promise((done) => { setTimeout(done, 50); });
+  const at = all.findIndex(isBare);
+  if (at < 0) return;
+  const res = await api.updateArmWear(at, fields, late);
+  if (res.error) throw new Error(res.error);
+  render(res.items);
+});
+$('arms-skin-open').addEventListener('click', () => (isSkinOpen() ? closeSkin() : openSkin()));
 
 query.addEventListener('input', showTiles);
 button.addEventListener('click', () => setOpen(panel.hidden));

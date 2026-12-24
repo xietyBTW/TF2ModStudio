@@ -28,15 +28,60 @@ def add_arm_wear(fields: Optional[Dict[str, object]] = None, lang: str = '') -> 
 
 @endpoint
 def update_arm_wear(index: int = 0, fields: Optional[Dict[str, object]] = None,
-                    lang: str = '') -> Dict[str, object]:
+                    late: bool = False, lang: str = '') -> Dict[str, object]:
     from src.app.session import session
-    return session().arms.update(int(index), fields or {}, _lang(lang))
+    return session().arms.update(int(index), fields or {}, _lang(lang), late=bool(late))
 
 
 @endpoint
 def remove_arm_wear(index: int = 0, lang: str = '') -> Dict[str, object]:
     from src.app.session import session
     return session().arms.remove(int(index), _lang(lang))
+
+
+@endpoint
+def arm_skin_sketches() -> Dict[str, object]:
+    from src.app.session import session
+    return session().arms.sketches()
+
+
+@endpoint
+def arm_add_sketch(path: str = '') -> Dict[str, object]:
+    """Картинка человека - в эскизы наколок"""
+    from src.app.session import session
+    return session().arms.add_sketch(str(path))
+
+
+@endpoint
+def arm_hide_sketch(key: str = '') -> Dict[str, object]:
+    from src.app.session import session
+    return session().arms.hide_sketch(str(key))
+
+
+@endpoint
+def arm_skin_kit(seed: int = 0, have: str = '') -> Dict[str, object]:
+    """Из чего кожа рук сложена: пока её правят, складывает страница"""
+    from src.app.session import session
+    return session().arms.skin_kit(int(seed), str(have))
+
+
+@endpoint
+def arm_skin_layer(name: str = '', shuffle: int = 0) -> Dict[str, str]:
+    from src.app.session import session
+    return {'path': session().arms.skin_layer(str(name), int(shuffle))}
+
+
+@endpoint
+def arm_skin_sprite(sketch: str = '') -> Dict[str, str]:
+    from src.app.session import session
+    return {'path': session().arms.skin_sprite(str(sketch))}
+
+
+@endpoint
+def arm_skin_paint() -> Dict[str, bool]:
+    """Картинка кожи по последним правкам. Готова - событие materials"""
+    from src.app.session import session
+    return {'painting': session().arms.paint_skin()}
 
 
 @endpoint

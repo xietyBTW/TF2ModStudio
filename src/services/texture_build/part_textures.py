@@ -52,9 +52,10 @@ def write_part_materials(variants: dict, specs, ctx, slots,
         owner = next((n for n in names if name == n or name.startswith(n + '_')), name)
         spec = by_name.get(owner, {})
         origin = str(spec.get('base') or source)
-        # Своего VMT у синего «сделать командным» в игре нет - тогда VMT
-        # исходного, мод сам его не пишет - тот, что записан для строки
-        template = (game_source.find_original_vmt(source, ctx, slots)
+        # Своего VMT у синего «сделать командным» в игре нет - тогда VMT его
+        # красного (у синего золота - золота) или исходного, мод сам его не
+        # пишет - тот, что записан для строки
+        template = (game_source.find_vmt_or_red(source, ctx, slots)
                     or game_source.find_original_vmt(origin, ctx, slots)
                     or written.get(source.lower()))
         if not template or not os.path.exists(template):

@@ -56,18 +56,12 @@ def weapon_types(tf2_class: Optional[str] = None, lang: str = '') -> List[dict]:
     работать сам по себе: выбрать «Ближний бой» по всем классам - нормальное
     желание, и требовать сперва выбрать класс незачем
     """
-    from src.data.weapons import (
-        TF2_WEAPONS, WEAPON_SLOT_TYPES, get_weapon_type_name,
-    )
+    from src.data.weapons import WEAPON_SLOT_TYPES, get_weapon_type_name
 
     lang = _lang(lang)
-    if tf2_class:
-        have = TF2_WEAPONS.get(tf2_class, {})
-        keys = [k for k in WEAPON_SLOT_TYPES if have.get(k)]
-    else:
-        keys = [k for k in WEAPON_SLOT_TYPES
-                if any(cls.get(k) for cls in TF2_WEAPONS.values())]
-    return [{'key': k, 'name': get_weapon_type_name(k, lang)} for k in keys]
+    have = {item['type'] for item in _weapon_items(tf2_class or None, None, lang)}
+    return [{'key': k, 'name': get_weapon_type_name(k, lang)}
+            for k in WEAPON_SLOT_TYPES if k in have]
 
 
 def _weapon_items(tf2_class: Optional[str], weapon_type: Optional[str],
@@ -379,9 +373,9 @@ def controls_for(mode: str, key: str = '') -> Dict[str, object]:
         'hat_paints': kind.asks_game_paints,
         # «На персонаже»: шапка, надетое оружие и оружие в руках - на классе
         'wear': kind.worn_on_player or worn_only,
-        # Инструменты
-        'extract_model': model_like,
-        'extract_texture': model_like,
+        # Инструменты читают файлы игры, у мода из VPK их нет
+        'extract_model': model_like and not kind.is_mod,
+        'extract_texture': model_like and not kind.is_mod,
         # Превью
         # Модель подменять можно только там, где она есть: у крита и
         # эффектов смерти её нет вовсе, у неба - грани вместо неё.

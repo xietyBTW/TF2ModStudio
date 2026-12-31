@@ -25,6 +25,8 @@ class PackagingService:
     @staticmethod
     def create_vpk_file(ctx, filename: str, export_folder: str = "export", language: str = "en") -> str:
         """Создаёт VPK из ctx.vpkroot_dir и перемещает в export_folder/filename"""
+        from src.services.texture_build import ready_frames
+
         if not ctx.vpkroot_dir.exists():
             logger.warning(f"vpkroot_dir не существует: {ctx.vpkroot_dir}")
         elif logger.isEnabledFor(logging.DEBUG):
@@ -37,6 +39,7 @@ class PackagingService:
                 for file in files:
                     logger.debug(f"{'  ' * (level + 1)}{file}")
 
+        ready_frames.animate(ctx.vpkroot_dir / "materials")
         return PackagingService.pack_directory(
             vpkroot_dir=ctx.vpkroot_dir,
             filename=filename,
@@ -157,7 +160,12 @@ class PackagingService:
         """Ставит готовый архив на место прежнего. Прежний мод заменяем, только
         когда новый целиком лежит рядом: папка сборки бывает на другом диске, и
         копирование может оборваться"""
-        ensure_directory_exists(final_output.parent)
+        try:
+            ensure_directory_exists(final_output.parent)
+        except OSError as exc:
+            from src.data.translations import TRANSLATIONS
+            t = TRANSLATIONS.get(language, TRANSLATIONS['en'])
+            raise OSError(t['error_export_folder'].format(path=final_output.parent)) from exc
         ready = final_output.with_name(f"{final_output.name}.{uuid.uuid4().hex[:8]}.tmp")
         try:
             shutil.move(str(made), str(ready))

@@ -40,6 +40,7 @@ class VpkTextureBuilder:
     _write_shoulder_iso_materials = staticmethod(extra_materials.write_shoulder_iso_materials)
     _build_blu_row_textures = staticmethod(blu_rows.build_blu_row_textures)
     _build_secondary_textures = staticmethod(panel_extras.build_secondary_textures)
+    _follow_sheen_twins = staticmethod(extra_materials.follow_sheen_twins)
     _follow_shared_textures = staticmethod(extra_materials.follow_shared_textures)
 
     # Отдельные шаги, которыми пользуются другие сервисы и тесты

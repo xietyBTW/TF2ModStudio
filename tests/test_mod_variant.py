@@ -24,7 +24,39 @@ def test_mod_own_gold_vmt_is_kept_and_pointed_at_the_new_vtf(tmp_path):
         '"VertexLitGeneric"\n{\n\t$basetexture models/somewhere/else\n\t"$phong" "1"\n}\n')
     tex = mod_variant.missing_texture(tmp_path, INFO, [])
     assert tex['vmt_path'] == str(own / 'c_scattergun_gold.vmt')
-    assert '"models/mine/c_scattergun_gold"' in tex['vmt_text'] and '$phong' in tex['vmt_text']
+    mod_variant.write_vmt(tex)
+    text = (own / 'c_scattergun_gold.vmt').read_text(encoding='utf-8')
+    assert '"models/mine/c_scattergun_gold"' in text and '$phong' in text
+
+
+def _written(tmp_path, *args):
+    tex = mod_variant.missing_texture(tmp_path, INFO, [])
+    mod_variant.write_vmt(tex, *args)
+    return (tmp_path / 'materials' / INFO['folder'] / 'c_scattergun_gold.vmt').read_text(encoding='utf-8')
+
+
+def test_edited_gold_without_a_picture_keeps_the_game_texture(tmp_path):
+    edited = GAME_VMT.replace('env_cubemap', 'cubemaps/mine')
+    assert _written(tmp_path, edited, False) == edited
+
+
+def test_picture_does_not_override_the_texture_chosen_in_the_edit(tmp_path):
+    chosen = GAME_VMT.replace('c_scattergun_gold"', 'other"')
+    assert _written(tmp_path / 'a', chosen, True) == chosen
+    same = GAME_VMT.replace('env_cubemap', 'cubemaps/mine')
+    text = _written(tmp_path / 'b', same, True)
+    assert f'"{INFO["folder"]}/c_scattergun_gold"' in text and 'cubemaps/mine' in text
+
+
+def test_blue_gold_without_its_own_edit_follows_the_red_one(tmp_path):
+    name = 'c_scattergun_gold_blue'
+    blue = {**INFO, 'card': name, 'material': name, 'game_vmt': GAME_VMT.replace('_gold"', '_gold_blue"')}
+    red, blue = mod_variant.missing(tmp_path, {**INFO, 'blue': blue}, [])
+    edits = {'c_scattergun_gold': GAME_VMT.replace('}', '\t"$phong" "1"\n}')}
+    text = mod_variant.edited_text(blue, edits.get)
+    assert '"$phong" "1"' in text and 'c_scattergun_gold_blue"' in text
+    assert mod_variant.edited_text(blue, {**edits, name: 'mine'}.get) == 'mine'
+    assert mod_variant.edited_text(red, {}.get) is None
 
 
 def test_nothing_to_add_when_the_mod_has_its_gold(tmp_path):

@@ -24,9 +24,9 @@ from typing import Dict, List, Mapping, NamedTuple, Sequence, Tuple
 
 import numpy as np
 
-from src.services.arm_wear.arms import Body, Joint, Links, blend_links, row
+from src.services.arm_wear.arms import Body, Joint, Links, blend_links, halved, numbered
 from src.services.arm_wear.fit import Piece
-from src.services.arm_wear.surface import halve, sections, unit
+from src.services.arm_wear.surface import halve, sections, unit, wrapped
 from src.services.mdl_anims import MdlAnims
 
 _SHARES = (1 / 3, 2 / 3)
@@ -135,8 +135,7 @@ def _part(turn: np.ndarray, share: float) -> np.ndarray:
 
 
 def _twist(turn: np.ndarray, axis: np.ndarray) -> np.ndarray:
-    angle = 2 * np.arctan2(turn[:, 1:] @ axis, turn[:, 0])
-    return (angle + np.pi) % (2 * np.pi) - np.pi
+    return wrapped(2 * np.arctan2(turn[:, 1:] @ axis, turn[:, 0]))
 
 
 def _unwrapped(angle: np.ndarray) -> np.ndarray:
@@ -165,7 +164,7 @@ class Twist:
     """Кости скрутки в мешах рук. У чужой модели рук нужных костей может не быть"""
 
     def __init__(self, bones: Sequence[Helper], joints: Mapping[int, Joint]) -> None:
-        by_name = {joint.name.lower(): b for b, joint in joints.items()}
+        by_name = numbered(joints)
         self.bones = [h for h in bones if h.hand.lower() in by_name and h.parent.lower() in by_name]
         first = max(joints) + 1
         section = sections(joints)
@@ -198,8 +197,7 @@ class Twist:
             a, b, parent = halve(cut)
             position, uv, material = (position[a] + position[b]) / 2, (uv[a] + uv[b]) / 2, material[parent]
             normal = unit(normal[a] + normal[b])
-            links = [links[i] if i == j else blend_links([(links[i], 1.0), (links[j], 1.0)])
-                     for i, j in zip(a.tolist(), b.tolist())]
+            links = halved(links, a, b)
         return replace(piece, position=position, normal=normal, uv=uv, material=material,
                        links=[self._spread(own) for own in links])
 
@@ -237,11 +235,15 @@ class Twist:
 
     def join(self, body: Body) -> None:
         """Кости и новые веса в меш рук"""
+        # Угол повторяется в каждом треугольнике вокруг вершины
+        ready: Dict[tuple, Links] = {}
         for corner, links in enumerate(body.links):
-            fresh = self._spread(links)
-            if fresh is not links:
-                body.links[corner] = fresh
-                body.rows[corner] = row(body.position[corner], body.normal[corner], body.uv[corner], fresh)
+            own = tuple(links)
+            if own not in ready:
+                ready[own] = self._spread(links)
+            if ready[own] != links:
+                body.links[corner] = ready[own]
+                body.rows[corner] = ""
         nodes, skeleton = [], []
         for number, joint in self.joints.items():
             local = np.linalg.inv(body.joints[joint.parent].world) @ joint.world

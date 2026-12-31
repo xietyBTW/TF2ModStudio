@@ -1,16 +1,21 @@
 """Брелок так, как его выбрал человек: точка, подвес, подвеска, ручки
 
 Геометрии и физики здесь нет: из этого описания их строит `rig.build`, одно
-и то же для превью и для сборки. В работе брелок лежит словарём `to_dict`
+и то же для превью и для сборки. В работе брелок лежит словарём `to_dict`, а
+картинки, карты и VMT его карточек - там же, где у карточек оружия
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
-from dataclasses import asdict, dataclass, field
+import zlib
+from dataclasses import asdict, dataclass, field, replace
+from itertools import count
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.domain.preview.side_cards import CHARM_PREFIX
 from src.services import item_paint
 from src.services.charms import hangers, pendants
 
@@ -20,6 +25,8 @@ LENGTH_RANGE = (0.3, 20.0)
 SIZE_RANGE = (0.1, 3.0)
 OFFSET_RANGE = (-30.0, 30.0)
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+_ID = re.compile(r"^[0-9a-f]{6}$")
+_NAME = re.compile(r"[^a-z0-9_]+")
 
 
 @dataclass(frozen=True)
@@ -42,10 +49,34 @@ class Charm:
     #: Гизмо: сдвиг подвески от точки под цепочкой и её поворот (x, y, z, w)
     offset: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     rot: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
-    #: Свои картинки подвески-модели: материал модели -> файл
+    #: Свои картинки подвески-модели, пока им не нашлось карточек: материал -> файл
     textures: Dict[str, str] = field(default_factory=dict)
     paint: Tuple[str, ...] = ()             # краска шапки (RED, BLU), пусто - родной цвет
     visible: bool = True                    # скрытый не виден и в мод не идёт
+    id: str = ""                            # по нему зовутся карточки: место в списке меняется
+
+    @property
+    def hanger_card(self) -> str:
+        return f"{CHARM_PREFIX}{self.id}_hanger"
+
+    def pendant_card(self, material: str = "") -> str:
+        """Карточка материала подвески-модели, пусто - фигуры. Она же имя материала
+        в модели оружия, а studiomdl понимает не всякое. От хвоста карточки даёт её же.
+        На _blue кончаются только синие двойники (rig.build)"""
+        name = _NAME.sub("_", material.lower())
+        if name != material or len(name) > 41 or name.endswith("_blue"):
+            name = f"{name[:32]}_{zlib.crc32(material.encode()):08x}"
+        return self._pendant + name
+
+    @property
+    def _pendant(self) -> str:
+        look = f"m{zlib.crc32(self.model.lower().encode()):08x}_" if self.pendant == "model" else self.pendant
+        return f"{CHARM_PREFIX}{self.id}_{look}"
+
+    @property
+    def cards(self) -> Tuple[str, str]:
+        """Начала имён всех его карточек"""
+        return self.hanger_card, self._pendant
 
     def to_dict(self) -> dict:
         out = asdict(self)
@@ -90,11 +121,23 @@ def from_dict(raw: Any) -> Optional[Charm]:
         textures=_textures(raw.get("textures")) if model else {},
         paint=item_paint.colors(raw.get("paint")) if model.startswith("game:") else (),
         visible=raw.get("visible") is not False,
+        id=raw["id"] if isinstance(raw.get("id"), str) and _ID.match(raw["id"]) else "",
     )
 
 
 def load_all(raw: Any) -> List[Charm]:
-    return [c for c in map(from_dict, raw or ()) if c is not None]
+    """Брелки работы. Без номера бывают новые и из работ до карточек, им он выдаётся
+    один и тот же: отмена возвращает такую работу ещё раз"""
+    found = [c for c in map(from_dict, raw or ()) if c is not None]
+    taken, seen, out = {c.id for c in found}, set(), []
+    for c in found:
+        if not c.id or c.id in seen:
+            fresh = (hashlib.sha1(repr((k, c.anchor, c.model)).encode()).hexdigest()[:6] for k in count())
+            c = replace(c, id=next(i for i in fresh if i not in taken))
+            taken.add(c.id)
+        seen.add(c.id)
+        out.append(c)
+    return out
 
 
 def _textures(raw: Any) -> Dict[str, str]:

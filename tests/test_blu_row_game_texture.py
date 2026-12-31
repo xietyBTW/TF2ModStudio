@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.services import vmt_parse
+from src.services.build_context import TextureBuildContext
 from src.services.texture_build import blu_rows, game_source
 from src.services.vpk_texture_builder import VpkTextureBuilder
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
@@ -64,6 +65,46 @@ class BluGameTextureTests(unittest.TestCase):
     def test_other_texture_keeps_the_old_copy(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(build(d, "models/x/c_gun"), ("console/models/x/c_gun_blue", True))
+
+
+class BluAnimationTests(unittest.TestCase):
+    def test_moving_blue_moves_and_still_red_does_not_stop_it(self):
+        """GIF на синей карточке собирался кадрами, но без прокси стоял на первом"""
+        for red_row in (("c_gun",), ("c_gun_blue",)):
+            with self.subTest(red_row=red_row), tempfile.TemporaryDirectory() as d:
+                slots = _Slots(d)
+                slots.vmt_path.write_text(MAIN_VMT)
+                gif = Path(d) / "a.gif"
+                gif.write_bytes(b"GIF")
+                tex = TextureBuildContext(Path(d), (64, 64), "DXT5", [], {})
+
+                def render(_ctx, _img, target, _png):
+                    Path(target).write_bytes(b"VTF")
+                    return 12
+
+                with patch.object(TextureBuildContext, "render_user_image_vtf", render), \
+                        patch.object(game_source, "own_look", return_value=slots.vmt_path):
+                    VpkTextureBuilder._build_blu_row_textures(
+                        ["c_gun_blue"], {"red_row": list(red_row)}, "c_gun", "c_gun.vtf", None,
+                        slots, tex, lambda *_: str(gif), "c_gun", None, {})
+                self.assertIn('"animatedtextureframerate" "12"', slots.vmt("c_gun_blue").read_text())
+
+
+class BluFollowsTheChosenTextureTests(unittest.TestCase):
+    def test_made_blue_of_an_own_model_is_not_left_without_a_vmt(self):
+        """Своя модель без картинки: красный направлен в VMT на текстуру игры"""
+        from src.domain.preview.vmt_edits import VmtEdits
+        from src.services.edited_vmt_service import EditedVMTService
+        with tempfile.TemporaryDirectory() as d, EditedVMTService.use(VmtEdits()), \
+                patch.object(game_source, "find_original_vmt", return_value=None):
+            slots = _Slots(d)
+            slots.vmt_path.write_text(MAIN_VMT.replace("console/models/x/c_gun", "models/x/c_wrench"))
+            EditedVMTService.save_edited_vmt("c_gun", slots.vmt_path.read_text())
+            VpkTextureBuilder._build_blu_row_textures(
+                ["c_gun_blue"], {"red_row": ["c_gun"]}, "c_gun", "c_gun.vtf", None, slots, None,
+                lambda *_: None, "c_gun", None, {})
+            vmt = vmt_parse.parse(slots.vmt("c_gun_blue").read_text())
+        self.assertEqual(vmt.get("basetexture"), "models/x/c_wrench")
 
 
 class BluSourceTests(unittest.TestCase):

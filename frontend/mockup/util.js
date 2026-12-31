@@ -25,6 +25,17 @@ export function group(selector, itemSelector) {
   groupIn(document.querySelector(selector), itemSelector);
 }
 
+/** Кнопка нажата или нет, и на вид, и для чтения с экрана */
+export function press(b, on) {
+  b.classList.toggle('is-active', on);
+  b.setAttribute('aria-pressed', String(on));
+}
+
+/** Печатают ли в поле. Галке, списку, цвету и ползунку клавиши не нужны, а
+ * фокус после щелчка остаётся на них */
+export const typing = (node) => Boolean(node?.matches?.(
+  'textarea, input:is(:not([type]), [type="text"], [type="search"], [type="number"])'));
+
 //: Кавычки экранируем наравне со скобками: тот же текст уходит в атрибут
 //: title, и незакрытая кавычка ломала бы разметку зеркала
 export const escapeHtml = (text) => String(text).replace(/[&<>"']/g,

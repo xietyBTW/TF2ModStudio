@@ -11,7 +11,7 @@
 
 import * as api from './api.js';
 import { hatStyles, plural } from './util.js';
-import { showModLibrary, bindLibraryDrop } from './catalog-library.js';
+import { showModLibrary, filterLibrary, bindLibraryDrop } from './catalog-library.js';
 import { say } from './stage.js';
 import {
   root,
@@ -21,7 +21,7 @@ import {
   applyRightPanel,
   closeCat,
   freshenStage,
-  setStatus,
+  freshStatus,
   showTf2Path,
 } from './layout.js';
 import {
@@ -255,6 +255,9 @@ export let reloadSeq = 0;
 //: Номер перехода по разделам и категориям, по той же причине
 let navTurn = 0;
 
+//: {группа: подпись}: у пустой группы Python подписи не присылает
+const regionNames = {};
+
 export async function reload() {
   const seq = ++reloadSeq;
   // Косметика при первом открытии разбирает items_game целиком - это пара
@@ -281,8 +284,9 @@ export async function reload() {
     // Группы под текущим запросом и классом, выбранная остаётся, даже если
     // под ней пусто - иначе её не снять
     const regions = hats.regions.slice();
+    regions.forEach((r) => { regionNames[r.key] = r.name; });
     if (sel.region && !regions.some((r) => r.key === sel.region)) {
-      regions.push({ key: sel.region, name: sel.region, count: 0 });
+      regions.push({ key: sel.region, name: regionNames[sel.region], count: 0 });
     }
     fillFilters(els.fRegion, regions, sel.region, pickRegion);
     fillCollections(hats.collections);
@@ -337,6 +341,14 @@ addDrop(els.fFxCat, { label: 'Раздел' });
 addDrop(els.fCollection, { label: 'Коллекция', select: els.collection });
 addDrop(els.cat.closest('.catalog__cat'), { label: 'Файл', select: els.cat });
 addDrop(els.fHat, { label: 'Скрыть', multi: true });
+
+// Вкладок бывает больше ширины окна, а полосы прокрутки у ряда нет
+document.getElementById('ctabs').addEventListener('wheel', (e) => {
+  const row = e.currentTarget;
+  if (!e.deltaY || row.scrollWidth <= row.clientWidth) return;
+  e.preventDefault();
+  row.scrollLeft += e.deltaY;
+}, { passive: false });
 
 export async function pickRegion(key) {
   sel.region = key;
@@ -474,9 +486,7 @@ export async function pickSection(name) {
   catalog.classList.toggle('no-icons', это_частицы);
   catalog.classList.toggle('catalog--tree', это_частицы);
 
-  // Сборка VPK у частиц своя (ParticleEditorService.export_vpk) и ещё не
-  // подключена. Кнопка собрала бы текстуру ОРУЖИЯ - лучше честно погасить
-  setStatus('Готово', false);
+  freshStatus();
   applyToolsMenu(это_частицы);
 
   // Заголовок называет ВЫБРАННОЕ. Уходя из раздела, чужое имя надо убрать -
@@ -496,6 +506,7 @@ export async function pickSection(name) {
     if (mine !== navTurn) return;
     clearCovers(els.grid);
     plist.innerHTML = '';
+    document.getElementById('pexpert').innerHTML = '';
     pnote.hidden = false;
     setSystem('');
     // Вход в раздел - каталог эффектов по именам из игры, а не пустой
@@ -652,7 +663,8 @@ document.querySelector('.catalog__search').addEventListener('input', (e) => {
                                               : showParticleHome()), 150);
     return;
   }
-  searchTimer = setTimeout(reload, 250);
+  const library = sel.section === 'weapons' && sel.category === 'custom';
+  searchTimer = setTimeout(library ? filterLibrary : reload, 250);
 });
 
 /** Заполняет селектор категориями предметов (раздел частиц ставит туда PCF) */

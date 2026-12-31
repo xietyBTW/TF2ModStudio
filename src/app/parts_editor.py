@@ -72,12 +72,6 @@ class PartsEditor:
     #: пока браузер её грузит
     _KEEP_COMPOSITES = 4
 
-    #: Длинная сторона кадра анимации для вьювера: он держит все кадры
-    #: текстурами на видеокарте, 60 кадров 1024² - это 240 МБ.
-    #: ponytail: один размер на всех, ужимать до 512 - если слабые видеокарты
-    #: пожалуются
-    _ANIM_PREVIEW_SIZE = 1024
-
     def __init__(self, host: "AppSession") -> None:
         self._host = host
         #: Порядок появления склеек: старые ФАЙЛЫ чистим (`_drop_old_composites`)
@@ -114,13 +108,13 @@ class PartsEditor:
         дальше никто про это не думал
         """
         from src.data.item_kinds import kind_of
-        from src.domain.preview.side_cards import is_garland, is_wear
+        from src.domain.preview.side_cards import is_charm, is_garland, is_wear
 
         # Картинка, брошенная на модель, тоже ищет части
         if kind_of((self.preview.current_object or ('',))[0]).is_spy_mask:
             return {'error': 'Маску красят целиком'}
-        if is_garland(material):
-            return self._decor_parts_model(material)
+        if is_garland(material) or is_charm(material):
+            return self._side_parts_model(material)
         # Карточка части-материала: её геометрия - часть исходного материала, и
         # красят её там же (разбор на части о материалах частей не знает)
         material = self.preview.textures.part_cards.get(material, material)
@@ -205,33 +199,38 @@ class PartsEditor:
         known = [*t.material_names, *self.preview.misc_materials]
         return next((m for m in known if m.lower() == obj_mat.lower()), obj_mat)
 
-    def _decor_parts_model(self, material: str) -> Any:
-        """Части гирлянды: разбор её собственной модели, карточка = меш
-
-        Геометрия гирлянды - отдельный OBJ, и номера треугольников в нём свои;
-        вьювер присылает их по мешу гирлянды. Поэтому ни служебного ключа, ни
-        варианта здесь нет - имя меша и есть карточка
-        """
+    def _side_parts_model(self, material: str) -> Any:
+        """Части гирлянды или брелка. Их геометрия - отдельный OBJ, и номера
+        треугольников вьювер присылает по их мешу: имя меша и есть карточка"""
+        from src.domain.preview.side_cards import is_charm
         from src.services import mesh_parts_service
 
-        decor = self._host.decor.for_card(material)
-        if not decor or material not in decor.materials:
-            return {'error': 'Гирлянда не показана'}
-        model = mesh_parts_service.load(decor.obj_path, self.preview.part_cuts,
-                                        self.preview.part_regions)
+        obj = self._side_obj(material)
+        if not obj:
+            return {'error': 'Брелок не показан' if is_charm(material) else 'Гирлянда не показана'}
+        model = mesh_parts_service.load(obj, self.preview.part_cuts, self.preview.part_regions)
         if not model or material not in model.materials:
             return {'error': 'У этого материала нет геометрии'}
         return model, material, material
 
+    def _side_obj(self, card: str) -> str:
+        """Свой OBJ гирлянды и брелков, пусто - `card` в кадре нет"""
+        from src.domain.preview.side_cards import is_charm, is_garland
+
+        if is_charm(card):
+            return self._host.charms.parts_obj(card)
+        decor = self._host.decor.for_card(card) if is_garland(card) else None
+        return decor.obj_path if decor and card in decor.materials else ''
+
     def _parts_obj(self, obj_mat: str = '') -> str:
-        """OBJ, в котором лежит материал: у гирлянды - свой, у рук под одеждой -
-        голый"""
-        from src.domain.preview.side_cards import is_garland, is_wear
+        """OBJ, в котором лежит материал: у гирлянды и брелка - свой, у рук под
+        одеждой - голый"""
+        from src.domain.preview.side_cards import is_wear
         from src.services.arm_wear import numbers
 
-        decor = self._host.decor.for_card(obj_mat) if is_garland(obj_mat) else None
-        if decor:
-            return decor.obj_path
+        side = self._side_obj(obj_mat)
+        if side:
+            return side
         bare = None if is_wear(obj_mat) else numbers.beside(self._host._obj_path)
         return bare.obj if bare else self._host._obj_path
 
@@ -1705,7 +1704,7 @@ class PartsEditor:
         def run() -> None:
             out_dir = os.path.join(self._host._work_dir(), 'anim', str(seq))
             frames, fps = texture_compose_service.export_composite_frames(
-                base, layers, out_dir, self._ANIM_PREVIEW_SIZE, alive)
+                base, layers, out_dir, alive)
             if not frames or not alive():
                 return
             self._drop_old_animations(seq)
@@ -1812,14 +1811,16 @@ class PartsEditor:
 
         return vmt_tint.game_texture(self._baked.get(path, path)) if path else path
 
-    def bake(self, plan: Dict[str, Any], report) -> None:
-        """Печёт полные склейки по плану. Зовётся из воркера сборки"""
+    def bake(self, plan: Dict[str, Any], report, sizes: Optional[Dict[str, Any]] = None) -> None:
+        """Печёт полные склейки по плану. Зовётся из воркера сборки. `sizes` -
+        {путь склейки: размер в моде}"""
         from src.services import texture_compose_service
 
         for n, (base, layers, full) in enumerate(plan.values(), 1):
             report(-1, "Кадры гифок" if len(plan) == 1
                    else f"Кадры гифок: текстура {n} из {len(plan)}")
-            if not texture_compose_service.compose(base, layers, full):
+            if not texture_compose_service.compose(
+                    base, layers, full, mod_size=(sizes or {}).get(full)):
                 raise RuntimeError(f"Не удалось собрать анимацию частей: {full}")
 
     def drop_baked(self) -> None:

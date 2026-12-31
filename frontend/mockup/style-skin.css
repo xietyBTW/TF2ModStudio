@@ -1,4 +1,4 @@
-/* Панель кожи голых рук (arm-skin.js): та же палитра в кадре, что у частей,
+/* Меню кожи рук (arm-skin.js): та же палитра в кадре, что у частей,
    только шире - эскизы стоят по пять в ряд */
 #skinpanel .ptools__bar { max-height: calc(100% - 24px); }
 /* Панель вровень с колонкой значков, как у частей. Эскизы длиннее: что не влезло
@@ -10,14 +10,16 @@
 }
 #skinpanel .skin__col { pointer-events: none; }
 .skin__col::before { content: ''; flex: 0 9999 calc(50% - var(--bar-h, 0px) / 2); }
+/* Полоса прокрутки сужала эскизы, панель становилась ниже, и полоса уже не уходила */
 #skinpanel .ptools__opts {
   position: static; flex: 0 1 auto; min-height: 0; max-height: none; width: 232px;
+  scrollbar-gutter: stable; padding-right: 6px;
   pointer-events: auto;
 }
 #skinpanel .ptools__body { min-height: 0; overflow-y: auto; scrollbar-width: none; }
 #skinpanel .ptools__btn { flex: none; }
 #skinpanel .skin__group { display: flex; flex-direction: column; gap: 12px; }
-#skinpanel :is(.skin__group, .skin__block, .skin__tiles, .skin__tile, .skin__range, .skin__seg)[hidden] { display: none; }
+#skinpanel :is(.skin__group, .skin__block, .skin__tiles, .skin__tile, .skin__range, .skin__seg, .textbtn)[hidden] { display: none; }
 
 /* Кадр ждёт слой или вид кожи: первый раз они считаются секунду и больше */
 #skin-title.is-busy {
@@ -43,6 +45,29 @@
 .skin__range output { grid-area: 1 / 2; font: 11px var(--mono); color: var(--ink); }
 .skin__range input { grid-column: span 2; width: 100%; }
 
+.skin__picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.skin__picks .tag { position: relative; padding: 6px 0; letter-spacing: .08em; }
+/* Слой на руке уже есть */
+.skin__picks .is-used::after {
+  content: ''; position: absolute; right: 3px; top: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent);
+}
+.skin__go { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 0; border-color: var(--ink-soft); color: var(--ink); }
+.skin__go svg, .skin__pen svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
+.skin__go path { stroke-width: 2; }
+/* Кисть нужна реже случайного, поэтому свёрнута */
+.skin__pen {
+  display: flex; align-items: center; gap: 7px; padding: 12px 0 0;
+  border: 0; border-top: 1px solid var(--hairline); background: none; font: inherit; font-size: 12px; color: var(--ink-soft); cursor: pointer;
+}
+.skin__pen span { flex: 1; text-align: left; }
+.skin__pen:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ink); }
+.skin__pen[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+/* В «Слоях» ползунок в строку: панель ниже, и больше видно руку */
+[data-group="layers"] .skin__range { grid-template-columns: 62px 1fr 34px; align-items: center; }
+[data-group="layers"] .skin__range input { grid-column: auto; }
+[data-group="layers"] .skin__range output { grid-area: auto; text-align: right; }
+#skin-age output { grid-column: 1 / -1; }
+
 .skin__tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 #skin-placed { padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
 .skin__kind { grid-column: 1 / -1; font-size: 11px; color: var(--ink-mute); }
@@ -56,6 +81,9 @@
 .skin__tile img { display: block; width: 100%; height: 100%; }
 .skin__tile:hover, .skin__tile:focus-visible { border-color: var(--ink); }
 .skin__tile.is-active { outline: 2px solid var(--ink); outline-offset: 1px; }
+.skin__tile.is-under { position: relative; }
+.skin__tile.is-under img { opacity: .3; }
+.skin__tile.is-under svg { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; fill: none; stroke: #14141a; stroke-width: 1.4; }
 .skin__own { position: relative; display: grid; }
 .skin__own .cpanel__tilex { top: 2px; right: 2px; width: 16px; height: 16px; font-size: 12px; line-height: 1; }
 .skin__own:hover .cpanel__tilex { opacity: 1; }

@@ -388,7 +388,10 @@ class LabelTests(unittest.TestCase):
         self.assertEqual(_variant_label('C:/x/c_bottle_broken.smd', 'c_bottle'), 'разбитая')
         self.assertEqual(_variant_label('C:/x/caber_exploded_bodygroup.smd', 'c_caber'),
                          'после взрыва')
-        self.assertEqual(_variant_label('C:/x/caber_top_bodygroup.smd', 'c_caber'), 'caber_top')
+        self.assertEqual(_variant_label('C:/x/caber_top_bodygroup.smd', 'c_caber'), 'основной')
+        self.assertEqual(_variant_label('C:/x/chocolate_bite_bodygroup.smd', 'c_chocolate'),
+                         'надкушено')
+        self.assertEqual(_variant_label('C:/x/scope_bodygroup.smd', 'c_rifle'), 'scope')
         self.assertEqual(_variant_label(None, 'c_caber'), 'без части')
 
 

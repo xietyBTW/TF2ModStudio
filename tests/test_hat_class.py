@@ -4,11 +4,12 @@ import contextlib
 from types import SimpleNamespace
 
 from src.app import hat_class
+from src.domain.preview.session import PreviewSession
 
 
 def _host(**edits):
-    p = SimpleNamespace(weapon_key='scout.mdl', custom_smd_path=None, part_colors={},
-                        part_textures={}, part_materials={}, forget_parts_layout=lambda: None)
+    p = PreviewSession()
+    p.weapon_key = 'scout.mdl'
     for name, value in edits.items():
         setattr(p, name, value)
     return SimpleNamespace(

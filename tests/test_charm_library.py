@@ -90,19 +90,15 @@ def test_foreign_id_never_leaves_the_library(own, tmp_path):
     assert json.loads((outside / "meta.json").read_text()) == {"name": "x"}
 
 
-def test_own_picture_replaces_only_its_material_and_charm(own, tmp_path):
-    picture = tmp_path / "blue.png"
-    Image.new("RGB", (8, 8), "blue").save(picture)
+def test_same_model_on_two_charms_has_its_own_card_on_each(own):
     entry = library.add(str(own))
     loaded = pendants.load(entry["model"], 800)
-    name = loaded.groups[0][0]
-    plain = model.Charm(anchor=(0, 0, 0), pendant="model", model=entry["model"])
-    own_look = model.from_dict({**plain.to_dict(), "textures": {name: str(picture)}})
+    twins = model.load_all([model.Charm(anchor=(0, 0, 0), pendant="model", model=entry["model"],
+                                        model_name="gem").to_dict()] * 2)
     mount = rig.Mount("weapon_bone", pose.hang_rotation(pose.WORLD_DOWN))
-    built = rig.build([plain, own_look], [mount, mount], {0: loaded, 1: loaded})
-    images = {m.image for m in built.models.values()}
-    assert images == {str(picture)}
-    assert set(built.sources.values()) == {name} and len(built.sources) == 2
+    built = rig.build(twins, [mount, mount], {0: loaded, 1: loaded})
+    assert len(set(built.cards)) == 4
+    assert [label for label in built.labels.values() if label[1] == "gem"] == [(0, "gem"), (1, "gem")]
 
 
 def test_hidden_charm_keeps_its_number_but_not_its_bones():
@@ -117,8 +113,8 @@ def test_hidden_charm_keeps_its_number_but_not_its_bones():
 def test_bake_skips_hidden_charms(tmp_path):
     ctx = SimpleNamespace(vpkroot_dir=tmp_path)
     hidden = model.Charm(anchor=(0, 0, 0), visible=False).to_dict()
-    assert build.bake(ctx, [hidden], "no.qc", "c_knife", tf2_root="", misc_vpk="",
-                      bypass_prefix="console") == 0
+    request = SimpleNamespace(charms=[hidden])
+    assert build.bake(ctx, request, "no.qc", "c_knife", misc_vpk="", bypass_prefix="console") is None
 
 
 def test_clipping_is_told_only_for_a_charm_inside_the_weapon(plate):

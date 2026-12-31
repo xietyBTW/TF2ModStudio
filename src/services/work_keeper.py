@@ -95,6 +95,8 @@ def _write(session: PreviewSession, key: str, styles: Optional[Dict[int, dict]],
 def swap(session: PreviewSession, key: str, styles: Optional[Dict[int, dict]] = None,
          item: Optional[dict] = None) -> bool:
     """Правки сеанса меняются местами с отложенными. False - отложенных нет"""
+    if not (session.has_user_edits() or styles):
+        return False                 # пустое легло бы поверх записанной работы
     with work_store.lock:
         return (work_store.has_aside(key) and _write(session, key, styles, item, True)
                 and work_store.swap_aside(key))

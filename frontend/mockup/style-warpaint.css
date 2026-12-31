@@ -194,7 +194,7 @@
   outline: 1px solid var(--hairline); outline-offset: -1px;
 }
 .wpanel__tag { flex: none; font-family: var(--mono); font-size: 9.5px; letter-spacing: .06em; color: var(--ink-mute); }
-.wpanel__name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wpanel__name { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Английское название - по нему скин знают в сообществе и ищут */
 .wpanel__en {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -216,7 +216,8 @@
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 11.5px; color: var(--ink-mute);
 }
-.wpanel__wears { flex: none; display: grid; grid-template-columns: repeat(5, 34px); }
+/* В узкой панели клетки сжимаются: последняя уходила за край */
+.wpanel__wears { flex: 0 1 170px; min-width: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 34px)); }
 .wpanel__wear {
   padding: 5px 0;
   border: 1px solid var(--hairline-strong); margin-left: -1px;

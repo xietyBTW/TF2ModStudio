@@ -13,7 +13,10 @@ import { chooseImage } from '../util.js';
 import { contextMenu } from '../menu.js';
 import { stage, say, sayError, withParticles, particles } from '../stage.js';
 import { bindAlbum } from '../album.js';
-import { pSystem } from './state.js';
+import { pSystem, pcfNodes, setDiff } from './state.js';
+import { fillTree, setTitle } from './tree.js';
+import { syncHistory } from './playback.js';
+import { askLongGifs } from '../long-gifs.js';
 import { exportItems, runExport } from '../texture-export.js';
 
 // Текстуры эффекта в движке
@@ -63,11 +66,21 @@ export function setTexSize(px) {
 //: пересобрала текстуру сразу. Файлы живут до перезапуска страницы
 const lastFile = new Map();
 
+/** Ответ правки материалов: кадр, метки «изменено» и сводка под ним */
+export function takeMaterials(res) {
+  withParticles((w) => w.loadParticleData({ ...res, rootName: pSystem }));
+  ensureEffectMaterials();
+  setDiff(res.diff);
+  fillTree(pcfNodes, pSystem);
+  setTitle(pSystem);
+}
+
 /** Загружает картинку на диск и ставит её материалу */
 export async function applyTexture(material, file, sheet) {
   if (!file) return;
-  // Покадровая анимация: одна картинка вместо листа кадров остановит её
-  if (sheet) {
+  // Покадровая анимация: одна картинка вместо листа кадров остановит её.
+  // Гифка крутится сама
+  if (sheet && !/\.gif$/i.test(file.name)) {
     const yes = await ask({
       title: 'У текстуры покадровая анимация',
       text: 'Своя картинка встанет одним кадром, и анимация пропадёт.',
@@ -77,11 +90,14 @@ export async function applyTexture(material, file, sheet) {
   }
   say('Замена текстуры…');
   const path = await api.upload(file);
-  const res = await api.setParticleTexture(material, path, texSize);
+  let res = await api.setParticleTexture(material, path, texSize);
+  if (res.confirm_gifs) {
+    if (!await askLongGifs(res.confirm_gifs, 'Исправить и заменить')) { say(''); return; }
+    res = await api.setParticleTexture(material, path, texSize, true);
+  }
   if (res.error) { sayError(res.error); return; }
   lastFile.set(material, file);
-  withParticles((w) => w.loadParticleData({ ...res, rootName: pSystem }));
-  ensureEffectMaterials();
+  takeMaterials(res);
   await showParticleMaterials();
   say('');
 }
@@ -116,8 +132,7 @@ export async function materialMenu(e, mat) {
     if (!pickd) return;
     const res = await api.setParticleMaterialToGame(mat.name, pickd);
     if (res.error) { sayError(res.error); return; }
-    withParticles((w) => w.loadParticleData({ ...res, rootName: pSystem }));
-    ensureEffectMaterials();
+    takeMaterials(res);
     await showParticleMaterials();
     return;
   }
@@ -143,16 +158,14 @@ export async function materialMenu(e, mat) {
     if (!name || name === mat.name) return;
     const res = await api.renameParticleMaterial(mat.name, name);
     if (res.error) { sayError(res.error); return; }
-    withParticles((w) => w.loadParticleData({ ...res, rootName: pSystem }));
-    ensureEffectMaterials();
+    takeMaterials(res);
     await showParticleMaterials();
     return;
   }
   if (chosen === 'reset') {
     const res = await api.resetParticleTexture(mat.name);
     if (res.error) { sayError(res.error); return; }
-    withParticles((w) => w.loadParticleData({ ...res, rootName: pSystem }));
-    ensureEffectMaterials();
+    takeMaterials(res);
     await showParticleMaterials();
   }
 }
@@ -205,4 +218,6 @@ export async function showParticleMaterials() {
     stage.album.append(fig);
   }
   bindAlbum();
+  // Замена текстуры - шаг отмены, как и правка параметра
+  syncHistory();
 }

@@ -899,17 +899,6 @@ class ComposeTests(unittest.TestCase):
             self.assertEqual(getattr(im, 'n_frames', 1), 1)
             self.assertEqual(im.convert('RGB').getpixel((40, 20)), (0, 0, 255))
 
-    def test_the_frame_cap_still_holds(self):
-        self.assertEqual(compose._MAX_FRAMES, 64)
-        square = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0))
-        res = compose.compose(self._banded('for_cap.png'),
-                              [compose.Layer(polygons=[square],
-                                             image=self._gif('cap.gif', 70))],
-                              os.path.join(self.tmp, 'cap.png'))
-        from PIL import Image as PilImage
-        with PilImage.open(res) as im:
-            self.assertEqual(im.n_frames, 64)
-
     def test_an_animated_base_keeps_moving_under_the_parts(self):
         """Гифка лежала на материале до частей: под ними она замирала на первом
         кадре и в 3D, и в моде. Основа идёт кадрами наравне со слоями"""

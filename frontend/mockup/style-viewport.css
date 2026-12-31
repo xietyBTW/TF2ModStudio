@@ -126,3 +126,4 @@
 .viewport #fpbar { --reveal-from: translate(-50%, 4px); }
 /* Подпись событий кадра встаёт над полосой, а не под неё */
 .viewport:has(#fpbar:not([hidden])) .viewport__toast { bottom: 56px; }
+.viewport:has(#parts-hint:not(:empty)) .viewport__toast { bottom: 64px; }

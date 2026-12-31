@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+import filecmp
+import glob
 import json
 import os
 import shutil
@@ -73,8 +75,9 @@ def add(source: str) -> Optional[Path]:
     """
     Кладёт мод в библиотеку и отдаёт его новый путь
 
-    Файл, который УЖЕ лежит в библиотеке, не копируется второй раз: иначе
-    повторное открытие плодило бы `mod_1.vpk`, `mod_2.vpk` из одного и того же
+    Мод, который УЖЕ лежит в библиотеке, не копируется второй раз: иначе
+    повторное открытие плодило бы `mod_1.vpk`, `mod_2.vpk` из одного и того же.
+    Сверяется содержимое: со страницы файл приходит из временной папки
     """
     if not source or not os.path.isfile(source):
         return None
@@ -83,6 +86,9 @@ def add(source: str) -> Optional[Path]:
     folder = library_dir().resolve()
     if src.parent == folder:
         return src
+    for twin in folder.glob(f'{glob.escape(src.stem)}*{src.suffix}'):
+        if filecmp.cmp(src, twin, shallow=False):
+            return twin
 
     target = _free_name(src.name)
     # Под чужим именем, пока копируется: на полном диске в списке остался бы

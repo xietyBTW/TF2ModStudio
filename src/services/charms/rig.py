@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -51,30 +50,36 @@ class Rig:
     bones: List[Bone] = field(default_factory=list)
     mesh: meshes.Mesh = field(default_factory=meshes.Mesh)
     jiggles: List[Tuple[str, physics.Jiggle]] = field(default_factory=list)
-    #: материал -> (отделка, цвет): VMT пишет сборка, превью красит сам
+    #: материал -> (отделка, цвет): текстуру пишет сборка, превью красит сам
     materials: Dict[str, Tuple[str, str]] = field(default_factory=dict)
     #: материал подвески-модели -> pendants.Material (VMT игры или своя картинка)
     models: Dict[str, Any] = field(default_factory=dict)
     #: красный материал подвески -> синий, у подвески с цветами команд
     blue: Dict[str, str] = field(default_factory=dict)
-    #: материал подвески-модели в Rig -> как он зовётся в самой модели
-    sources: Dict[str, str] = field(default_factory=dict)
+    #: материал -> (номер брелка, как его назвать: модель, фигура или подвес)
+    labels: Dict[str, Tuple[int, str]] = field(default_factory=dict)
     parts: List[Part] = field(default_factory=list)
 
-
-def material_name(finish: str, color: str) -> str:
-    return f"tf2sg_charm_{finish}_{color.lstrip('#')}"
+    @property
+    def cards(self) -> List[str]:
+        """Красные материалы: у каждого своя карточка"""
+        return [name for name in (*self.materials, *self.models) if name not in self.blue.values()]
 
 
 def build(charms: Sequence[Charm], mounts: Sequence[Mount],
-          models: Optional[Dict[int, Any]] = None) -> Rig:
+          models: Optional[Dict[int, Any]] = None, apart: Collection[str] = ()) -> Rig:
     """`models` - номер брелка -> pendants.Pendant у подвесок-моделей; без
-    него такой брелок висит кубиком"""
+    него такой брелок висит кубиком. `apart` - материалы, у которых человек
+    положил командам разные картинки"""
     rig = Rig()
     for index, (charm, mount) in enumerate(zip(charms, mounts)):
         if not charm.visible:
             continue                # номер за ним остаётся: по нему брелок ищет панель
         _add_charm(rig, index, charm, mount, (models or {}).get(index))
+    for looks in (rig.materials, rig.models):
+        for name in looks.keys() & (set(apart) - rig.blue.keys()):
+            rig.blue[name] = f"{name}_blue"
+            looks[rig.blue[name]] = looks[name]
     return rig
 
 
@@ -98,7 +103,10 @@ def _add_charm(rig: Rig, index: int, charm: Charm, mount: Mount, model=None) -> 
     lengths = [link.length for link in links]
 
     finish = "cord" if charm.hanger == "cord" else "metal"
-    hanger_mat = _material(rig, finish, charm.hanger_color) if charm.hanger != "none" else ""
+    hanger_mat = charm.hanger_card
+    if charm.hanger != "none":
+        rig.materials[hanger_mat] = (finish, charm.hanger_color)
+        rig.labels[hanger_mat] = index, charm.hanger
     if charm.hanger == "cord":
         meshes.cord(rig.mesh, hanger_mat, worlds[:-1], names[:-1], worlds[-1])
     elif charm.hanger == "chain":
@@ -108,11 +116,13 @@ def _add_charm(rig: Rig, index: int, charm: Charm, mount: Mount, model=None) -> 
     links_end = [(names[-1], 1.0)]
     part = meshes.Mesh()
     if model is not None:
-        half = meshes.model_pendant(part, _model_materials(rig, charm, model), model, links_end)
+        half = meshes.model_pendant(part, _model_materials(rig, index, charm, model), model, links_end)
     else:
         shape = charm.pendant if charm.pendant != "model" else "cube"
-        meshes.pendant(part, _material(rig, "metal", charm.pendant_color), np.eye(4), 0.0,
-                       shape, 1.0, links_end)
+        figure = charm.pendant_card()
+        rig.materials[figure] = ("metal", charm.pendant_color)
+        rig.labels[figure] = index, shape
+        meshes.pendant(part, figure, np.eye(4), 0.0, shape, 1.0, links_end)
         half = 1.0
     base = np.array([0.0, 0.0, lengths[-1] + half * charm.size])
     local = placement(base + charm.offset, charm.rot, charm.size)
@@ -130,32 +140,19 @@ def placement(at, quat, size: float) -> np.ndarray:
     return out
 
 
-def _model_materials(rig: Rig, charm: Charm, model) -> Dict[str, str]:
-    """Материалы модели -> имена в Rig. Своя картинка человека важнее родной,
-    без текстуры и VMT - цвет подвески"""
-    look = (charm.model.lower(), sorted(charm.textures.items()), charm.pendant_color, charm.paint)
-    tag = hashlib.sha1(repr(look).encode("utf-8")).hexdigest()[:8]
+def _model_materials(rig: Rig, index: int, charm: Charm, model) -> Dict[str, str]:
+    """Материалы модели -> имена в Rig. Без текстуры и VMT - цвет подвески"""
     out = {}
-    for k, (name, _first, _count) in enumerate(model.groups):
+    for name, _first, _count in model.groups:
         found = model.materials.get(name)
-        own = charm.textures.get(name, "")
-        out[name] = f"tf2sg_charm_m{tag}_{k}"
-        rig.sources[out[name]] = name
-        if own:
-            # VMT игры сюда не годится: у красящихся шапок альфа текстуры -
-            # маска краски, и своя картинка ушла бы в цвет краски целиком
-            rig.models[out[name]] = pendants.Material(image=own, preview=own)
-        elif found is None or not (found.vmt or found.image):
-            rig.materials[out[name]] = ("metal", charm.pendant_color)
+        out[name] = card = charm.pendant_card(name)
+        parts = [charm.model_name, name if len(model.groups) > 1 or not charm.model_name else ""]
+        rig.labels[card] = index, " · ".join(filter(None, parts))
+        if found is None or not (found.vmt or found.image):
+            rig.materials[card] = ("metal", charm.pendant_color)
         else:
-            rig.models[out[name]] = found
+            rig.models[card] = found
             if found.blue:
-                rig.blue[out[name]] = twin = out[name] + "_blue"
+                rig.blue[card] = twin = f"{card}_blue"
                 rig.models[twin] = pendants.Material(vmt=found.blue, preview=found.blue_preview)
     return out
-
-
-def _material(rig: Rig, finish: str, color: str) -> str:
-    name = material_name(finish, color)
-    rig.materials[name] = (finish, color)
-    return name

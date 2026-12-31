@@ -86,7 +86,7 @@
 
 /* Шаги: полосы под наклоном, как под знаком заставки */
 .welcome__head { display: flex; align-items: center; gap: 18px; padding: 22px 30px 0; }
-.welcome__steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; flex: 1; }
+.welcome__steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; flex: 1; }
 .welcome__seg {
   position: relative;
   height: 3px;

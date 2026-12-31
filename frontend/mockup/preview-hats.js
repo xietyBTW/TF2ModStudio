@@ -22,6 +22,7 @@ export function hatModels(item, index) {
 //: Классы мультиклассовой шапки (у каждого своя модель). Для кого собирать,
 //: спрашивает сборка (build.js) - отдельная строка кнопок перегружала экран
 let hatClassList = [];
+let hatClassModels = {};
 
 //: Класс, чья модель в кадре
 let shownClass = '';
@@ -31,6 +32,7 @@ const classBtn = document.getElementById('hatclasspick');
 export function showHatClasses(item) {
   const models = (item && item.per_class) || {};
   hatClassList = Object.keys(models);
+  hatClassModels = models;
   // Другой стиль той же шапки открывается на том же классе
   if (!hatClassList.includes(shownClass)) shownClass = hatClassList[0] || '';
   // Модель одна на всех (значок) - выбирать нечего
@@ -41,8 +43,15 @@ export function showHatClasses(item) {
 /** Модель стиля или шапки для показанного класса */
 export const classModel = (models) => (models && (models[shownClass] || Object.values(models)[0]));
 
-/** Другая шапка - снова с первого класса */
-export function forgetHatClass() { shownClass = ''; }
+//: Для каких классов собирали эту шапку: следующая сборка предлагает их же,
+//: а не снова все девять
+export const builtFor = { classes: [] };
+
+/** Другая шапка - снова с первого класса и для всех */
+export function forgetHatClass() {
+  shownClass = '';
+  builtFor.classes = [];
+}
 
 classBtn.addEventListener('click', async (e) => {
   const name = await contextMenu(e, hatClassList.map((c) => ({ label: c, value: c })));
@@ -50,12 +59,19 @@ classBtn.addEventListener('click', async (e) => {
   say(`Загрузка модели: ${name}…`);
   const res = await api.setHatClass(name);
   if (res.error) { sayError(res.error); return; }
+  applyView(res);
+});
+
+/** Класс показанной модели: вернувшаяся работа открывается на том, где её делали */
+export function syncHatClass(model) {
+  if (!model || hatClassModels[shownClass] === model) return;
+  const name = hatClassList.find((c) => hatClassModels[c] === model);
+  if (!name) return;
   shownClass = name;
   classBtn.textContent = `${name} ▾`;
   // «На персонаже» откроется на нём же
   setTauntClass(name);
-  applyView(res);
-});
+}
 
 /** Классы показанной шапки, пусто - шапка не мультиклассовая */
 export function hatClasses() {
@@ -93,7 +109,6 @@ export function showHatStyles(item, active = 0) {
       const res = await api.loadPreview('hat', null, first, models, index,
                                         false, item.key, item.hat_id);
       if (res.error) { sayError(res.error); return; }
-      markEditedStyles(res.edited_styles);
       // На «На персонаже» сцену надо собрать заново: загрузка стиля её погасила
       // (session.load_preview -> taunt.stop), а без пересборки на персонаже
       // оставался последний кадр прежнего стиля. Модели нового стиля сеанс

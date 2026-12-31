@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Dict, Iterable, List, Sequence, Tuple
 
+from src.services import qc_skin_parser
+
 
 def archives(mod_vpk: str, textures_vpk: str, misc_vpk: str) -> List[str]:
     """Где искать файлы сцены. Мод - первым: так его видит игра"""
@@ -33,3 +35,22 @@ def resolve(resolver, groups: Iterable[Tuple[Sequence[str], Sequence[str]]]
                          in resolver.texture_map(left, list(cdmaterials)).items() if png})
         hints.update(resolver.render_map(left, list(cdmaterials)))
     return textures, hints
+
+
+def blue(resolver, names: Iterable[str], directories: Iterable[str]) -> Dict[str, str]:
+    """
+    {КРАСНЫЙ материал меша: синий png} у чужих моделей сцены
+
+    Меши названы по первой строке скинов, а картинку под этим именем вьювер
+    берёт любую. Пара известна из `$texturegroup` модели, откуда меш; без
+    синего файла материал остаётся красным, а не пустым
+    """
+    names, out = list(names), {}
+    for directory in directories:
+        model = qc_skin_parser.load_model(directory) if directory else None
+        pairs = model.team_map if model else {}
+        wanted = {n: pairs[n] for n in names if n not in out and pairs.get(n, n) != n}
+        if wanted:
+            found = resolver.texture_map(sorted(set(wanted.values())), list(model.cdmaterials))
+            out.update({red: found[name] for red, name in wanted.items() if found.get(name)})
+    return out

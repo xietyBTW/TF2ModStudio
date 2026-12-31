@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Callable, List, NamedTuple, Optional, Tuple
-from . import build_notes
+from . import build_notes, class_place
 from .build_context import BuildContext, MaterialSlots, TextureBuildContext
 from .build_request import BuildRequest
 from .build_service import BuildService
@@ -26,7 +26,7 @@ from src.data.weapons import SPECIAL_MODES
 from src.data.weapon_quirks import MATERIAL_ONLY_WEAPON_KEYS
 from src.data.translations import tr
 from src.data.item_kinds import kind_of
-from src.domain.preview.side_cards import is_decor, is_wear
+from src.domain.preview.side_cards import is_baked, is_decor
 from src.shared.logging_config import get_logger
 from src.shared.constants import DirectoryPaths, EXTRA_TEX_USE_GAME_ORIGINAL
 from src.shared.file_utils import ensure_directory_exists, copy_file_safe
@@ -50,6 +50,7 @@ class _ModelSource:
     материалов из QC до его патча (стадия 3)"""
     found_mdl_path: str
     replace_model_smd_path: Optional[str]
+    own_home_smd: str
     original_cdmaterials_path: str
     original_cdmaterials_paths: list
     texture_filename: str
@@ -549,6 +550,7 @@ class VPKService:
         # Папка обхода sv_pure для $cdmaterials (console\ или vgui\replay\thumbnails\)
         from src.shared.constants import bypass_prefix as _resolve_bypass_prefix
         bypass_prefix = _resolve_bypass_prefix(r.bypass_method, r.filename)
+        ctx.cancelled = is_cancelled
 
         # Стадия 1: инструменты и пути (TF2/Crowbar/studiomdl/кандидаты MDL)
         err, tools = VPKService._stage_locate_tools(
@@ -587,13 +589,15 @@ class VPKService:
             # путь (blu_row, генерация BLU, рекомпиляция) сработает как у
             # нативно-командного оружия
             apply_style_cells(qc_path, r.style_cells)
-            apply_force_team(r.force_team, r.mode, qc_path, weapon_key, ctx)
+            apply_force_team(r.force_team and not r.replace_keep_materials,
+                             r.mode, qc_path, weapon_key, ctx)
             plan = plan_materials(
                 qc_path, r.mode, weapon_key, ctx, src.texture_filename, r.image_path,
                 r.blu_image_path, r.panel_extra_textures or {}, r.panel_blu_textures,
                 r.isolate_shoulders, r.blu_mode, r.skin_build_data,
                 r.replace_keep_materials, r.custom_qc_text, src.original_cdmaterials_path,
                 bypass_prefix=bypass_prefix, misc_materials=r.misc_materials or [],
+                own_team=r.force_team,
             )
             # У часов первым в QC стоит материал рук, и папка до плана - его
             if plan.game_vmt_name != src.texture_filename:
@@ -613,7 +617,7 @@ class VPKService:
                 return _fail(declined, on_error=False)
 
             part_variants, part_specs = VPKService._stage_part_materials(
-                ctx, r, qc_path, weapon_key, src.replace_model_smd_path)
+                ctx, r, qc_path, weapon_key, src.replace_model_smd_path, tools.tf2_misc_vpk)
 
             if is_cancelled():
                 return cancelled_result(ctx)
@@ -662,8 +666,10 @@ class VPKService:
             if finish_bake:
                 finish_bake()
             # Последним: до этого стадии читают и копируют игровые VTF
-            from src.services.texture_build.game_links import link_to_game
+            from src.services.texture_build.game_links import link_to_game, unseen_pictures
             link_to_game(ctx.vpkroot_dir / "materials", ctx.game_textures)
+            for name in unseen_pictures(ctx.vpkroot_dir / "materials"):
+                ctx.warn(f"Картинки материала {name} в игре не будет: его VMT направлен на другую текстуру")
 
         except Exception as e:
             error_msg = str(e)
@@ -703,11 +709,13 @@ class VPKService:
             model_file_callback,
         )
 
+        own_home_smd = (class_place.home_smd(r.own_model_home, tf2_misc_vpk, str(ctx.temp_dir))
+                        if replace_model_smd_path else '')
         VpkModelPipeline._apply_model_replacement(
             ctx, qc_path, weapon_key, replace_model_smd_path,
             extra_model_callback, r.language, emit_sub,
             keep_user_materials=r.replace_keep_materials,
-            part_models=r.part_models,
+            part_models=r.part_models, own_home_smd=own_home_smd,
         )
 
         # Извлекаем путь из $cdmaterials в QC файле (до патчинга, потому что потом мы его изменим)
@@ -752,6 +760,7 @@ class VPKService:
         return None, _ModelSource(
             found_mdl_path=found_mdl_path,
             replace_model_smd_path=replace_model_smd_path,
+            own_home_smd=own_home_smd,
             original_cdmaterials_path=original_cdmaterials_path,
             original_cdmaterials_paths=original_cdmaterials_paths,
             texture_filename=texture_filename,
@@ -836,7 +845,7 @@ class VPKService:
 
     @staticmethod
     def _stage_part_materials(ctx, r: BuildRequest, qc_path: str, weapon_key: str,
-                              replace_model_smd_path) -> Tuple[dict, object]:
+                              replace_model_smd_path, tf2_misc_vpk: str) -> Tuple[dict, object]:
         """
         Части модели - своими материалами: их треугольники в SMD под новым
         именем и столбец в $texturegroup (src/services/part_materials.py).
@@ -859,6 +868,9 @@ class VPKService:
                     if _ref_smd else [])
                 if not _ref_smd:
                     ctx.warn('Свои материалы частей в мод не попали: модель не разобралась')
+            elif r.own_model_home and r.own_model_home != r.hat_mdl_path:
+                part_specs = class_place.part_specs(part_specs, r.own_model_home, tf2_misc_vpk,
+                                                    str(ctx.temp_dir), qc_path, ctx.warn)
             part_variants = _pm.apply_to_model(qc_path, part_specs, ctx.warn)
         return part_variants, part_specs
 
@@ -998,7 +1010,7 @@ class VPKService:
         # их зашитому пути, не по cdmaterials. Возвращает обработанные имена
         VpkTextureBuilder._build_secondary_textures(
             weapon_key, panel_extra_textures, ctx, slots, tex_ctx,
-            {m: v for m, v in (r.material_maps or {}).items() if not is_wear(m)}, texture_filename, image_path,
+            {m: v for m, v in (r.material_maps or {}).items() if not is_baked(m)}, texture_filename, image_path,
             plan.has_skins, plan.skin_build_data, _eff,
             part_variants=part_variants, part_specs=part_specs,
             # Синий у исходного материала части: в его строках у части
@@ -1011,6 +1023,11 @@ class VPKService:
             shoulders=[s for s in plan.shoulder_iso if s[0].startswith("vm_")],
             relief=r.relief,
         )
+        # Служебные материалы, которые в игре делят текстуру с собранным
+        # (руки хэви - с телом), смотрят на текстуру мода. До зеркал: им нужны
+        # уже готовые VMT
+        VpkTextureBuilder._follow_sheen_twins(ctx, slots)
+        VpkTextureBuilder._follow_shared_textures(ctx, slots)
         # Зеркальные VMT по оригинальному пути (руки / spy-watch и т.п.)
         # после карт материала: часы игра читает только оттуда.
         # Для all-class %s-шапок зеркало НЕ создаём (его заменила пер-классовая
@@ -1021,9 +1038,6 @@ class VPKService:
         # перебивал бы чужой мод на него
         VpkTextureBuilder._write_blacklisted_materials(
             plan.sleeves, panel_extra_textures, ctx, slots)
-        # Служебные материалы, которые в игре делят текстуру с собранным
-        # (руки хэви - с телом), смотрят на текстуру мода
-        VpkTextureBuilder._follow_shared_textures(ctx, slots)
         return image_path, vmt_to_delete
 
     @staticmethod
@@ -1083,6 +1097,7 @@ class VPKService:
                     style_cells=r.style_cells,
                     textures_vpk=tf2_textures_vpk,
                     strip_paints=_strips_paints(r),
+                    own_home_smd=src.own_home_smd,
                 )
 
         # Этап 3: доп. ИЗМЕНЁННЫЕ стили-модели шапки - каждый своей
@@ -1324,7 +1339,7 @@ class VPKService:
                 sp_size, sp_fmt, sp_flags, sp_opts = r.vtf_for('')
                 result = BuildService.build_special_mode_vpk(
                     ctx, mode, image_path, sp_size, sp_fmt, sp_flags, sp_opts,
-                    keep_temp_on_error, debug_mode, language, custom_vtf_path
+                    keep_temp_on_error, debug_mode, language, custom_vtf_path, tf2_root_dir
                 )
                 if not result[0]:
                     return result[0], result[1]

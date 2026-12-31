@@ -48,13 +48,6 @@ def charm_preview(index: int = 0, fields: Optional[Dict[str, object]] = None) ->
 
 
 @endpoint
-def charm_texture(index: int = 0, material: str = '', path: str = '') -> Dict[str, object]:
-    """Своя картинка на материал подвески-модели, пустой `path` - родная"""
-    from src.app.session import session
-    return session().charms.set_texture(int(index), material, path)
-
-
-@endpoint
 def charm_library() -> Dict[str, object]:
     """«Мои брелки»: свои модели, что уже выбирали"""
     from src.services.charms import library

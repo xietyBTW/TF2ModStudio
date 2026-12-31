@@ -134,9 +134,11 @@ class DecorEditor:
         return p.decor_wrapped.get(kind) or p.decor_models.get(kind) or ''
 
     def shapes(self) -> Dict[str, str]:
-        """{вид: своя геометрия} - чтобы после отмены понять, что сменилось"""
+        """{вид: своя геометрия} и вшитый вид под ключом 'baked' - чтобы после
+        отмены понять, что сменилось"""
         p = self._host.preview
-        return {kind: self.geometry(kind) for kind in {*p.decor_wrapped, *p.decor_models}}
+        return {'baked': self.baked(),
+                **{kind: self.geometry(kind) for kind in {*p.decor_wrapped, *p.decor_models}}}
 
     def mod_wears_garland(self) -> bool:
         """Мод из VPK, в модель которого гирлянду уже вшил его автор"""
@@ -269,7 +271,9 @@ class DecorEditor:
         """Показанная гирлянда сменила модель (отмена, сброс, возврат работы) -
         собрать её заново; `was` - shapes() до перемены"""
         kind = self.kind
-        if kind and was.get(kind, '') != self.geometry(kind):
+        if kind and was.get('baked') == kind and not self.baked():
+            self.set_festive('', lang)   # как «Снять гирлянду»
+        elif kind and was.get(kind, '') != self.geometry(kind):
             self.set_festive(kind, lang)
         self.show_baked(lang)
 
@@ -418,20 +422,16 @@ class DecorEditor:
         оружия: те переписываются каждой загрузкой модели - сменил состояние
         бутылки, и карточка гирлянды осталась бы пустой
         """
+        from src.domain.preview import side_cards
         from src.shared.constants import Team
+
+        materials = decor.materials if decor else {}
+        # Основа карточки - «все лампочки горят», а не первый кадр: в нём
+        # один цвет погашен, и кисть по нему дала бы тёмный цвет
+        red, blu = ({c: (m.get('lit') or {}).get(team) or m[team][0] for c, m in materials.items() if m[team]}
+                    for team in (Team.RED, Team.BLU))
         with self._host._lock:
-            p = self._host.preview
-            if decor is None:
-                p.decor_cards = []
-                p.textures.decor_stock = {}
-                return
-            p.decor_cards = list(decor.materials)
-            # Основа карточки - «все лампочки горят», а не первый кадр: в нём
-            # один цвет погашен, и кисть по нему дала бы тёмный цвет
-            p.textures.decor_stock = {
-                team: {c: (m.get('lit') or {}).get(team) or m[team][0]
-                       for c, m in decor.materials.items() if m[team]}
-                for team in (Team.RED, Team.BLU)}
+            side_cards.show(self._host.preview, side_cards.is_garland, materials, red, blu)
 
     def set_decor_fit(self, fit: Optional[dict] = None) -> Dict[str, Any]:
         """Подгонка показанной гирлянды под свою модель

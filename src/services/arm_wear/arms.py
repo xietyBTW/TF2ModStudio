@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Collection, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Collection, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, TypeVar
 
 import numpy as np
 
 from src.data.viewmodel_anims import ARMS_PROP_MATERIALS
 from src.services import smd_pose
 from src.services.arm_wear.surface import halve, islands, unit
+from src.shared.byte_lru import ByteLru
 
 
 Links = List[Tuple[int, float]]
 _MAX_LINKS = 3              # studiomdl берёт не больше трёх костей на вершину
+_ROW = "  %d " + "%.6f " * 8 + "%d "
+_T = TypeVar("_T")
+_ready = ByteLru(6)         # штук, а не байт: у класса их две, для рук и для вещей на них
 
 
 @dataclass(frozen=True)
@@ -33,11 +37,11 @@ class Alike(NamedTuple):
 @dataclass
 class Body:
     """Один SMD модели рук. Углы треугольников подряд, как в Garment"""
-    path: str
+    path: str                             # имя файла: оно у всех копий разборки одно
     head: str                             # всё до секции triangles
     joints: Dict[int, Joint]
     material: List[str]                   # по треугольникам
-    rows: List[str]                       # строка SMD каждого угла
+    rows: List[str]                       # строка SMD каждого угла, у поправленного пустая: соберёт её запись
     position: np.ndarray                  # (3T, 3)
     normal: np.ndarray                    # (3T, 3)
     uv: np.ndarray                        # (3T, 2)
@@ -48,6 +52,15 @@ class Body:
     bases: Mapping[str, str]              # {материал части: материал рук}
     alike: Dict[int, Alike] = field(default_factory=dict)      # {деталь (part): ...}, см. sleeve
     held: Collection[str] = ARMS_PROP_MATERIALS               # материалы того, что лежит в руке, строчные
+
+    def copy(self) -> "Body":
+        """Правится отдельно. Веса угла никто не меняет, их только заменяют"""
+        return replace(self, material=list(self.material), rows=list(self.rows), links=list(self.links), alike=dict(self.alike),
+                       position=self.position.copy(), normal=self.normal.copy(), uv=self.uv.copy())
+
+    def stamp(self) -> int:
+        return hash((self.path, self.head, *self.material, *self.given, *self.rows, *self.bases.items(), repr(self.alike),
+                     self.position.tobytes(), self.normal.tobytes(), self.uv.tobytes(), *sorted(self.held)))
 
     def prop(self) -> np.ndarray:
         """Треугольники ракеты в руке солдата и часов шпиона: они в этом же меше, но не рука"""
@@ -61,11 +74,11 @@ class Body:
     def move(self, corner: int, position: Sequence[float], links: Links) -> None:
         self.position[corner] = position
         self.links[corner] = links
-        self.rows[corner] = row(position, self.normal[corner], self.uv[corner], links)
+        self.rows[corner] = ""
 
     def wrap(self, corner: int, uv: Sequence[float]) -> None:
         self.uv[corner] = uv
-        self.rows[corner] = row(self.position[corner], self.normal[corner], uv, self.links[corner])
+        self.rows[corner] = ""
 
     def refine(self, wanted: Callable[[np.ndarray, np.ndarray], np.ndarray], passes: int = 3) -> None:
         """Делит пополам рёбра, на которые указал `wanted(начала, концы)`
@@ -89,22 +102,20 @@ class Body:
         position = (self.position[a] + self.position[b]) / 2
         normal = np.where(whole[:, None], self.normal[a], unit(self.normal[a] + self.normal[b]))
         uv = (self.uv[a] + self.uv[b]) / 2
-        # Середина ребра приходится на несколько углов
-        halves: Dict[Tuple[int, int], Tuple[str, Links]] = {}
-        rows, links = [], []
-        for corner, (i, j) in enumerate(zip(a.tolist(), b.tolist())):
-            if i == j:
-                rows.append(self.rows[i])
-                links.append(self.links[i])
-                continue
-            if (i, j) not in halves:
-                own = blend_links([(self.links[i], 1.0), (self.links[j], 1.0)])
-                halves[i, j] = row(position[corner], normal[corner], uv[corner], own), own
-            rows.append(halves[i, j][0])
-            links.append(halves[i, j][1])
-        self.position, self.normal, self.uv, self.rows, self.links = position, normal, uv, rows, links
+        self.rows = [self.rows[i] if own else "" for i, own in zip(a.tolist(), whole.tolist())]
+        self.position, self.normal, self.uv, self.links = position, normal, uv, halved(self.links, a, b)
         self.material = [self.material[t] for t in parent]
         self.part, self.origin = self.part[parent], self.origin[parent]
+
+
+def kept(what: tuple, bodies: Sequence[Body], make: Callable[[List[Body]], Tuple[List[Body], _T]]) -> Tuple[List[Body], _T]:
+    """`make(bodies)`: (руки, что к ним посчитано). Считается это секунды и от вещей не
+    зависит, поэтому последнее лежит готовым. `what` - от чего ещё зависит ответ"""
+    key = (*what, *(body.stamp() for body in bodies))
+    if (found := _ready.get(key)) is None:
+        found = make([body.copy() for body in bodies])
+        _ready.put(key, found, 1)
+    return [body.copy() for body in found[0]], found[1]
 
 
 def blend_links(pairs: Sequence[Tuple[Links, float]]) -> Links:
@@ -117,6 +128,29 @@ def blend_links(pairs: Sequence[Tuple[Links, float]]) -> Links:
     best = sorted(total.items(), key=lambda p: (-p[1], p[0]))[:_MAX_LINKS]
     whole = sum(w for _b, w in best)
     return [(b, w / whole) for b, w in best]
+
+
+def halved(links: Sequence[Links], a: np.ndarray, b: np.ndarray) -> List[Links]:
+    """Веса углов после surface.halve"""
+    out = [links[i] for i in a.tolist()]
+    # Середина ребра приходится на несколько углов
+    ready: Dict[Tuple[int, int], Links] = {}
+    cut = np.flatnonzero(a != b)
+    for c, i, j in zip(cut.tolist(), a[cut].tolist(), b[cut].tolist()):
+        if (i, j) not in ready:
+            ready[i, j] = blend_links([(links[i], 1.0), (links[j], 1.0)])
+        out[c] = ready[i, j]
+    return out
+
+
+def numbered(joints: Mapping[int, Joint]) -> Dict[str, int]:
+    """Номера костей по именам, имена строчные"""
+    return {j.name.lower(): b for b, j in joints.items()}
+
+
+def main_bones(links: Sequence[Links]) -> np.ndarray:
+    """(N,) за какую кость каждый угол держится сильнее всего"""
+    return np.array([max(own, key=lambda p: p[1])[0] for own in links], int)
 
 
 def dense(links: Sequence[Links], order: Sequence[int]) -> np.ndarray:
@@ -138,10 +172,11 @@ def sparse(weight: np.ndarray, order: Sequence[int]) -> List[Links]:
     return [[(int(order[b]), float(w)) for b, w in zip(bones, own) if w > 0] for bones, own in zip(best, part)]
 
 
-def row(position, normal, uv, links: Links) -> str:
-    """Угол треугольника строкой SMD"""
-    values = " ".join(f"{v:.6f}" for v in (*position, *normal, *uv))
-    return f"  {links[0][0]} {values} {len(links)} " + " ".join(f"{b} {w:.6f}" for b, w in links)
+def lines(mesh, corner: np.ndarray) -> List[str]:
+    """Углы `corner` строками SMD, `mesh` - Body или Piece"""
+    values = np.column_stack([mesh.position, mesh.normal, mesh.uv])[corner].tolist()
+    return [_ROW % (links[0][0], *own, len(links)) + " ".join([f"{b} {w:.6f}" for b, w in links])
+            for own, links in zip(values, (mesh.links[c] for c in corner.tolist()))]
 
 
 def read(path: str, bases: Optional[Mapping[str, str]] = None,
@@ -160,20 +195,23 @@ def read(path: str, bases: Optional[Mapping[str, str]] = None,
     numbers = [r.split() for r in rows]
     values = np.array([n[1:9] for n in numbers], float).reshape(-1, 8)
     bases = bases or {}
-    return Body(path=str(path), head="\n".join(lines[:at]) + "\n", joints=_joints(path),
+    return Body(path=Path(path).name, head="\n".join(lines[:at]) + "\n", joints=_joints(path),
                 material=[bases.get(m, m) for m in material], rows=rows, position=values[:, :3], normal=values[:, 3:6],
                 uv=values[:, 6:], links=[_links(n) for n in numbers],
                 part=islands(values[:, :3])[::3],
                 given=material, origin=np.arange(len(material)), bases=bases, held=held)
 
 
-def write(body: Body, keep: np.ndarray, extra: Sequence[str] = ()) -> None:
+def write(body: Body, path: str, keep: np.ndarray, extra: Sequence[str] = ()) -> None:
     """`keep` - какие треугольники оставить, `extra` - готовые блоки новых"""
-    out = [body.head, "triangles\n"]
+    out, rows = [body.head, "triangles\n"], list(body.rows)
+    fresh = np.flatnonzero(np.repeat(keep, 3) & np.array([not text for text in rows], bool))
+    for c, text in zip(fresh.tolist(), lines(body, fresh)):
+        rows[c] = text
     for t in np.flatnonzero(keep):
-        out.append("\n".join([body.named(t), *body.rows[3 * t:3 * t + 3]]) + "\n")
+        out.append("\n".join([body.named(t), *rows[3 * t:3 * t + 3]]) + "\n")
     out += [block + "\n" for block in extra]
-    Path(body.path).write_text("".join([*out, "end\n"]), encoding="utf-8")
+    Path(path).write_text("".join([*out, "end\n"]), encoding="utf-8")
 
 
 def _links(parts: Sequence[str]) -> Links:

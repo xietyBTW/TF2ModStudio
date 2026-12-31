@@ -12,12 +12,14 @@ from dataclasses import dataclass
 
 from . import build_notes
 from .model_build_service import ModelBuildService
+from .part_materials import model_name
 from .smd_service import SMDService
 from .vpk_model_pipeline import VpkModelPipeline
 from .texture_build import styles
 from src.data.item_kinds import kind_of
-from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
+from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
 from src.shared.logging_config import get_logger
+from src.shared.skin_rows import game_blue
 from src.shared.team_names import blue_name
 
 logger = get_logger(__name__)
@@ -59,7 +61,7 @@ def apply_shoulder_isolation(
 
     Returns:
         (shoulder_iso, image_path) - список [(new_name, orig_name,
-        source_path|None)] для записи материалов ниже и (возможно
+        source_path|vm_красного («Как красная»)|None)] для записи материалов ниже и (возможно
         перенаправленный) image_path главной текстуры
     """
     if not kind_of(mode).is_hands:
@@ -67,7 +69,9 @@ def apply_shoulder_isolation(
     ref_smd, shoulders = _shoulder_candidates(ctx, mode, qc_path, weapon_key, tg_structure)
     srcs = {s: _shoulder_source(s, panel_extra_textures or {}, orig_main_pre_restrict, image_path)
             for s in shoulders}
-    do_iso = bool(shoulders) and (isolate_shoulders or any(srcs.values()))
+    blu_panel = {k.lower(): v for k, v in (panel_blu_textures or {}).items()}
+    do_iso = bool(shoulders) and (isolate_shoulders or any(srcs.values())
+                                  or any(blu_panel.get(s.lower()) for s in shoulders))
     logger.info(
         f"[SHOULDER ISO] флаг={isolate_shoulders}, плечи={shoulders}, "
         f"источники={ {s: bool(p) for s, p in srcs.items()} }, изолируем={do_iso}"
@@ -85,14 +89,16 @@ def apply_shoulder_isolation(
     shoulder_iso = [(rename[s], s, srcs[s]) for s in shoulders]
     # Синие плечи: картинка своей карточки, у главных - главная синяя, иначе
     # оригинал {orig_blue} из игры
-    blu_panel = {k.lower(): v for k, v in (panel_blu_textures or {}).items()}
     blue_srcs = {s.lower(): blu_panel.get(s.lower()) for s in shoulders}
     if str(orig_main_pre_restrict).lower() in blue_srcs:
         blue_srcs[str(orig_main_pre_restrict).lower()] = (
             blue_srcs[str(orig_main_pre_restrict).lower()] or blu_image_path)
     for vm_blue, orig_blue, red in blue_iso:
         src = blue_srcs.get(red)
-        if src == EXTRA_TEX_USE_GAME_ORIGINAL or not os.path.isfile(str(src)):
+        if src == EXTRA_TEX_USE_MAIN:
+            # Красные плечи пишутся раньше синих, берётся их готовая текстура
+            src = next(rename[s] for s in shoulders if s.lower() == red)
+        elif src == EXTRA_TEX_USE_GAME_ORIGINAL or not os.path.isfile(str(src)):
             src = None
         shoulder_iso.append((vm_blue, orig_blue, src))
     if blue_iso:
@@ -305,6 +311,8 @@ def apply_force_team(force_team, mode, qc_path, weapon_key, ctx) -> None:
             _ref = (None if _kind.model_by_path
                     else smd_service.find_reference_smd(str(ctx.decompile_dir), weapon_key))
             _mesh = SMDService.ordered_unique_materials(_ref) if _ref else []
+            # Стрела лука - отдельный меш, а карточка с синей стороной у неё есть
+            _mesh += _other_meshes(ctx, qc_path, weapon_key)
             _rows = _qsp.parse_texturegroup_rows(qc_path)
             _new = _qsp.force_team_rows(_rows, [m for m in _mesh if _ed(m)])
             if _new is None:
@@ -342,7 +350,7 @@ def plan_materials(
     qc_path, mode, weapon_key, ctx, texture_filename, image_path, blu_image_path,
     panel_extra_textures, panel_blu_textures, isolate_shoulders, blu_mode,
     skin_build_data, replace_keep_materials, custom_qc_text, original_cdmaterials_path,
-    bypass_prefix: str = "console", misc_materials=None,
+    bypass_prefix: str = "console", misc_materials=None, own_team: bool = False,
 ) -> MaterialPlan:
     """
     Анализирует $texturegroup и решает, какие материалы строить: BLU-строка,
@@ -446,11 +454,21 @@ def plan_materials(
     # затем лишь переставим $basetexture на материал модели
     game_vmt_name = texture_filename
 
+    team_rows = []
     if replace_keep_materials:
-        texture_filename, skin_build_data = _align_to_smd_materials(
+        texture_filename, skin_build_data, extra_materials = _align_to_smd_materials(
             ctx, qc_path, weapon_key, texture_filename, skin_build_data, has_skins)
+        team_rows = (_own_team_rows(qc_path, [texture_filename, *extra_materials],
+                                    skin_build_data, blacklisted_extra) if own_team else [])
+        if team_rows:
+            blu_row, blu_is_team = team_rows[1], True
+            tg_structure = {**tg_structure, 'red_row': team_rows[0], 'blu_row': blu_row,
+                            'all_rows': team_rows}
+        else:
+            pictured = {model_name(m) for m in panel_extra_textures}
+            extra_materials = [m for m in extra_materials if m.lower() not in pictured]
     tg_block = _write_custom_texturegroup(
-        qc_path, has_skins, replace_keep_materials, skin_build_data)
+        qc_path, has_skins, replace_keep_materials, skin_build_data, team_rows)
     if replace_keep_materials and custom_qc_text and custom_qc_text.strip():
         _apply_custom_qc_text(ctx, qc_path, weapon_key, custom_qc_text, tg_block)
     return MaterialPlan(
@@ -464,17 +482,13 @@ def plan_materials(
 
 def _other_meshes(ctx, qc_path, weapon_key) -> list:
     """Материалы остальных мешей модели, кроме главного"""
-    from src.services.mdl_mesh import _qc_studios
+    from src.services.mdl_mesh import qc_materials
 
     main = VpkModelPipeline._find_decompiled_reference_smd(qc_path, weapon_key, ctx.decompile_dir)
     if not main:
         return []
     own = {m.lower() for m in SMDService.ordered_unique_materials(main)}
-    folder = os.path.dirname(qc_path)
-    with open(qc_path, encoding='utf-8', errors='replace') as f:
-        meshes = [os.path.join(folder, name.replace('\\', os.sep)) for name in _qc_studios(f.read()) if name]
-    used = [m for mesh in meshes for m in SMDService.ordered_unique_materials(mesh)]
-    return [m for m in dict.fromkeys(used) if m.lower() not in own]
+    return [m for m in qc_materials(qc_path) if m.lower() not in own]
 
 
 def _restrict_to_own(weapon_key, texture_filename, extra_materials, blu_row, tg_structure):
@@ -582,14 +596,14 @@ def _align_to_smd_materials(ctx, qc_path, weapon_key, texture_filename, skin_bui
     (фиолетовая). Картинки скинов мапим по индексу
 
     Returns:
-        (texture_filename, skin_build_data)
+        (texture_filename, skin_build_data, остальные материалы модели)
     """
     ref_smd = VpkModelPipeline._find_decompiled_reference_smd(
         qc_path, weapon_key, ctx.decompile_dir
     )
     smd_mats = SMDService.ordered_unique_materials(ref_smd) if ref_smd else []
     if not smd_mats:
-        return texture_filename, skin_build_data
+        return texture_filename, skin_build_data, []
     logger.info(f"[SKIN BUILD] материалы SMD (истина): {smd_mats}")
     if has_skins:
         skin_build_data = styles.remap_skin_data_to_smd(skin_build_data, smd_mats)
@@ -599,11 +613,60 @@ def _align_to_smd_materials(ctx, qc_path, weapon_key, texture_filename, skin_bui
             f"{texture_filename!r} → {smd_mats[0]!r} (материал SMD)"
         )
         texture_filename = smd_mats[0]
-    return texture_filename, skin_build_data
+    return texture_filename, skin_build_data, smd_mats[1:]
 
 
-def _write_custom_texturegroup(qc_path, has_skins, replace_keep_materials, skin_build_data) -> str:
+def _own_team_rows(qc_path, mats, skin_build_data, left=()) -> list:
+    """
+    «Сделать командным» у модели со своими материалами: строки её таблицы скинов
+
+    Игра берёт скины парой (qc_skin_parser.team_pairs_free), поэтому строк
+    столько же, сколько у игровой модели: иначе синий ботокиллер остался бы
+    красным. Стиль человек кладёт один на обе команды
+
+    left - материалы частей, оставленных игровыми (шланг лечебной пушки): у
+    синих они свои, как в игре
+
+    Returns:
+        [] - вторая строка игровой модели занята стилем, команду не дописать
+    """
+    from src.data.material_filter import is_editable_material, is_hidden_at_build
+    from src.services import qc_skin_parser
+
+    layout = qc_skin_parser.parse_skin_layout(qc_path)
+    game = qc_skin_parser.team_material_map(layout)
+    if not game and not qc_skin_parser.team_pairs_free(layout.all_rows):
+        build_notes.warn(_NOT_TEAM)
+        return []
+    mats = [*mats, *(m for m in left if game_blue(game, m))]
+    blue, taken = {}, {m.lower() for m in mats}
+    for mat in mats:
+        name = game_blue(game, mat) or f'{mat}_blue'
+        if not is_editable_material(name) or is_hidden_at_build(name):
+            continue
+        # Золото и занятое имя сборка синих не пишет: вышел бы чужой материал
+        if name.lower() in taken or qc_skin_parser.is_australium(name, [mats]):
+            build_notes.warn(f'Материал {mat} останется одним на обе команды')
+            continue
+        blue[mat] = name
+        taken.add(name.lower())
+    own = (skin_build_data or {}).get('tg_overrides') or {}
+    count = max(len(layout.all_rows), 2, *(row + 1 for row in own))
+    rows = []
+    for row in range(count + count % 2):
+        style = {**own.get(row - row % 2, {}), **own.get(row, {})}
+        rows.append([style.get(m) or (blue.get(m, m) if row % 2 else m) for m in mats])
+    logger.info(f"[FORCE TEAM] своя модель: {rows}")
+    return rows
+
+
+def _write_custom_texturegroup(qc_path, has_skins, replace_keep_materials, skin_build_data,
+                               team_rows=()) -> str:
     """$texturegroup кастомной модели. Возвращает вписанный блок ('' - нет)"""
+    if team_rows:
+        tg_block = ModelBuildService.generate_renamed_texturegroup(team_rows, {})
+        ModelBuildService.replace_texturegroup_in_qc(qc_path, tg_block)
+        return tg_block
     if has_skins:
         # Свои стили: генерируем группу (имена выровнены по SMD)
         tg_block = ModelBuildService.generate_texturegroup_block(

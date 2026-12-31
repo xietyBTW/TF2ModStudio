@@ -28,6 +28,7 @@ from src.app.charms_editor import CharmsEditor
 from src.app.build_editor import BuildEditor
 from src.app.custom_model_editor import CustomModelEditor
 from src.app.decor_editor import DecorEditor
+from src.app import hat_class
 from src.app.edit_history import EditHistory
 from src.app.materials_editor import MaterialsEditor
 from src.app.paintkit_editor import PaintkitEditor
@@ -60,6 +61,10 @@ _VARIANT_WORDS = (
     ('exploded', 'после взрыва'),
     ('broken', 'разбитая'),
     ('blank', 'без части'),
+    ('whole', 'целиком'),
+    ('bite', 'надкушено'),
+    ('caber_top', 'основной'),
+    ('hose', 'шланг'),
 )
 
 
@@ -542,10 +547,17 @@ class AppSession:
             if row != hat_skins.start_row(self.preview.worn_item):
                 self.preview.weapon_key = None
             self.preview.worn_item = worn
-            self.preview.begin_item(weapon_key, mode)
+            moved = self.preview.begin_item(weapon_key, mode)
+            # Тот же предмет открыли ещё раз: своя модель остаётся на нём, как
+            # и картинки. У стилей шапки правки свои (_hat_styles)
+            again = not (moved or restore or (kind.styles_are_models and style is not None))
+            kept = self.preview.user_edits() if again and self.preview.custom_smd_path else None
             # begin_game_model гасит custom_vpk_mode - мод перестаёт быть
             # источником сборки, и его путь тоже надо забыть
             self.preview.begin_game_model()
+            if kept:
+                self.preview.forget_user_edits()
+                self.preview.apply_user_edits(kept)
             # И OBJ прошлого предмета: по нему считаются части, и оставленный
             # путь означал бы, что «разделить на части» разберёт ПРЕДЫДУЩУЮ
             # модель, пока новая ещё грузится. У скайбокса и спрея модели нет
@@ -569,6 +581,8 @@ class AppSession:
         # Показанный стиль снимком не держим: его правда - живые правки, а
         # снимок остаётся от прошлого ухода и вернул бы старое поверх нового
         self._hat_styles.pop(self._hat_style, None)
+        if hat_class.to_edits_model(self):
+            weapon_key = self.preview.weapon_key
         self._edits_reset()
 
         logger.info(f"load_preview: mode={mode!r} key={weapon_key!r}")
@@ -585,10 +599,7 @@ class AppSession:
                               start_skin=0 if kind.styles_are_models else int(style or 0))
         self._mode = mode
         self.decor.show_baked(lang)
-        return {'started': True, 'mode': mode, 'weapon_key': weapon_key,
-                # Какие стили уже правлены: страница ставит на них метку, иначе
-                # про правку соседнего стиля вспоминают только в игре
-                'edited_styles': sorted(self._hat_styles)}
+        return {'started': True, 'mode': mode, 'weapon_key': weapon_key}
 
     def _remember_hat_style(self, style: Optional[int], hat: str = '') -> None:
         """
@@ -646,6 +657,7 @@ class AppSession:
                 # Пустой выбор - «все», как у основной модели (_hat_models_for)
                 'mdl_paths': picked or list(models.values()),
                 'replace_smd': edits.get('custom_smd_path'),
+                'home_model': edits.get('edits_model') or '',
                 'keep_materials': bool(edits.get('custom_keep_materials')),
                 'image_path': snap.get('image_path'),
                 # Правки VMT общие на шапку: есть ли среди них материал этого
@@ -816,7 +828,9 @@ class AppSession:
         # текстуры у одного оружия те же, и пересобирать их ради выбора
         # анимации значит каждый раз заново распаковывать текстуры
         # Свои модели и выбранное состояние - только у игровой модели оружия
-        states = {} if custom_smd else self.states.fp_args()
+        states = self.states.fp_args()
+        if custom_smd:
+            states = {'state_specs': states['state_specs']}
         if not full and self.viewmodel.shows(key, mode, decor_smd, states):
             self.viewmodel.load_clip(key, mode, paths['misc_vpk'],
                                      paths['textures_vpk'], paths['root'],
@@ -855,6 +869,7 @@ class AppSession:
         self.taunt.stop()
         with self._lock:
             self.preview.scene_extra_textures = {}
+            self.preview.scene_actor_blu = {}
             self.preview.scene_item_materials = []
             # ...но у праздничного оружия подложка есть и у ОБЫЧНОЙ модели:
             # пушка-носитель под гирляндой. Поля под неё общие с видом от
@@ -937,7 +952,9 @@ class AppSession:
                              lang=lang, hidden_bodygroups=self._hat_hides(item), item=item,
                              # Своя модель - та же, что уйдёт в мод
                              custom_smd=self.preview.custom_smd_path or '',
-                             custom_keep=bool(self.preview.custom_keep_materials))
+                             custom_keep=bool(self.preview.custom_keep_materials),
+                             part_specs=self.states.fp_args()['state_specs'],
+                             home_model=self.preview.weapon_key)
         return {'started': True}
 
     def _hat_catalog_item(self, tf2_root: str, lang: str, keys=None):
@@ -1137,7 +1154,8 @@ class AppSession:
         from src.domain.preview.model_key import model_key_for
 
         mode = getattr(self, '_mode', '')
-        key = model_key_for(mode)
+        # У шапки ключ свой на каждую вещь и из режима не выводится
+        key = self.preview.weapon_key or model_key_for(mode)
         if not key:
             return {'error': 'Для этого режима модели нет'}
 
@@ -1231,6 +1249,9 @@ class AppSession:
         self._forget_hat()
         with self._lock:
             self.preview.forget_user_edits()
+            # С ключом прошлого предмета его повторное открытие считалось бы
+            # перезагрузкой, и правки мода остались бы на нём
+            self.preview.begin_item('', 'custom')
             # Показанный мод - это и есть предмет: приложение так же переключает
             # категорию на «Кастомный мод» и ставит режим 'custom'. Опознаётся
             # он файлом в библиотеке - по нему и находится работа
@@ -1387,7 +1408,7 @@ class AppSession:
         with self._lock:
             was_smd, obj, was_fit = p.custom_smd_path, p.custom_obj_path, p.custom_fit
             was_pano = p.textures.skybox_pano()
-            was_decor = self.decor.shapes()
+            was_decor, was_mesh = self.decor.shapes(), self._scene_mesh()
             was_parts, was_wear = (dict(p.part_models), self.arms.shape()), list(p.arm_wear)
             painted = set(p.part_textures) | set(p.part_colors)
             p.forget_user_edits()
@@ -1397,6 +1418,7 @@ class AppSession:
             if to_game:
                 p.begin_game_model()
             p.apply_user_edits(snap)
+            other_class = hat_class.to_edits_model(self)
             painted |= set(p.part_textures) | set(p.part_colors)
             # OBJ своей модели живёт один запуск - не терять, пока SMD тот же
             if p.custom_smd_path == was_smd:
@@ -1425,7 +1447,8 @@ class AppSession:
 
         # Своя модель снаряда сменилась - кадр игровой модели заново (своя
         # модель оружия и переход к игровой собирают его сами, ниже)
-        shell_moved = (p.part_models, self.arms.shape()) != was_parts and not to_game and not p.custom_smd_path
+        shell_moved = ((p.part_models, self.arms.shape()) != was_parts or other_class) \
+            and not to_game and not p.custom_smd_path
         # Склейки частей: старые файлы уже могли уйти с диска (см.
         # `_drop_old_composites`), а без части - вернуть материалу основу.
         # Сменился снаряд - мазки снимка лежат на треугольниках ЕГО снаряда, а
@@ -1455,7 +1478,13 @@ class AppSession:
             if self.history.pos == pos:
                 self.history.refresh(pos, self._edit_snapshot())
         self._autosave()
-        return {**self.view_state(), **self.edit_history()}
+        return {**self.view_state(), **self.edit_history(),
+                'scene_changed': self._scene_mesh() != was_mesh}
+
+    def _scene_mesh(self) -> tuple:
+        """Из чего собрана геометрия сцен: сменилось - сцену собирать заново"""
+        p = self.preview
+        return (p.custom_smd_path, p.custom_keep_materials, p.custom_fit, self.states.fp_args())
 
     def _recompose_after_undo(self, slots, pos: int) -> None:
         """Склейки частей шага `pos` по приехавшей модели его снаряда, снимок
@@ -1553,9 +1582,10 @@ class AppSession:
         from src.services import vmt_tint
 
         out: Dict[str, str] = {}
-        for path, (_spec, raw) in risks.items():
+        for i, (path, (_spec, raw)) in enumerate(risks.items()):
+            # Номер: у RED и BLU бывают разные файлы с одним именем
             stem = os.path.splitext(os.path.basename(path))[0]
-            dst = os.path.join(self._work_dir(), f'{stem}_tint_{how}.png')
+            dst = os.path.join(self._work_dir(), f'{stem}_tint_{how}_{i}.png')
             mask = raw if how == 'mask' and os.path.isfile(raw) else None
             if vmt_tint.with_mask(path, dst, mask):
                 out[path] = dst
@@ -1616,6 +1646,7 @@ class AppSession:
         целиком. Правила разрешения при этом остаются в домене
         """
         from src.data.skyboxes import SKY_PANO_KEY, SKYBOX_MODE
+        from src.services import vmt_tint
 
         self.works.missing_files()
         t = self.preview.textures
@@ -1626,6 +1657,10 @@ class AppSession:
 
         return {
             'item': self._item_turn,
+            'hat_model': self.preview.weapon_key if self._hat_models else '',
+            # Какие стили уже правлены: страница ставит на них метку, иначе
+            # про правку соседнего стиля вспоминают только в игре
+            'edited_styles': sorted(self._hat_styles),
             'textures': shown,
             'stamps': _stamps(shown, scene),
             # Анимированные материалы: кадры для вьювера, сам он ни гифку, ни
@@ -1654,6 +1689,7 @@ class AppSession:
             'card_scene': {c: self.preview.scene_names(c)
                            for c in [*self.preview.textures.material_names, *self.arms.cards]},
             'paint': self._paint,
+            'paintable': any(vmt_tint.paintable(t.game_base(m)) for m in t.material_names),
             # Только то, что в кадре: у состояний модели свои материалы
             'materials': self.states.album(self.preview.card_materials()),
             'single_name': material_cards.single_name(self.preview),
@@ -1711,7 +1747,7 @@ class AppSession:
             'bodygroups': self.bodygroups(),
             # Свой материал состояния из OBJ/GLB: карточка подписана состоянием
             'state_cards': self.states.card_labels(),
-            'wear_cards': self.arms.cards,
+            'wear_cards': self.arms.cards, **self.charms.view(),
             'state_fit': self.states.shown_fit(),
             # Праздничная версия: какие гирлянды есть и какая включена
             'festive_options': self.decor.festive_options(),
@@ -1755,12 +1791,10 @@ class AppSession:
     def force_team(self, on: bool = True) -> Dict[str, Any]:
         """Включает «сделать командным» (сборка синтезирует BLU-строку) или
         убирает его - кнопка рядом, случайное нажатие откатывается сразу"""
-        from src.domain.preview import team_colors
         with self._lock:
-            if on:
-                self.preview.enable_force_team()
-            else:
-                team_colors.remove(self.preview.textures)
+            if not on:
+                self.materials.drop_made_blue()
+            self.preview.set_force_team(bool(on))
         self._autosave()
         return self.view_state()
 

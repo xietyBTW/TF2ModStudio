@@ -94,13 +94,59 @@ class ApplyMaterialExtrasTests(unittest.TestCase):
         from src.services.edited_vmt_service import EditedVMTService
         edited = '"VertexLitGeneric"\n{\n\t"$basetexture" "models/w/m9"\n\t"$phong" "1"\n}\n'
         with EditedVMTService.use(VmtEdits()):
-            EditedVMTService.save_edited_vmt(EditedVMTService.mod_key('D:/mods/a.vpk', 'm9'), edited)
             # Правка того же материала игры и другого мода - не про этот мод
             EditedVMTService.save_edited_vmt('m9_blue', edited)
             EditedVMTService.save_edited_vmt(EditedVMTService.mod_key('D:/mods/b.vpk', 'm9_blue'), edited)
             CustomVPKService._apply_vmt_edits('D:/mods/a.vpk', self.textures)
+            self.assertEqual((self.folder / 'm9_blue.vmt').read_text(encoding='utf-8'), VMT)
+
+            EditedVMTService.save_edited_vmt(EditedVMTService.mod_key('D:/mods/a.vpk', 'm9'), edited)
+            CustomVPKService._apply_vmt_edits('D:/mods/a.vpk', self.textures)
         self.assertEqual((self.folder / 'm9.vmt').read_text(encoding='utf-8'), edited)
-        self.assertEqual((self.folder / 'm9_blue.vmt').read_text(encoding='utf-8'), VMT)
+
+    def test_blue_of_the_mod_follows_the_red_edit_until_it_has_its_own(self):
+        from src.domain.preview.vmt_edits import VmtEdits
+        from src.services.edited_vmt_service import EditedVMTService
+        blue = self.folder / 'm9_blue.vmt'
+        blue.write_text(VMT.replace('m9"', 'm9_blue"'), encoding='utf-8')
+
+        def save(name, key):
+            EditedVMTService.save_edited_vmt(
+                EditedVMTService.mod_key('D:/mods/a.vpk', name), VMT.replace('}', f'\t"{key}" "1"\n}}'))
+            CustomVPKService._apply_vmt_edits('D:/mods/a.vpk', self.textures)
+            return blue.read_text(encoding='utf-8')
+
+        with EditedVMTService.use(VmtEdits()):
+            text = save('m9', '$phong')
+            self.assertIn('"$phong" "1"', text)
+            self.assertIn('"models/w/m9_blue"', text)
+            self.assertIn('"$nocull" "1"', save('m9_blue', '$nocull'))
+
+
+class ReadyVtfTests(unittest.TestCase):
+    def test_ready_vtf_goes_into_the_mod_as_is(self):
+        """Готовый VTF пережимался: терял кадры, флаги и качество"""
+        from src.services import vpk_writer
+
+        packed = {}
+
+        def pack(vpkroot_dir, **_k):
+            packed.update((f.name, f.read_bytes()) for f in Path(vpkroot_dir).rglob('*.v*'))
+            return str(vpkroot_dir)
+
+        with tempfile.TemporaryDirectory() as d:
+            root, own = Path(d), Path(d) / 'own.vtf'
+            own.write_bytes(b'VTF\0 ready')
+            vpk_writer.write(root / 'mod.vpk', [
+                ('materials/models/w/m9.vmt', VMT.encode),
+                ('materials/models/w/m9.vtf', lambda: b'VTF\0 old')])
+            with mock.patch('src.services.packaging_service.PackagingService.pack_directory',
+                            side_effect=pack):
+                ok, message = CustomVPKService.build_custom_mod(
+                    str(root / 'mod.vpk'), None, (64, 64), export_folder=str(root / 'out'),
+                    filename='new.vpk', extra_texture_callback=lambda *_: str(own))
+            self.assertTrue(ok, message)
+            self.assertEqual(packed['m9.vtf'], own.read_bytes())
 
 
 if __name__ == '__main__':

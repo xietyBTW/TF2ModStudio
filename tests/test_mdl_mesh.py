@@ -53,7 +53,7 @@ def _tri(mat='mat'):
 
 class QcTests(unittest.TestCase):
     def test_studios_follow_qc_order_with_blanks(self):
-        self.assertEqual(mdl_mesh._qc_studios(QC), [
+        self.assertEqual(mdl_mesh.qc_studios(QC), [
             'pyro_reference.smd', 'pyro_head_bodygroup.smd', '', 'extra.smd'])
 
 

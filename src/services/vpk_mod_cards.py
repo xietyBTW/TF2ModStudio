@@ -15,7 +15,7 @@ import zlib
 from typing import Callable, Dict, List, Optional, Tuple
 
 from src.services import game_texture_index, texture_frames, vpk_mod_models
-from src.services.mod_textures import is_base_vtf, texture_key
+from src.services.mod_textures import card_names, is_base_vtf, texture_key
 from src.shared.logging_config import get_logger
 from src.shared.team_names import is_blue
 
@@ -92,22 +92,9 @@ def build(pak, vtf_files: List[str], vmt_files: List[str], vmt_texts: Dict[str, 
             vmt_by_base.setdefault(texture_key(base_tex), vmt_rel)
     vtf_by_key = {texture_key(v): v for v in vtf_files}
 
-    base = sorted(v for v in vtf_files if is_base_vtf(v, refs))
-    counts: Dict[str, int] = {}
-    for v in base:
-        s = os.path.splitext(os.path.basename(v))[0]
-        counts[s] = counts.get(s, 0) + 1
-
     cards = []
-    used: set = set()
-    for vtf_rel in base:
+    for vtf_rel, name in card_names([v for v in vtf_files if is_base_vtf(v, refs)]).items():
         stem = os.path.splitext(os.path.basename(vtf_rel))[0]
-        folder = os.path.basename(os.path.dirname(vtf_rel))
-        name = stem if counts.get(stem, 0) <= 1 else f"{stem} [{folder}]"
-        while name in used:
-            name += "_"
-        used.add(name)
-
         preview_png = None
         try:
             preview_png = card_png(pak[vtf_rel].read(), name, preview_dir)
@@ -134,6 +121,8 @@ def _maps(pak, card: str, vmt_text: str, vtf_by_key: dict, preview_dir: str,
           game_vtf) -> dict:
     """Карты материала, что уже стоят в VMT мода, - с превью их текстуры
     (диалог карт показывает их отмеченными)"""
+    from PIL import Image
+
     from src.data.material_maps import detect_maps
 
     maps = detect_maps(vmt_text)
@@ -148,6 +137,10 @@ def _maps(pak, card: str, vmt_text: str, vtf_by_key: dict, preview_dir: str,
             data = pak[vtf_rel].read() if vtf_rel else game_vtf(texture)
             if data:
                 entry['preview'] = card_png(data, f"{card}__{map_id}", preview_dir)
+                if entry.get('alpha'):
+                    with Image.open(entry['preview']) as img:
+                        mask = img.convert('RGBA').getchannel('A')
+                    mask.save(entry['preview'])
         except Exception as exc:                             # noqa: BLE001
             logger.debug(f"VPK мод: превью карты {map_id} не вышло ({texture}): {exc}")
     return maps

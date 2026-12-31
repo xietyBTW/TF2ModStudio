@@ -374,6 +374,23 @@ class HistoryTests(unittest.TestCase):
         p.undo_particles(-1)                     # откат ушёл от сохранённого
         self.assertTrue(p.particle_history()['unsaved'])
 
+    def test_saving_over_a_foreign_file_asks_first(self):
+        import os
+        import tempfile
+        p = self.s.particles
+        p.pcf.save = lambda path: None               # запись на диск - не предмет теста
+        p.pcf.serialized_size = lambda: 0
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'x.pcf')
+            open(path, 'w').close()
+            self.assertEqual(p.save_particles(path), {'confirm_overwrite': 'x.pcf'})
+            self.assertIn('path', p.save_particles(path, overwrite=True))
+            self.assertIn('path', p.save_particles(path))     # свой же файл
+
+    def test_bad_mod_name_is_explained(self):
+        error = self.s.particles.export_particles_vpk('a?b.vpk')['error']
+        self.assertEqual(error, 'Недопустимый символ: ?')
+
     def test_a_new_edit_drops_the_redo_branch(self):
         self.s.particles.set_particle_attr('sys', 'operators', 0, 'drag', 0.9)
         self.s.particles.undo_particles(-1)
@@ -546,6 +563,22 @@ class MaterialTests(unittest.TestCase):
         self.assertIn('error', empty.particles.use_particle_texture_colors('sys'))
 
 
+class PasteReportTests(unittest.TestCase):
+    """Причины отказа вставки - словами, а не кодом сообщения"""
+
+    def test_reasons_are_sentences(self):
+        s = AppSession()
+        s.particles.pcf = _StubService({'sys': _system()})
+        problems = [('particles_paste_bad_value', {'where': 'attrs', 'attr': 'radius'}),
+                    ('particles_paste_bad_modules', {'where': 'modules'})]
+        s.particles.pcf.paste_params = (
+            lambda system, payload, mode, report: report.extend(problems))
+        error = s.particles.paste_particle_params('sys', {}, lang='en')['error']
+        self.assertIn('radius', error)
+        self.assertNotIn('particles_paste', error)
+        self.assertNotIn('{{', error)
+
+
 class EffectCatalogTests(unittest.TestCase):
     """Каталог эффектов: имя из items_game и система в файле"""
 
@@ -566,8 +599,10 @@ class EffectCatalogTests(unittest.TestCase):
              mock.patch.object(ParticleEditorService, 'system_roots', return_value={}), \
              mock.patch('src.data.hats_parser.parse_localization', return_value={}):
             rows, _ready = editor._effect_rows('ru')
+            found = editor.particle_effects('spin.pcf')['items']
         self.assertEqual([(r['system'], r['file'], r['name']) for r in rows],
                          [('Stamp_spin', 'particles/stamp_spin.pcf', 'Коллекционные марки')])
+        self.assertEqual([it['system'] for it in found], ['Stamp_spin'])
 
 
 if __name__ == '__main__':

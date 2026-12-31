@@ -51,6 +51,8 @@ class HatScenePreviewWorker(BaseWorker):
 
     animated_ready = Signal(object)
     multi_material = Signal(object)
+    #: Синие картинки персонажа и его оружия (scene_textures.blue)
+    blue_materials = Signal(object)
     #: Материалы ШАПКИ: только их человек правит, персонаж и оружие - фон
     editable_materials = Signal(object)
     render_hints = Signal(object)
@@ -94,8 +96,13 @@ class HatScenePreviewWorker(BaseWorker):
                  hidden_bodygroups: Optional[Dict[str, int]] = None,
                  weapon_key: str = '',
                  custom_smd: str = '', custom_keep: bool = False,
-                 mod_vpk_path: str = '', parent=None, item=None):
+                 mod_vpk_path: str = '', parent=None, item=None,
+                 part_specs: Optional[list] = None, home_model: str = ''):
         super().__init__(parent)
+        #: Материалы частей (спеки part_materials) и модель шапки, на которой
+        #: их выбирали: у другого класса треугольники свои
+        self.part_specs = list(part_specs or [])
+        self.home_model = home_model or ''
         #: Строка каталога шапки (HatItem), если предмет - шапка
         self.item = item
         #: Показанный мод из VPK: его файлы - первыми, как в игре
@@ -155,8 +162,9 @@ class HatScenePreviewWorker(BaseWorker):
                 item_stem = os.path.basename(hat_mdl).removesuffix('.mdl')
             if not hat_dir:
                 return
+            hat_dir = self._with_own_parts(hat_dir, hat_mdl)
             hat_ref = body_smd(hat_dir) or smd_service.find_reference_smd(hat_dir, item_stem)
-            hat_ref = self._custom_ref(hat_ref)
+            hat_ref = self._custom_ref(hat_ref, hat_mdl)
 
             self.progress.emit(self._p['player'])
             stem = CLASS_MODEL_STEM[cls]
@@ -275,15 +283,58 @@ class HatScenePreviewWorker(BaseWorker):
             return None
         return result.directory
 
-    def _custom_ref(self, game_ref: str) -> str:
+    def _with_own_parts(self, hat_dir: str, hat_mdl) -> str:
+        """Копия разборки, где части со своим материалом - отдельные меши, как
+        в моде. На модели, где их выбирали, - по номерам треугольников, на
+        модели другого класса - по UV. Кэш разборки общий, правится копия"""
+        if not self.part_specs or self.custom_smd:
+            return hat_dir
+        from src.services import part_materials
+        from src.services.part_model_import import with_part_models
+
+        def copied(folder: str, name: str):
+            model = qc_skin_parser.load_model(
+                with_part_models(folder, {}, os.path.join(self._preview_dir or '', name)))
+            return model and model.qc_path
+
+        other = self._other_class(hat_mdl)
+        first_dir = self._decompile(self.home_model, self.home_model) if other else hat_dir
+        first = first_dir and copied(first_dir, 'parts_model')
+        if not first:
+            return hat_dir
+        part_materials.apply_to_model(first, self.part_specs)
+        if not other:
+            return os.path.dirname(first)
+        mine = copied(hat_dir, 'class_model')
+        if not mine:
+            return hat_dir
+        specs, _ = part_materials.specs_for_other_model(
+            self.part_specs, os.path.dirname(first), mine)
+        part_materials.apply_to_model(mine, specs)
+        return os.path.dirname(mine)
+
+    def _other_class(self, hat_mdl) -> bool:
+        """Модель не та, на которой делали правки"""
+        return isinstance(hat_mdl, str) and self.home_model not in ('', hat_mdl)
+
+    def _custom_ref(self, game_ref: str, hat_mdl=None) -> str:
         """Своя модель предмета, слитая со скелетом игровой (как в сборке)"""
         if not (self.custom_smd and game_ref and os.path.exists(self.custom_smd)):
             return game_ref
         merged = os.path.join(self._preview_dir or '', 'custom_reference.smd')
         try:
+            from src.services import class_place, part_materials
             from src.services.smd_service import SMDService
-            SMDService.replace_model_sections(self.custom_smd, game_ref, merged,
+            own = self.custom_smd
+            if self._other_class(hat_mdl):
+                home = self._decompile(self.home_model, self.home_model)
+                stem = os.path.basename(self.home_model).removesuffix('.mdl')
+                own = class_place.placed(
+                    own, home and (body_smd(home) or smd_service.find_reference_smd(home, stem)),
+                    game_ref, self._preview_dir or '')
+            SMDService.replace_model_sections(own, game_ref, merged,
                                               keep_user_materials=self.custom_keep)
+            part_materials.apply_to_custom(merged, self.part_specs, self.custom_keep)
         except Exception as exc:                              # noqa: BLE001
             logger.warning(f"[wear] своя модель не слилась со скелетом: {exc}")
             return game_ref
@@ -346,8 +397,9 @@ class HatScenePreviewWorker(BaseWorker):
         # игровая папка забирала их раньше
         own = os.path.dirname(self.custom_smd) if self.custom_smd else ''
         worn = self._player_skin(dirs[-1])
+        resolver = MaterialResolver(reader, self._preview_dir, eyes=True)
         textures, hints = scene_textures.resolve(
-            MaterialResolver(reader, self._preview_dir, eyes=True),
+            resolver,
             [([worn.get(n, n) for n in names], _cdmaterials(d)) for d in (own, *dirs) if d])
         for mesh, shown in worn.items():
             textures.update({mesh: textures[shown]} if shown in textures else {})
@@ -358,6 +410,9 @@ class HatScenePreviewWorker(BaseWorker):
         self.editable_materials.emit(list(scene.get('weaponMaterials') or []))
         if textures:
             self.multi_material.emit(textures)
+        item = set(scene.get('weaponMaterials') or [])
+        self.blue_materials.emit(scene_textures.blue(
+            resolver, [n for n in names if n not in item and n not in worn], dirs[1:]))
         missing = [n for n in names if n not in textures]
         if missing:
             logger.warning(f"[wear] без текстуры остались материалы: {missing}")

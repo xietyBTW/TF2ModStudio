@@ -49,23 +49,34 @@ def scene(ready: Prepared, checks: bool = False) -> Dict[str, Any]:
         "posed": posed,
         "down": ready.mounts[0].rotation[:, 2].tolist(),
         "materials": {**{name: {"finish": finish, "color": color}
-                         for name, (finish, color) in rig.materials.items()},
+                         for name, (finish, color) in rig.materials.items() if name in rig.cards},
                       # Картинку страница превращает в адрес (api.fileUrl)
                       **{name: {"finish": "model", "color": "#ffffff", "texture": m.preview,
                                  "blue": rig.models[rig.blue[name]].preview if name in rig.blue else "",
                                  "paintable": m.paintable}
-                         for name, m in rig.models.items() if name not in rig.blue.values()}},
+                         for name, m in rig.models.items() if name in rig.cards}},
         "meshes": _meshes(rig.mesh.triangles, index, _part_ranges(rig)),
         # Подвески отдельно: гизмо двигает их, не пересобирая брелок
         "parts": [{"charm": p.charm, "bone": index[p.bone], "top": p.top, "half": p.half,
                    "local": _cols(p.local), "slowed": p.slowed,
-                   "meshes": [{**m, "source": rig.sources.get(m["material"], "")}
-                              for m in _meshes(p.mesh.triangles, index)]}
+                   "meshes": _meshes(p.mesh.triangles, index)}
                   for p in rig.parts],
         **({"stats": check.stats(ready), "clips": {str(i): how for i, how
                                                   in check.clips(ready).items()}}
            if checks else {}),
     }
+
+
+def write_obj(rig, path: str) -> None:
+    """Геометрия брелков для кисти: треугольники материала по порядку мешей `scene`"""
+    lines: List[str] = []
+    for t, (material, verts) in enumerate(rig.mesh.triangles):
+        lines.append(f"usemtl {material}")
+        for p, _n, uv, _links in verts:
+            lines += ["v %.6f %.6f %.6f" % tuple(p), "vt %.6f %.6f" % tuple(uv)]
+        lines.append("f " + " ".join(f"{t * 3 + k}/{t * 3 + k}" for k in (1, 2, 3)))
+    with open(path, "w", encoding="utf-8") as out:
+        out.write("\n".join(lines))
 
 
 def _part_ranges(rig) -> set:

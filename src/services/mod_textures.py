@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import os
+from collections import Counter
 from typing import Dict, Iterable, List, Optional, Sequence, Set
 
 from src.services import vmt_parse
@@ -101,6 +102,26 @@ def without_icons(paths: Sequence[str]) -> List[str]:
     настоящими. В моде из одних иконок больше править нечего: остаются они
     """
     return [p for p in paths if not is_icon(p)] or list(paths)
+
+
+def card_names(paths: Sequence[str]) -> Dict[str, str]:
+    """{VTF: имя карточки}: стебель файла, при совпадении стеблей ещё и папка
+
+    По этому имени сборка мода находит правку, поэтому правило одно с показом.
+    `tf2sg_` снимается: с такой приставкой карточку приняли бы за брелок или
+    одежду рук, которые добавлены в самом приложении
+    """
+    stems = {p: os.path.splitext(os.path.basename(p))[0] for p in sorted(paths)}
+    counts = Counter(stems.values())
+    names: Dict[str, str] = {}
+    for path, stem in stems.items():
+        name = stem.removeprefix('tf2sg_')
+        if counts[stem] > 1:
+            name += f" [{os.path.basename(os.path.dirname(path))}]"
+        while name in names.values():
+            name += '_'
+        names[path] = name
+    return names
 
 
 def is_base_vtf(vtf_path: str, refs: Optional[Dict[str, Set[str]]] = None) -> bool:

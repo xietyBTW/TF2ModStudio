@@ -345,6 +345,7 @@ class ParticleEditorService:
     list_game_pcfs = staticmethod(catalog.list_game_pcfs)
     game_effect_materials = classmethod(catalog.game_effect_materials)
     canonical_attr_name = classmethod(catalog.canonical_attr_name)
+    restore_attr_names = classmethod(catalog.restore_attr_names)
     _attr_catalog_file = staticmethod(catalog.attr_catalog_file)
     _game_stamp = staticmethod(catalog.game_stamp)
     _load_disk_catalog = classmethod(catalog.load_disk_catalog)

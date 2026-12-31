@@ -18,8 +18,9 @@
 import * as api from './api.js';
 import { ask } from './ask.js';
 import { chooseFile, isImage } from './util.js';
-import { say } from './stage.js';
+import { say, sayError } from './stage.js';
 import { currentMaterial } from './album.js';
+import { restoreBadges } from './controls.js';
 import { lightwarpEditor } from './lightwarp.js';
 import { phongwarpEditor, phongSphere } from './phongwarp.js';
 import { glowPreview } from './glow.js';
@@ -439,6 +440,7 @@ export async function openMaterialMaps() {
   openMaterial = material;
   const [schema, saved] = await Promise.all([api.mapSchema(),
                                              api.textureMaps(material)]);
+  if (saved.error) { sayError(saved.error); return; }
 
   mapsDlg.dataset.thresholdLabel = schema.threshold_label;
   mapsDlg.querySelector('.ask__title').textContent = schema.title;
@@ -478,6 +480,7 @@ export async function openMaterialMaps() {
         return;
       }
       const count = Object.keys(res.maps || {}).filter((id) => !(res.maps[id] || {}).off).length;
+      restoreBadges();
       say(count ? `Карты материала: ${count}` : 'Карты материала сняты');
     }
     mapsDlg.close();

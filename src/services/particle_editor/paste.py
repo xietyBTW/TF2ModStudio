@@ -81,7 +81,7 @@ def paste_params(pcf, system_name: str, payload: dict,
     modules = payload.get("modules") or {}
     if not isinstance(modules, dict):
         if report is not None:
-            report.append(("particles_paste_bad_modules", {}))
+            report.append(("particles_paste_bad_modules", {"where": "modules"}))
         modules = {}
     for group, mods in modules.items():
         pairs = _module_pairs(group, mods, report)

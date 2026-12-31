@@ -12,10 +12,10 @@ from typing import List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from src.services.arm_wear.arms import Body, Joint, Links, dense
+from src.services.arm_wear.arms import Body, Joint, Links, dense, numbered
 from src.services.arm_wear.fit import Piece
 from src.services.arm_wear.pose import worlds
-from src.services.arm_wear.surface import samples, unit
+from src.services.arm_wear.surface import samples, unit, wrapped
 from src.services.arm_wear.twist import Helper
 from src.services.arm_wear.watch import SLIDES
 from src.services.mdl_anims import MdlAnims
@@ -38,7 +38,7 @@ class Strap:
 
     def __init__(self, body: Body, moves: str, reader, helpers: Sequence[Helper], side: str) -> None:
         self._order = list(body.joints)
-        joints = {j.name.lower(): b for b, j in body.joints.items()}
+        joints = numbered(body.joints)
         self._slides = joints.get(SLIDES)
         self._elbow, self._wrist = (body.joints[joints[f"bip_{part}_{side}"]].world[:3, 3]
                                     for part in ("lowerarm", "hand"))
@@ -173,7 +173,7 @@ class _Axis:
         """На сколько точки выше часов, у тех, что ниже, меньше нуля"""
         down, turn, high = self._place(point)
         along, angle, height = top
-        around = (turn[:, None] - angle + np.pi) % (2 * np.pi) - np.pi
+        around = wrapped(turn[:, None] - angle)
         gap = np.hypot(down[:, None] - along, height * around)
         limit = (height - _UNDER + _SLOPE * (gap - _STEP).clip(0.0)).min(1)
         return high - limit

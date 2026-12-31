@@ -287,7 +287,7 @@ class MiscAndForceTeamTests(unittest.TestCase):
         s = PreviewSession()
         s.weapon_key = "c_scattergun"
         s.weapon_mode = "scout_c_scattergun"
-        s.enable_force_team()
+        s.set_force_team()
         self.assertTrue(s.textures.force_team)
         self.assertEqual(s.textures.active_team, Team.RED)
         self.assertFalse(s.can_force_team())
@@ -309,7 +309,7 @@ class MiscAndForceTeamTests(unittest.TestCase):
         s.weapon_mode = "sniper_c_sniperrifle"
         t = s.textures
         t.australium_mat_name = "c_sniperrifle_gold"
-        s.enable_force_team()
+        s.set_force_team()
         t.active_team = Team.BLU
         t.set_texture("c_sniperrifle_gold", "gold.png")
         self.assertNotIn("c_sniperrifle_gold", t.textures.get(Team.RED, {}))

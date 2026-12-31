@@ -90,7 +90,7 @@ Everything you do in the window goes into the texture in one step on **Done**, a
 
 ### Animated images
 
-A GIF on a part becomes an animated texture in the mod: the build bakes every frame. In the preview the animation plays only with **Settings → Play GIFs on the model** turned on. It's off by default because every stroke recalculates the frames, which takes seconds, and keeps them in video memory, which can take hundreds of megabytes.
+A GIF on a part becomes an animated texture in the mod: the build bakes all the frames the game can read ([how many fit](reskin.md)). In the preview the animation plays only with **Settings → Play GIFs on the model** turned on. It's off by default because every stroke recalculates the frames, which takes seconds, and keeps them in video memory, which can take hundreds of megabytes.
 
 ## Cutting parts finer
 

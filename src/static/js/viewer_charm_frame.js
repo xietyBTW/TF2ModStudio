@@ -80,15 +80,14 @@ export function createCharmFrame(THREE, env, builtOf, gizmo, ready, shown) {
     env.win.document.addEventListener('drop', (e) => {
       const file = e.dataTransfer?.files?.[0];
       if (!file || !(file.type.startsWith('image/') || IMAGE.test(file.name))) return;
-      const node = partAt(e);
+      // Под кистью картинка ложится на часть, как у модели
+      const node = env.parts?.() ? null : partAt(e);
       if (!node || typeof env.win.onCharmTexture !== 'function') return;
       const hit = ray.intersectObjects(node.children, false)[0];
-      const mesh = hit ? hit.object : node.children[0];
-      if (!mesh.userData.source) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       env.win.endDrag?.();
-      env.win.onCharmTexture(node.userData.charm, mesh.userData.source, file);
+      env.win.onCharmTexture((hit ? hit.object : node.children[0]).name, file);
     }, { capture: true });
     // После щелчка по кадру нажатия приходят сюда, а не странице
     env.win.addEventListener('keydown', (e) => {

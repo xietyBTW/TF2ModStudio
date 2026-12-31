@@ -37,6 +37,20 @@ export function sliderField(value, param, onLive, onDone) {
   return r;
 }
 
+/** Правка числа. Стёртое поле - не ноль: возвращается прежнее значение */
+function onNumber(input, done) {
+  let last = input.value;
+  input.addEventListener('change', () => {
+    if (input.value === '') {
+      input.value = last;
+      input.dispatchEvent(new Event('input'));
+      return;
+    }
+    done();
+    last = input.value;
+  });
+}
+
 /** Поле одного числа. Возвращает input; onEdit получает уже число */
 export function numberField(value, param, onEdit) {
   const i = document.createElement('input');
@@ -49,7 +63,7 @@ export function numberField(value, param, onEdit) {
   // Пока модуля под параметром нет, поле показывает умолчание Source бледным:
   // именно его эффект и получит, если правку не тронуть
   i.classList.toggle('is-placeholder', param.value === null);
-  i.addEventListener('change', () => {
+  onNumber(i, () => {
     const v = Math.min(param.hard_max, Math.max(param.hard_min, Number(i.value)));
     i.value = v.toFixed(param.decimals);
     onEdit(v);
@@ -247,7 +261,7 @@ export function attrField(attr, onEdit) {
       onEdit([(n >> 16) & 255, (n >> 8) & 255, n & 255, Number(alpha.value)]);
     };
     c.addEventListener('change', push);
-    alpha.addEventListener('change', push);
+    onNumber(alpha, push);
     box.append(c, alpha);
     return box;
   }
@@ -270,7 +284,7 @@ export function attrField(attr, onEdit) {
       i.className = 'input input--num input--tiny';
       i.type = 'number'; i.step = '0.01';
       i.value = v;
-      i.addEventListener('change', () => {
+      onNumber(i, () => {
         vals[n] = Number(i.value);
         onEdit(vals.slice());
       });
@@ -286,8 +300,7 @@ export function attrField(attr, onEdit) {
   // В PCF числа float32, и 0.1 приезжает как 0.10000000149011612. Показываем
   // округлённо: значение в файле не трогаем, пока его не правят
   i.value = attr.t === 'integer' ? attr.v : Number(Number(attr.v).toPrecision(7));
-  i.addEventListener('change',
-    () => onEdit(attr.t === 'integer' ? parseInt(i.value, 10) : Number(i.value)));
+  onNumber(i, () => onEdit(attr.t === 'integer' ? parseInt(i.value, 10) : Number(i.value)));
   box.append(i);
   return box;
 }

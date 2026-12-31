@@ -1,9 +1,11 @@
 import os
 from pathlib import Path
-from typing import List, Tuple, Optional
+from typing import List, Optional, Sequence, Tuple
 from PIL import Image, ImageOps
 from src.shared.exceptions import VTFCreationError
+from src.shared.file_utils import copy_file_safe
 from src.shared.logging_config import get_logger
+from src.services import gif_fit
 from src.services import vtf_image  # noqa: F401  - Pillow читает и VTF
 from src.services import vtf_writer
 from src.services.vtflib_wrapper import VTFLib, VTFImageFormat, VTFImageFlags
@@ -175,36 +177,22 @@ class TextureService:
             return False
 
     @staticmethod
-    def _animation_info(input_path: str, max_frames: int = 512) -> Tuple[int, bool]:
-        """(сколько кадров берём, есть ли прозрачность) - по метаданным, без декода
-
-        Альфа определяется по источнику, а не по декодированным кадрам: иначе
-        пришлось бы держать их все в памяти ради одного bool
-        """
+    def _animation_has_alpha(input_path: str) -> bool:
+        """Есть ли прозрачность: по источнику, а не по декодированным кадрам,
+        иначе пришлось бы держать их все в памяти ради одного bool"""
         with Image.open(input_path) as img:
-            n_frames = int(getattr(img, "n_frames", 1))
-            has_alpha = ("transparency" in img.info
-                         or img.mode in ("RGBA", "LA", "PA"))
-        if n_frames > max_frames:
-            logger.warning(
-                f"Анимация обрезана: {n_frames} кадров → {max_frames} "
-                f"({os.path.basename(input_path)})")
-        return min(n_frames, max_frames), has_alpha
+            return "transparency" in img.info or img.mode in ("RGBA", "LA", "PA")
 
     @staticmethod
     def _iter_animation_frames_rgba(
         input_path: str,
         size: Tuple[int, int],
-        count: int,
-        durations_out: list,
+        picks: Sequence[int],
         as_normal: bool = False,
         normal_settings=None,
         stock_normal=None,
     ) -> "object":
-        """Отдаёт кадры RGBA по одному (пик памяти - один кадр, не вся гифка)
-
-        Задержки кадров дописываются в durations_out: в VTF частота одна на всю
-        анимацию, поэтому fps считается по ним ПОСЛЕ обхода (см. _fps_from_durations)
+        """Отдаёт кадры `picks` в RGBA по одному (пик памяти - один кадр, не вся гифка)
 
         as_normal=True - каждый кадр превращается в карту нормалей (normal_map,
         уже после ресайза - как и в статичном пути)
@@ -217,9 +205,8 @@ class TextureService:
             # Родная нормаль к размеру кадра - один раз, а не на каждом кадре
             stock_normal = normal_map.fit(stock_normal, size[0], size[1])
         with Image.open(input_path) as img:
-            for i in range(count):
+            for i in picks:
                 img.seek(i)
-                durations_out.append(int(img.info.get("duration", 0) or 0))
                 frame = resize_straight(img.convert("RGBA"), size, Image.LANCZOS)
                 if as_normal:
                     frame = Image.fromarray(normal_map.make(
@@ -227,7 +214,7 @@ class TextureService:
                 yield frame.tobytes()
 
     @staticmethod
-    def _fps_from_durations(durations: list) -> int:
+    def _fps_from_durations(durations: Sequence[float]) -> float:
         """Средний fps по задержкам кадров
 
         Не по первому кадру: у гифок с переменными задержками скорость в игре
@@ -236,7 +223,8 @@ class TextureService:
         """
         vals = [d if d >= 20 else 100 for d in durations] or [100]
         avg_ms = sum(vals) / len(vals)
-        return max(1, min(240, int(round(1000 / avg_ms))))
+        # Не целым: у прорежённой гифки 1.5 кадра в секунду стали бы двумя
+        return max(1, min(240, round(1000 / avg_ms, 2)))
 
     @staticmethod
     def _map_format_to_vtflib(format_type: str, has_alpha: bool) -> int:
@@ -269,7 +257,9 @@ class TextureService:
         flags: List[str],
         options: dict = None,
         stock_normal=None,
-    ) -> Optional[int]:
+    ) -> Optional[float]:
+        """Анимация -> многокадровый VTF, возвращает частоту кадров. Чего игра
+        не прочитает, становится меньше или короче (gif_fit)"""
         if options is None:
             options = {}
 
@@ -277,9 +267,12 @@ class TextureService:
         # анимации
         as_normal = bool(options.get("normal", False))
 
-        count, has_alpha = TextureService._animation_info(input_path)
-        if count < 1:
-            raise RuntimeError("No frames extracted")
+        fit = gif_fit.fit_file(input_path, size)
+        if fit.size != tuple(size) or len(fit.picks) != len(gif_fit.read(input_path)[0]):
+            logger.info(f"Гифка под предел игры: {os.path.basename(input_path)} → "
+                        f"{fit.size[0]}x{fit.size[1]}, кадров {len(fit.picks)}")
+        size, count = fit.size, len(fit.picks)
+        has_alpha = TextureService._animation_has_alpha(input_path)
         if as_normal:
             # Альфа нормали - маска блеска: родной нормали, если она есть,
             # или самой картинки (NormalSettings.mask_from_base)
@@ -293,10 +286,9 @@ class TextureService:
         vtf_flags |= VTFImageFlags.NOMIP | VTFImageFlags.NOLOD
         generate_thumbnail = not options.get("nothumbnail", False)
 
-        durations: list = []
         VTFLib.create_animated_vtf(
             frames_rgba8888=TextureService._iter_animation_frames_rgba(
-                input_path, size, count, durations, as_normal=as_normal,
+                input_path, size, fit.picks, as_normal=as_normal,
                 normal_settings=_normal_settings(options) if as_normal else None,
                 stock_normal=stock_normal),
             width=size[0],
@@ -307,7 +299,7 @@ class TextureService:
             generate_thumbnail=generate_thumbnail,
             frame_count=count,
         )
-        return TextureService._fps_from_durations(durations) if count > 1 else None
+        return TextureService._fps_from_durations(fit.delays) if count > 1 else None
 
     @staticmethod
     def parse_vtf_flags_and_options(flags: List[str]) -> Tuple[List[str], dict]:
@@ -376,6 +368,11 @@ class TextureService:
         Returns:
             (animated_fps, is_normal_map). animated_fps != None - анимация
         """
+        if str(image_path).lower().endswith('.vtf'):
+            # Готовый VTF - как есть: пережатие теряло кадры, флаги и качество
+            copy_file_safe(image_path, out_vtf_path)
+            return None, False
+
         vtf_flags, merged = TextureService.resolve_vtf_flags_and_options(flags, vtf_options)
         is_normal_map = merged.get("normal", False)
         animated_fps = None

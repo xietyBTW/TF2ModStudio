@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
-from src.services import qc_skin_parser
+from src.services import qc_skin_parser, vmt_parse
 from src.services.game_vpk_reader import GameVtf  # noqa: F401 - часть контракта модуля
 from src.services.tf2_vpk_extract_service import TF2VPKExtractService
 from src.services.vmt_service import VMTService
@@ -302,6 +302,24 @@ def basetexture_chosen(edited_vmt, game_vmt) -> bool:
     return bool(edited and game and edited != game)
 
 
+def texture_chosen(name: str, game_vmt) -> bool:
+    """Направил ли человек материал `name` в редакторе на другую текстуру
+
+    У материала своей модели игрового VMT нет - сравниваем с текстом, который
+    редактор показал как исходный
+    """
+    from src.services.edited_vmt_service import EditedVMTService
+    from src.shared.game_paths import texture_key
+
+    edited = edited_vmt(name)
+    if not edited or (game_vmt and Path(game_vmt).exists()):
+        return bool(edited) and basetexture_chosen(edited, game_vmt)
+    mine, shown = (texture_key(vmt_parse.parse(text or '').get('basetexture') or '')
+                   for text in (EditedVMTService.get_text(name),
+                                EditedVMTService.read_original_backup(name)))
+    return bool(mine and shown and mine != shown)
+
+
 def edited_vmt(name: str) -> Optional[str]:
     """Файл правки VMT материала `name` из редактора или None"""
     from src.services.edited_vmt_service import EditedVMTService
@@ -316,14 +334,14 @@ def put_edited_vmt(name: str, vmt_path, orig_vmt, patched_dir: str,
     Правка VMT материала `name` из редактора - в `vmt_path`. Одно правило на
     все материалы мода (главный, доп., синий, вариант): own_texture - VTF
     материала лежит в моде, и $basetexture правки переводится на него, если
-    человек не выбрал в правке свой (`orig_vmt` - игровой VMT, с ним и
-    сравнивается). False - правки нет, файл не тронут
+    человек не выбрал в правке свой (texture_chosen). False - правки нет,
+    файл не тронут
     """
     edited = edited_vmt(name)
     if not edited:
         return False
     copy_file_safe(edited, vmt_path)
-    if own_texture and not basetexture_chosen(edited, orig_vmt):
+    if own_texture and not texture_chosen(name, orig_vmt):
         VMTService.update_vmt_basetexture_path(str(vmt_path), patched_dir, name)
     logger.info(f"[{name}] VMT из редактора")
     return True

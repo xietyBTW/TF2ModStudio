@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from src.services import vmt_parse
+from src.services import gif_fit, vmt_parse
 from src.services.particle_editor.pcf_format import norm_mat
 from src.services.tf2_paths import TF2Paths
 from src.services.vtf_preview_service import open_vpks, read_from_vpks
@@ -151,8 +151,8 @@ def gif_to_sheet(image_path: str, cap: int):
 
     from src.services.texture_service import TextureService
 
-    count, _ = TextureService._animation_info(
-        image_path, _SHEET_MAX_FRAMES)
+    picks, durations = gif_fit.thin(gif_fit.read(image_path)[0], _SHEET_MAX_FRAMES)
+    count = len(picks)
     cols = 1
     while cols * cols < count:
         cols *= 2
@@ -163,20 +163,19 @@ def gif_to_sheet(image_path: str, cap: int):
     while cell * 2 * max(cols, rows) <= cap:
         cell *= 2
 
-    durations: list = []
     frames = [
         Image.frombytes("RGBA", (cell, cell), buf)
         for buf in TextureService._iter_animation_frames_rgba(
-            image_path, (cell, cell), count, durations)
+            image_path, (cell, cell), picks)
     ]
     sheet_img = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
-    mean = (sum(d or 100 for d in durations) / len(durations)) or 100
+    mean = sum(durations) / count
     seq_frames = []
     for i, frame in enumerate(frames):
         col, row = i % cols, i // cols
         sheet_img.paste(frame, (col * cell, row * cell))
         seq_frames.append({
-            "duration": (durations[i] or 100) / mean,
+            "duration": durations[i] / mean,
             "coords": [[col / cols, row / rows,
                         (col + 1) / cols, (row + 1) / rows]],
         })
@@ -224,12 +223,14 @@ def image_to_vtf(image_path: str, max_size: int, uncompressed: bool,
     except Exception as exc:
         logger.error(f"Не удалось открыть картинку {image_path}: {exc}")
         return None
-    cap = max(64, min(int(max_size), 1024))
+    cap = _cap(max_size)
     # img (первый кадр в полном разрешении) не трогаем - он идёт в VTF
     preview_img, sheet = _preview_sheet(image_path, cap)
     img, w, h = _fit_pot(img, cap, square and sheet is None)
     if preview_img is None:
         preview_img = img
+    else:
+        w, h = gif_fit.fit_file(image_path, (w, h)).size
     try:
         vtf_bytes, fps = _write_vtf(image_path, img, w, h, uncompressed,
                                     animated=sheet is not None)
@@ -254,6 +255,21 @@ def _preview_sheet(image_path: str, cap: int):
         # Не смогли собрать лист - молча остаёмся на первом кадре
         logger.warning(f"Гифка → спрайт-лист не удалась: {exc}", exc_info=True)
         return None, None
+
+
+def _cap(max_size: int) -> int:
+    return max(64, min(int(max_size), 1024))
+
+
+def animation_size(image_path: str, max_size: int):
+    """Размер VTF, который просят у анимированной картинки; None - она неподвижна"""
+    from PIL import Image
+
+    from src.services.texture_service import TextureService
+    if not TextureService.is_animated_image(image_path):
+        return None
+    with Image.open(image_path) as img:
+        return _fit_pot(img.convert("RGBA"), _cap(max_size), False)[1:]
 
 
 def _fit_pot(img, cap: int, pad_square: bool):

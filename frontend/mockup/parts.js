@@ -17,11 +17,12 @@
  */
 
 import * as api from './api.js';
-import { chooseFile } from './util.js';
+import { chooseFile, typing } from './util.js';
 import { t } from './i18n.js';
 import { stage, viewer, say } from './stage.js';
 import { root } from './layout.js';
-import { applyView } from './preview.js';
+import { applyView, reloadSceneIfFp } from './preview.js';
+import { flushFitSave } from './custom-model.js';
 import { editPartLayers, imageClip, pasteImageTo } from './place.js';
 import { closeColor } from './picker.js';
 import { P, hintParts } from './parts-state.js';
@@ -157,7 +158,7 @@ function rememberMaps(res) {
  */
 export function partsTarget(material) {
   return hasOwnParts(material) ? material
-    : (/^(deco:|tf2sg_arm_)/.test(material) ? null : P.main);
+    : (/^(deco:|tf2sg_arm_|tf2sg_charm_)/.test(material) ? null : P.main);
 }
 
 export async function usePartsMaterial(material) {
@@ -619,6 +620,8 @@ export async function redoParts() {
 async function stepHistory(delta) {
   const open = !document.getElementById('partsbar').hidden;
   const tell = open ? hintParts : say;
+  // Подгонка пишется с паузой: без этого отменялся бы шаг до неё
+  await flushFitSave();
   const res = await api.undoEdits(delta);
   if (res.error) { tell(res.error); return; }
   applyView(res);
@@ -627,6 +630,7 @@ async function stepHistory(delta) {
     if (fresh && !fresh.error) showPalette(fresh);
   }
   tell(delta < 0 ? 'Отменено' : 'Возвращено');
+  if (res.scene_changed) await reloadSceneIfFp();
 }
 
 document.getElementById('parts-done').addEventListener('click', closeParts);
@@ -657,7 +661,7 @@ const TOOL_KEYS = { KeyI: 'image', KeyB: 'brush', KeyC: 'cut', KeyM: 'material' 
 function partsKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
   if (document.getElementById('partsbar').hidden) return false;
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')
+  if (typing(document.activeElement)
       || document.querySelector('dialog[open]')) return false;
   if (e.code === 'Tab') {
     e.preventDefault();
@@ -691,9 +695,7 @@ function partsKey(e) {
  */
 function historyKey(e) {
   if (partsKey(e)) return;
-  // У ползунка своей отмены нет, а фокус после щелчка остаётся на нём
-  const editing = document.activeElement?.matches('input:not([type="range"]), textarea, select');
-  if (!(e.ctrlKey || e.metaKey) || editing
+  if (!(e.ctrlKey || e.metaKey) || typing(document.activeElement)
       || document.querySelector('dialog[open]')
       // У эффектов история своя, у звуков предмета нет вовсе
       || root.dataset.section === 'particles' || root.dataset.section === 'sounds') return;

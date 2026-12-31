@@ -450,6 +450,25 @@ class OtherModelTests(unittest.TestCase):
                 self.assertEqual(names_in(f.read()),
                                  ["hat", "hat_part1", "hat", "hat_part1", "hat_part1", "end"])
 
+    def test_wear_scene_shows_the_part_on_every_class(self):
+        from src.services.hat_scene_worker import HatScenePreviewWorker
+        with tempfile.TemporaryDirectory() as d:
+            src, qc = self.models(d, [uvtri("hat", *LEFT[0]), uvtri("hat", *RIGHT[0])],
+                                  [uvtri("hat", *RIGHT[0]), uvtri("hat", *LEFT[0])])
+            with open(os.path.join(src, "a.qc"), "w") as f:
+                f.write('$modelname "a.mdl"\n$body "Body" "a_ref.smd"\n')
+            spec = {**self.SPEC, "tris": [0], "total": 2, "sources": ["a_ref.smd"]}
+            w = HatScenePreviewWorker({}, "m", "t", part_specs=[spec], home_model="a.mdl")
+            w._preview_dir = os.path.join(d, "scene")
+            w._decompile = lambda key, mdl: src
+            for folder, mdl, name, want in (
+                    (src, "a.mdl", "a_ref.smd", ["hat_part1", "hat", "end"]),
+                    (os.path.dirname(qc), "b.mdl", "b_ref.smd", ["hat", "hat_part1", "end"])):
+                with open(os.path.join(w._with_own_parts(folder, mdl), name)) as f:
+                    self.assertEqual(names_in(f.read()), want)
+                with open(os.path.join(folder, name)) as f:      # общий кэш разборки цел
+                    self.assertNotIn("hat_part1", f.read())
+
     def test_overlapping_uv_cannot_tell_the_part(self):
         # Зеркальные половины на одном участке текстуры, и часть только одна
         # из них: по текстуре не понять, какая

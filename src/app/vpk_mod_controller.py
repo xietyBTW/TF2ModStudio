@@ -139,6 +139,9 @@ class VpkModController:
         t.australium_blu_mat = blue.get('card')
         t.variant_meshes = set(info.get('meshes') or ())
         s.custom_vpk_variant = dict(info)
+        for side in (info, blue):
+            if side.get('vmt'):
+                s.mod_vmts.setdefault(side['card'], side['vmt'])
         drawn = set(t.mod_mesh_cards.values())
         gone = {n for n in (card, blue.get('card')) if n and n not in drawn}
         if gone & set(t.material_names):

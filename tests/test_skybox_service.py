@@ -463,6 +463,25 @@ class AnimatedSkyboxTests(unittest.TestCase):
                     self.assertEqual(im.n_frames, 4)     # все кадры сохранены
                     self.assertEqual(im.size, (32, 32))  # квадрат face_size
 
+    def test_faces_of_a_panorama_stay_in_step(self):
+        """Движение видно не на каждой грани в каждом кадре: счёт кадров у
+        граней всё равно общий, а неподвижная грань - обычная картинка"""
+        with tempfile.TemporaryDirectory() as tmp:
+            pano = os.path.join(tmp, "p.gif")
+            frames = [Image.new("RGB", (128, 64), (10, 20, 60)) for _ in range(8)]
+            for i, frame in enumerate(frames):
+                frame.paste((255, 220, 120), (i * 16, 28, i * 16 + 12, 36))
+            frames[0].save(pano, save_all=True, append_images=frames[1:], duration=100, loop=0)
+            faces = SkyboxService.split_equirect_animated_to_faces(
+                pano, 32, os.path.join(tmp, "faces"))
+            counts = {}
+            for face, path in faces.items():
+                with Image.open(path) as im:
+                    counts[face] = getattr(im, "n_frames", 1)
+        self.assertEqual({f: counts[f] for f in ("ft", "bk", "lf", "rt")},
+                         dict.fromkeys(("ft", "bk", "lf", "rt"), 8))
+        self.assertEqual({counts["up"], counts["dn"]}, {1})
+
     def test_animated_panorama_writes_proxy_vmts(self):
         with tempfile.TemporaryDirectory() as tmp:
             pano = os.path.join(tmp, "anim_pano.gif")
@@ -499,6 +518,19 @@ class AnimatedSkyboxTests(unittest.TestCase):
             self.assertNotIn('"sky"', ft)                # не разнородный
             self.assertNotIn("AnimatedTexture", ft)      # без анимац. параметров
             self.assertNotIn("$frame", ft)
+
+    def test_ready_vtf_with_frames_is_animated_too(self):
+        """Шейдер sky прокси не читает: такая грань стояла на первом кадре"""
+        with tempfile.TemporaryDirectory() as tmp:
+            ready = os.path.join(tmp, "up.vtf")
+            with open(ready, "wb") as f:
+                f.write(b"VTF\0" + bytes(20) + (6).to_bytes(2, "little") + bytes(40))
+            ok, msg, cap = self._run_build(_build_request(tmp, skybox_face_overrides={"up": ready}), tmp)
+            self.assertTrue(ok, msg)
+            up = cap["vmt_texts"]["sky_a_01up.vmt"]
+            self.assertIn('"UnlitGeneric"', up)
+            self.assertIn('"animatedTextureFrameRate" "15"', up)
+            self.assertNotIn("AnimatedTexture", cap["vmt_texts"]["sky_a_01ft.vmt"])
 
     def test_fully_static_stays_sky_shader(self):
         """Без анимации - нативный шейдер sky на всех гранях (UnlitGeneric не навязываем)"""

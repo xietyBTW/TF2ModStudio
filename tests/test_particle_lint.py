@@ -83,7 +83,7 @@ def test_missing_child_and_material():
     assert found[0].params["child"] == "ghost"
 
     # Материалы проверяются, только если резолв вообще выполнялся
-    assert check_systems({"fx": _system()}, materials={}) == []
+    assert check_systems({"fx": _system()}, materials=None) == []
     found = check_systems({"fx": _system()}, materials={"other.vmt": {}})
     assert [f.rule for f in found] == ["material_missing"]
 

@@ -269,5 +269,23 @@ class NormalizeMapsTests(unittest.TestCase):
         self.assertEqual(normalize_maps({'detail': {'derive': True}}), {})
 
 
+class SingleCardPreviewTests(unittest.TestCase):
+    def test_preview_finds_the_only_card(self):
+        """Окно карт показывало «нет текстуры» у оружия с одной карточкой"""
+        from src.app.session import AppSession
+        from src.domain.preview.texture_state import SINGLE_TEX_KEY
+        from src.shared.constants import Team
+
+        s = AppSession()
+        with tempfile.TemporaryDirectory() as tmp:
+            picture = os.path.join(tmp, 'p.png')
+            Image.new('RGB', (8, 8), (200, 30, 30)).save(picture)
+            t = s.preview.textures
+            t.material_names, t.textures[Team.RED] = [SINGLE_TEX_KEY], {SINGLE_TEX_KEY: picture}
+            got = s.materials.map_preview('', 'selfillum', {'derive': True})
+        self.assertNotIn('error', got)
+        self.assertTrue(got['texture'] and got['map'])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -574,7 +574,8 @@ function setScaleBias(dst, c) {
  * Какие атрибуты инициализатор ЗАДАЁТ (а не правит поверх). В Source второй
  * инициализатор того же атрибута молча пропускается (InitMultipleOverride):
  * сфера, а за ней бокс - частица остаётся в сфере, две Lifetime Random -
- * действует первая. «Модификаторы» (offset, warp, velocity, remap) правят
+ * действует первая, а кто задаёт несколько, работает, пока не задано хоть
+ * что-то из его списка. «Модификаторы» (offset, warp, velocity, remap) правят
  * поверх и здесь не перечислены. Снято с симуляции Valve (particles.lib).
  */
 const INIT_SETS = {
@@ -584,7 +585,7 @@ const INIT_SETS = {
     'position along path random': ['pos'],
     'move particles between 2 control points': ['pos'],   // жизнь перекрывает всегда
     'position on model random': ['pos'],
-    'position from parent particles': ['pos'],
+    'position from parent particles': ['pos', 'life'],   // срок занимает, но не пишет
     'lifetime random': ['life'],
     'lifetime from sequence': ['life'],
     'radius random': ['radius'],
@@ -780,7 +781,7 @@ const INITIALIZERS = {
         const sheet = sys.getSheet();
         if (sheet === null) return;
         const seq = sheet.getSequence(p.seq);
-        if (seq) p.lifetime = seq.frames.length / fps;
+        p.lifetime = seq ? seq.frames.length / fps : 1;
     },
 
     'position within box random': (mod, sys, p) => {
@@ -1516,7 +1517,7 @@ const OPERATORS = {
         }
     },
 
-    'movement rotate particle around axis': (mod, sys) => {
+    'movement rotate particle around axis': (mod, sys, strength) => {
         let axis = attr(mod, 'rotation axis', [0, 0, 1]);
         const rate = attr(mod, 'rotation rate', 180) * DEG_TO_RAD;
         const cpNo = attr(mod, 'control point', 0);
@@ -1534,10 +1535,11 @@ const OPERATORS = {
         const rot = (v) => {
             const px = v[0] - cp[0], py = v[1] - cp[1], pz = v[2] - cp[2];
             const dot = ax * px + ay * py + az * pz;
-            // Формула Родрига
-            v[0] = cp[0] + px * c + (ay * pz - az * py) * s + ax * dot * (1 - c);
-            v[1] = cp[1] + py * c + (az * px - ax * pz) * s + ay * dot * (1 - c);
-            v[2] = cp[2] + pz * c + (ax * py - ay * px) * s + az * dot * (1 - c);
+            // Формула Родрига. Окно оператора у Valve не уменьшает угол, а
+            // берёт долю пути по хорде, поэтому радиус при затухании сжимается
+            v[0] = lerp(v[0], cp[0] + px * c + (ay * pz - az * py) * s + ax * dot * (1 - c), strength);
+            v[1] = lerp(v[1], cp[1] + py * c + (az * px - ax * pz) * s + ay * dot * (1 - c), strength);
+            v[2] = lerp(v[2], cp[2] + pz * c + (ax * py - ay * px) * s + az * dot * (1 - c), strength);
         };
         for (const p of sys.particles) { rot(p.pos); rot(p.prevPos); }
     },
@@ -2110,6 +2112,9 @@ export class ParticleSystemInstance {
                          late: POS_MODIFIERS.has(resolveFnName(m.functionName)) }))
             .filter(x => x.fn || (note('Unknown Initializer:', x.mod.functionName), false));
         this.initializers = [...inits.filter(x => !x.late), ...inits.filter(x => x.late)];
+        // Единицу Valve подставляет, только если срок не занял ни один модуль.
+        // Занял, но не записал (позиция от родителя) - остаётся ноль
+        this.constLife = inits.some(x => x.sets && x.sets.includes('life')) ? 0 : 1;
         this.operators = def.operators
             .map(m => ({ mod: m, fn: OPERATORS[resolveFnName(m.functionName)],
                          env: opEnvelope(m) }))
@@ -2318,7 +2323,7 @@ export class ParticleSystemInstance {
         const p = {
             pos: [0, 0, 0],
             prevPos: [0, 0, 0],
-            lifetime: 1,
+            lifetime: this.constLife,
             radius: this.constRadius,
             rotation: this.constRotation,
             rotSpeed: 0,
@@ -2335,7 +2340,7 @@ export class ParticleSystemInstance {
         };
         const inited = new Set();
         for (const { mod, fn, sets } of this.initializers) {
-            if (sets && sets.some(a => inited.has(a))) continue;   // как в Source
+            if (sets && sets.every(a => inited.has(a))) continue;   // как в Source
             fn(mod, this, p);
             if (sets) for (const a of sets) inited.add(a);
             // Позиция «как родилась» - до модификаторов (offset/warp): по ней

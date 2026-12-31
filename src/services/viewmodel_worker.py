@@ -436,11 +436,11 @@ class ViewmodelPreviewWorker(BaseWorker):
         return sequence
 
     def _twist(self, reader, moves: str) -> tuple:
-        """Кости скрутки: они есть только у одетых рук"""
-        from src.services.arm_wear.model import BARE, shown
+        """Кости скрутки: они есть только у одетых рук, а у голых их больше"""
+        from src.services.arm_wear.model import OFF, shown
 
         models = {w.model for w in shown(self.arm_wear)}
-        return arm_twist.helpers(moves, reader, not models.isdisjoint(BARE)) if models else ()
+        return arm_twist.helpers(moves, reader, not models.isdisjoint(OFF)) if models else ()
 
     def _emit_clip(self, arms_dir: str, sequence, arms_smd: str = "", twist: tuple = ()) -> None:
         """Только дорожки кадров - сцена на экране остаётся прежней
@@ -533,11 +533,13 @@ class ViewmodelPreviewWorker(BaseWorker):
             return game_smd
         merged = os.path.join(self._preview_dir or "", "custom_reference.smd")
         try:
+            from src.services import part_materials
             from src.services.smd_service import SMDService
             SMDService.replace_model_sections(
                 self.custom_smd_path, game_smd, merged,
                 keep_user_materials=self.custom_keep_materials,
             )
+            part_materials.apply_to_custom(merged, self.state_specs, self.custom_keep_materials)
         except Exception as exc:                              # noqa: BLE001
             logger.warning(f"[fp] кастомная модель не слилась со скелетом: {exc}")
             return game_smd
@@ -560,7 +562,8 @@ class ViewmodelPreviewWorker(BaseWorker):
         """Копия разборки оружия со своими моделями деталей и состояний и с
         их своими материалами - иначе в руке была бы игровая геометрия. Кэш
         разборки общий, правится копия"""
-        if not (self.part_models or self.state_specs) or self._hand_key != self.weapon_key:
+        if (not (self.part_models or self.state_specs) or self.custom_smd_path
+                or self._hand_key != self.weapon_key):
             return weapon_dir
         from src.services import part_materials
         from src.services.part_model_import import with_part_models
@@ -640,7 +643,8 @@ class ViewmodelPreviewWorker(BaseWorker):
         textures, hints = scene_textures.resolve(
             resolver, ((weapon_names, weapon_cd), (arms_names, arms_cd)))
         hints.update(screen)
-        textures.update(self._blue_arms(resolver, arms_names, arms_cd, arms_dir))
+        if self.team in ("blu", "blue"):
+            textures.update(scene_textures.blue(resolver, arms_names, [arms_dir]))
         if self._wear:
             textures.update(self._wear.red)
             hints.update(self._wear.hints)
@@ -664,31 +668,6 @@ class ViewmodelPreviewWorker(BaseWorker):
         missing = [n for n in (*weapon_names, *arms_names) if n not in textures]
         if missing:
             logger.warning(f"[fp] без текстуры остались материалы: {missing}")
-
-    def _blue_arms(self, resolver, arms_names, cdmaterials, arms_dir: str) -> dict:
-        """Синие текстуры рук под именами КРАСНЫХ материалов
-
-        Меши в сцене названы по материалам первого скина (`medic_red`), а
-        картинку под этим именем можно положить любую - вьювер адресует
-        материалы по имени. Соответствие берётся из `$texturegroup` модели рук:
-        второй скин там и есть синяя команда
-
-        Пусто - команда красная, синих вариантов нет или QC не разобрался
-        """
-        if self.team not in ("blu", "blue") or not arms_names:
-            return {}
-        model = qc_skin_parser.load_model(arms_dir)
-        pairs = model.team_map if model else {}
-        wanted = {red: blue for red, blue in pairs.items()
-                  if red in arms_names and blue and blue != red}
-        if not wanted:
-            return {}
-        blue_map = resolver.texture_map(sorted(set(wanted.values())), cdmaterials)
-        swapped = {red: blue_map[blue] for red, blue in wanted.items()
-                   if blue_map.get(blue)}
-        if swapped:
-            logger.info(f"[fp] руки за BLU: {sorted(swapped)}")
-        return swapped
 
     def _emit_stage(self, stage: mds.Stage) -> None:
         self.progress.emit(self._p[stage.value])

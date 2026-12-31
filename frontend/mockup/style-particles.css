@@ -313,6 +313,8 @@
   background: color-mix(in srgb, var(--surface) 86%, transparent);
 }
 .pdock--pult .ptools__btn { width: 32px; height: 32px; }
+/* Уведомление встаёт над пультом: в узком кадре они накладывались */
+[data-section="particles"] .viewport .viewport__toast { bottom: 64px; }
 .pdock--pult .ptools__btn svg { width: 17px; height: 17px; }
 .pdock--pult .player__play { width: 34px; height: 34px; margin: 0 6px; }
 

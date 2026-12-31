@@ -14,7 +14,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from src.data.translations import tr
 from src.services import model_decompile_service as mds
-from src.services import qc_skin_parser
+from src.services import class_place, qc_skin_parser
 from src.services.build_context import MaterialSlots
 from src.services.model_build_service import ModelBuildService
 from src.services.model_service import ModelService
@@ -24,7 +24,7 @@ from src.services.texture_build import game_source, panel_extras, style_maps
 from src.services.texture_build.relief import Relief
 from src.services.tf2_vpk_extract_service import TF2VPKExtractService
 from src.services.vmt_service import VMTService
-from src.services.vpk_model_pipeline import VpkModelPipeline, materials_of
+from src.services.vpk_model_pipeline import VpkModelPipeline, materials_of, own_skin_table
 from src.shared.file_utils import ensure_directory_exists
 from src.shared.game_paths import game_path
 from src.shared.logging_config import get_logger
@@ -125,6 +125,8 @@ def build_extra_styles(
     for number, entry in enumerate(hat_style_builds, 1):
         replace_smd = entry.get('replace_smd')
         keep_mat = bool(entry.get('keep_materials'))
+        own_home = (class_place.home_smd(entry.get('home_model'), tf2_misc_vpk, str(ctx.temp_dir))
+                    if replace_smd else '')
         img = entry.get('vtf_path') or entry.get('image_path')
         mapped: set = set()
         # Стиль-черновик собирается одной своей текстурой: материалы
@@ -135,6 +137,8 @@ def build_extra_styles(
                      "их собирает только открытый стиль")
         # Одна модель стиля бывает общей на все девять классов
         for mdl_rel in dict.fromkeys(entry.get('mdl_paths') or []):
+            if ctx.cancelled():
+                return
             mdl_norm = game_path(mdl_rel)
             if not mdl_norm:
                 continue
@@ -163,7 +167,7 @@ def build_extra_styles(
 
                 # Имя текстуры и cdmaterials стиля - ДО патча console\
                 cds = ModelBuildService.extract_all_cdmaterials_paths_from_qc(qc_p)
-                tex_name = ModelBuildService.extract_texturegroup_filename(qc_p)
+                tex_name = game_name = ModelBuildService.extract_texturegroup_filename(qc_p)
                 cdmat0 = ModelBuildService.extract_cdmaterials_path_from_qc(qc_p)
                 if not tex_name or not cdmat0:
                     raise ValueError("no texturegroup or cdmaterials in QC")
@@ -173,10 +177,13 @@ def build_extra_styles(
                     ref_smd = VpkModelPipeline._find_decompiled_reference_smd(qc_p, wk, decomp_d)
                     if ref_smd:
                         SMDService.replace_model_sections(
-                            replace_smd, ref_smd, ref_smd, keep_user_materials=keep_mat, qc_path=qc_p,
+                            class_place.placed(replace_smd, own_home, ref_smd, str(st_root)),
+                            ref_smd, ref_smd, keep_user_materials=keep_mat, qc_path=qc_p,
                         )
                         if keep_mat:
                             ModelBuildService.define_missing_bones(qc_p, ref_smd)
+                            names = own_skin_table(qc_p, ref_smd)
+                            tex_name = names[0]
                     else:
                         ctx.warn(f"Своя модель стиля {wk} не встала - в мод попадёт игровая")
 
@@ -199,13 +206,16 @@ def build_extra_styles(
                 relief: Dict[str, tuple] = {}
                 count = write_style_textures(
                     qc_p, entry, img, tex_name, vtf_dir,
-                    _style_look(slots, tex_name, st_root / "orig_vmt"), patched_cd,
+                    _style_look(slots, game_name, st_root / "orig_vmt"), patched_cd,
                     size, format_type, flags, vtf_options,
                     written_textures=written, ctx=ctx, label=wk, relief=relief,
                 )
                 kept = VpkModelPipeline.keep_untouched_materials(
                     qc_p, cds, vtf_dir, textures_vpk, tf2_misc_vpk,
                     str(st_root / "orig_vmt"))
+                for name in names:
+                    if replace_smd and keep_mat and not slots.vmt(name).exists():
+                        ctx.warn(f"У материала {name} нет картинки: в игре он будет фиолетовым")
                 _apply_vmt_edits(qc_p, slots, kept, st_root / "orig_vmt")
                 for name in names:
                     if strip_paints and slots.vmt(name).exists():

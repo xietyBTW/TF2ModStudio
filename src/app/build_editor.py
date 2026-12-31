@@ -12,6 +12,7 @@ import contextlib
 import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from src.app import export_names, gif_question, own_cards
 from src.data.item_kinds import kind_of
 from src.domain.preview import style_build
 from src.services import qc_skin_parser
@@ -79,8 +80,9 @@ class BuildEditor:
 
         Шаги: свои картинки из превью (`_build_images`) -> испечённые склейки
         частей -> вопрос про краску игры (`_answer_tint`) -> запрос сборки
-        (`_build_request`) -> воркер (`_start_build`). Любой шаг до воркера
-        может вернуть ответ странице: ошибку или вопрос
+        (`_build_request`) -> вопрос про длинные анимации (`gif_question`) ->
+        воркер (`_start_build`). Любой шаг до воркера может вернуть ответ
+        странице: ошибку или вопрос
         """
         # Вместе с открытием предмета - по одному: два нажатия разом запускали
         # две сборки, а смена предмета посреди подготовки смешала бы их правки
@@ -99,9 +101,14 @@ class BuildEditor:
         if not mode:
             return {'error': 'Сначала выберите предмет'}
 
-        good, trouble = validate_vpk_filename(vpk_file_name(params.get('filename'), 'mod.vpk'))
+        filename = vpk_file_name(params.get('filename'), 'mod.vpk')
+        good, trouble = validate_vpk_filename(filename)
         if not good:
             return {'error': trouble}
+        taken = export_names.question(self._host._export_settings()[0], filename,
+                                      self._host._work_key(), params.get('overwrite'))
+        if taken:
+            return taken
 
         lost = self._host.works.missing_files() if hasattr(self._host, 'works') else []
         if lost:
@@ -125,7 +132,14 @@ class BuildEditor:
         # строку 1 сборка разбирает как синюю и спрашивает их по имени
         self._style_files = {n.lower(): images.extra[n] for row in images.style_cells.values()
                              for n in row.values() if n in images.extra}
-        return self._start_build(self._build_request(images, mode, paths, params), plan)
+        request = self._build_request(images, mode, paths, params)
+        long_vtfs = [] if params.get('keep_vtfs') else gif_question.long_vtfs(images)
+        if long_vtfs:
+            return {'confirm_vtfs': long_vtfs}
+        long_gifs = [] if params.get('fit_gifs') else gif_question.for_build(images, plan, request)
+        if long_gifs:
+            return {'confirm_gifs': long_gifs}
+        return self._start_build(request, plan, gif_question.baked_sizes(images, plan, request))
 
     def _build_images(self, mode: str, paths: Dict[str, str],
                       params: Dict[str, Any]) -> Any:
@@ -141,8 +155,8 @@ class BuildEditor:
         image = t.uploaded_for_mat(main) if main else None
         # Картинки материалов частей едут своим полем (спеки частей): у них
         # своя картинка на каждую команду, а не одна доп. текстура на все
-        own_parts = set(self._host.preview.part_material_names())
-        extra = {m: p for m, p in t.uploaded_slot_paths().items() if m not in own_parts}
+        apart = {*self._host.preview.part_material_names(), *own_cards.covered(self._host)}
+        extra = {m: p for m, p in t.uploaded_slot_paths().items() if m not in apart}
         # Австралий - что видно на его карточке у каждой команды (своё, как
         # обычная, как красное); игровое сборка пишет оригиналом сама
         # Модель со своими материалами собирает свою таблицу скинов, и
@@ -184,10 +198,10 @@ class BuildEditor:
         # масок и мода из VPK текстура - единственное, что они собирают
         main_from_game = False
         if mode != SKYBOX_MODE and not image and self._model_pipeline_mode(mode):
-            weapon_edits = bool(extra or cells) or self._edits_besides_textures(mode, params)
+            weapon_edits = bool(extra or cells or t.blu_main()) or self._edits_besides_textures(mode, params)
             if not weapon_edits and not decor and not params.get('allow_empty'):
                 # Страница спросит «изменений нет - всё равно собрать?»
-                return {'confirm_empty': True}
+                return {'confirm_empty': 'mod' if self._host.preview.custom_vpk_mode else True}
             # Правлена одна гирлянда - оружие в мод не идёт вовсе (сборка
             # «только гирлянды»), и главная из игры ему не нужна
             main_from_game = weapon_edits or not decor
@@ -195,8 +209,9 @@ class BuildEditor:
             return {'error': 'Не загружено ни одной своей текстуры'}
         return BuildImages(
             image=image, extra=extra,
-            blu={m: p for m, p in t.blu_uploaded_paths().items() if m not in own_parts},
-            decor=decor, worn=self._host.arms.pictures(), parts=self._part_material_specs() or [],
+            blu={m: p for m, p in t.blu_uploaded_paths().items() if m not in apart},
+            decor=decor, baked={**self._host.arms.pictures(), **self._host.charms.pictures()},
+            parts=self._part_material_specs() or [],
             styles=self._own_style_data(), sky=sky, main_from_game=main_from_game,
             style_cells=cells)
 
@@ -242,6 +257,14 @@ class BuildEditor:
                   if style_build.applies(getattr(self._host, '_mode', '')) else [])
         return misc + [m for m in styles if m not in misc]
 
+    def _sleeves_like_red(self, mode: str) -> Dict[str, str]:
+        """«Как красная» у карточек рук. Рукава пишутся отдельно от столбцов
+        скина, и сборка про их синие материалы не спрашивает"""
+        from src.shared.constants import EXTRA_TEX_USE_MAIN
+        if not kind_of(mode).is_hands:
+            return {}
+        return {m: EXTRA_TEX_USE_MAIN for m in self._host.preview.textures.blu_like_red}
+
     def _build_request(self, images: Any, mode: str, paths: Dict[str, str],
                        params: Dict[str, Any]) -> Any:
         """BuildRequest из картинок сборки, параметров страницы и сеанса"""
@@ -277,7 +300,7 @@ class BuildEditor:
             # «Прочее» со страницы: сборка спрашивает про эти материалы так
             # же, как про доп. материалы геометрии
             misc_materials=self._misc_to_ask() or None,
-            panel_blu_textures=images.blu or None,
+            panel_blu_textures={**self._sleeves_like_red(mode), **images.blu} or None,
             force_team=bool(self._host.preview.textures.force_team),
             style_cells=images.style_cells or None,
             isolate_shoulders=bool(params.get('isolate_shoulders')),
@@ -302,6 +325,7 @@ class BuildEditor:
             # найти, и сборка падала на поиске «оружия hat»
             hat_mdl_path=hat_primary,
             hat_class_models=hat_models,
+            own_model_home=self._host.preview.weapon_key if hat_models else None,
             # Правленые соседние стили: у каждого своя модель и своя текстура,
             # но мод один - иначе человек собирал бы их по одному и вручную
             # склеивал
@@ -311,11 +335,11 @@ class BuildEditor:
             # Своя модель снаряда в оружии: на игровой модели и на своей
             part_models=(dict(self._host.preview.part_models) or None
                          if not self._host.preview.custom_vpk_mode else None),
-            charms=([c for c in self._host.preview.charms if c.get('visible', True)] or None
+            charms=(self._host.charms.shown() or None
                     if not self._host.preview.custom_vpk_mode else None),
-            arm_wear=([w for w in self._host.preview.arm_wear if w.get('visible', True)] or None
-                      if kind_of(mode).is_hands else None),
-            arm_cards=images.worn or None,
+            charms_like=self._host.charms.leader(),
+            arm_wear=self._host.arms.worn() or None if kind_of(mode).is_hands else None,
+            side_cards=images.baked or None,
             # Части-материалы: у игровой и у своей модели (у мода из VPK
             # номера треугольников превью - чужие)
             part_materials=(images.parts or None
@@ -347,11 +371,11 @@ class BuildEditor:
             skybox_face_overrides=(images.sky.get('face_overrides') or None),
         )
 
-    def _start_build(self, request: Any, plan: Any) -> Dict[str, Any]:
+    def _start_build(self, request: Any, plan: Any, sizes: Dict[str, Any]) -> Dict[str, Any]:
         """Запускает воркер сборки и переводит его сигналы в события страницы"""
         from src.services.build_worker import BuildWorker
         w = BuildWorker(request=request,
-                        prepare=(lambda report: self._host.parts.bake(plan, report))
+                        prepare=(lambda report: self._host.parts.bake(plan, report, sizes))
                         if plan else None)
 
         # Сборка умеет СПРАШИВАТЬ у интерфейса недостающую текстуру и
@@ -380,7 +404,11 @@ class BuildEditor:
                                                            sub=True))
         # Отмена кончается тем же «не собрано», но это не ошибка: интерфейсу
         # незачем вздрагивать красным
+        owner = self._host._work_key()
+
         def _done(ok: bool, msg: str) -> None:
+            if ok:
+                export_names.remember(request.export_folder, request.filename, owner)
             # Итог в полосе короткий: имя мода и число предупреждений. Сами
             # предупреждения дописаны к сообщению строками «- …» после пустой
             # строки (VPKService, «Внимание:») и лежат в журнале: строкой в
@@ -444,6 +472,7 @@ class BuildEditor:
                     # материала свои - их сборка пишет и без частей
                     specs.append({'name': name, 'base': base, 'tris': list(e['tris']),
                                   'total': e.get('total'), 'late': e.get('late'),
+                                  'state': e.get('state'),
                                   'sources': list(e.get('sources') or []),
                                   'existing': True, 'image': None, 'image_blu': None,
                                   'style_images': {}, 'map_base': None})
@@ -477,6 +506,7 @@ class BuildEditor:
                         styles[table.name_at(int(style), table.col_of(base)).lower()] = own
                 specs.append({'name': name, 'base': base, 'tris': list(e['tris']),
                               'total': e.get('total'), 'late': e.get('late'),
+                              'state': e.get('state'),
                               'sources': list(e.get('sources') or []),
                               'image': image,
                               'image_blu': blu,
@@ -554,11 +584,11 @@ class BuildEditor:
             found.append('part_models')       # своя модель снаряда в оружии
         if any(c.get('visible', True) for c in p.charms):
             found.append('charms')
-        if any(w.get('visible', True) for w in p.arm_wear):
+        if self._host.arms.worn():
             found.append('arm_wear')
         if p.part_materials:
             found.append('part_materials')
-        if t.force_team:
+        if t.force_team or t.blu_like_red:
             found.append('team')
         # Картинка одного лишь стиля: в слотах базы её нет
         if any(os.path.isfile(path or '') for by_mat in t.skin_overrides.values()

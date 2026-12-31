@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from src.app import export_names
 from src.shared.logging_config import get_logger
 from src.shared.validators import validate_vpk_filename, vpk_file_name
 
@@ -301,7 +302,7 @@ class ToolsEditor:
         """Текстура материала частиц (своя или игровая) - в папку экспорта"""
         pcf = self._host.particles.pcf
         if pcf is None:
-            return {'error': 'PCF не загружен'}
+            return {'error': 'Сначала выберите эффект'}
         paths = self._host.tf2_paths()
         if 'error' in paths:
             return paths
@@ -354,7 +355,8 @@ class ToolsEditor:
         return {'conflicts': merge_plan.conflicts(paths)}
 
     def merge_vpk(self, files: Optional[List[str]] = None, name: str = '',
-                  confirmed: bool = False, lang: str = 'ru') -> Dict[str, Any]:
+                  confirmed: bool = False, lang: str = 'ru',
+                  overwrite: bool = False) -> Dict[str, Any]:
         """
         Сливает несколько модов из папки экспорта в один VPK
 
@@ -385,5 +387,10 @@ class ToolsEditor:
                 return {'conflicts': found}
 
         export_folder, _ = self._host._export_settings()
+        taken = export_names.question(export_folder, name, agreed=overwrite)
+        if taken:
+            return taken
+        # Был мод предмета, станет сборный: пересборка предмета его затрёт
+        export_names.remember(export_folder, name)
         from src.services.merge_vpk_worker import MergeVpkWorker
         return self._run_tool(MergeVpkWorker(paths, name, export_folder, lang))

@@ -21,9 +21,10 @@ def arm_wear_catalog(lang: str = '') -> Dict[str, object]:
 
 
 @endpoint
-def add_arm_wear(fields: Optional[Dict[str, object]] = None, lang: str = '') -> Dict[str, object]:
+def add_arm_wear(fields: Optional[Dict[str, object]] = None, late: bool = False,
+                 lang: str = '') -> Dict[str, object]:
     from src.app.session import session
-    return session().arms.add(fields or {}, _lang(lang))
+    return session().arms.add(fields or {}, _lang(lang), late=bool(late))
 
 
 @endpoint
@@ -72,16 +73,37 @@ def arm_skin_layer(name: str = '', shuffle: int = 0) -> Dict[str, str]:
 
 
 @endpoint
+def arm_skin_pens() -> Dict[str, object]:
+    """Чем рисует кисть по коже: шум, перья и цвета"""
+    from src.app.session import session
+    return session().arms.skin_pens()
+
+
+@endpoint
+def arm_skin_ready(lang: str = '') -> Dict[str, object]:
+    """Руки в кадре - со своей кожей, ещё пустой"""
+    from src.app.session import session
+    return session().arms.ready_skin(_lang(lang))
+
+
+@endpoint
 def arm_skin_sprite(sketch: str = '') -> Dict[str, str]:
     from src.app.session import session
     return {'path': session().arms.skin_sprite(str(sketch))}
 
 
 @endpoint
-def arm_skin_paint() -> Dict[str, bool]:
+def arm_skin_room() -> Dict[str, object]:
+    """Где на руках видно голую кожу: новая наколка встаёт туда"""
+    from src.app.session import session
+    return session().arms.skin_room()
+
+
+@endpoint
+def arm_skin_paint(lang: str = '') -> Dict[str, object]:
     """Картинка кожи по последним правкам. Готова - событие materials"""
     from src.app.session import session
-    return {'painting': session().arms.paint_skin()}
+    return session().arms.paint_skin(_lang(lang))
 
 
 @endpoint

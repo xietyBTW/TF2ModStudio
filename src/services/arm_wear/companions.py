@@ -11,7 +11,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable, Dict, Optional, Sequence, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 from src.data.viewmodel_anims import ROBOT_ARMS, VIEWMODEL_ONLY, animations_mdl, arms_mdl
 from src.services import build_notes

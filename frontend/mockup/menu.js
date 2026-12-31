@@ -219,7 +219,10 @@ export function contextMenu(e, items) {
 
     hideSubs(0);
     fill(menuEl, items, 0);
-    showAt(menuEl, e.clientX, e.clientY);
+    // Enter и пробел дают щелчок без места: меню встаёт под своей кнопкой
+    const key = e.type === 'click' && e.detail === 0 && e.target.getBoundingClientRect();
+    if (key) showAt(menuEl, key.left, key.bottom + 4);
+    else showAt(menuEl, e.clientX, e.clientY);
     document.addEventListener('mousedown', onAway, true);
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('mousemove', onMove, true);

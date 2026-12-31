@@ -329,6 +329,7 @@ class _SceneWorker(BaseWorker):
     links_ready = Signal(object, object)
     animated_ready = Signal(object)
     multi_material = Signal(object)
+    blue_materials = Signal(object)
     editable_materials = Signal(object)
     classes_available = Signal(object)
     actions_available = Signal(object)

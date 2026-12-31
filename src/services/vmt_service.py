@@ -368,16 +368,16 @@ class VMTService:
         framenum_re = re.escape(framenumvar)
 
         try:
-            fps_int = int(fps)
-        except Exception:
-            fps_int = 30
-        if fps_int <= 0:
-            fps_int = 30
+            rate = f"{round(float(fps), 2):g}"
+        except (TypeError, ValueError):
+            rate = "30"
+        if float(rate) <= 0:
+            rate = "30"
 
         def update_framerate(text: str) -> str:
             return re.sub(
                 r'(?im)^(\s*"?animatedtextureframerate"?\s+)"?\d+(\.\d+)?"?\s*$',
-                r'\g<1>"' + str(fps_int) + '"',
+                r'\g<1>"' + rate + '"',
                 text,
             )
 
@@ -391,11 +391,13 @@ class VMTService:
                 if end_root != -1:
                     content = content[:end_root] + f'\n\t"{framenumvar}" "0"\n' + content[end_root:]
 
+        # Из двух блоков Proxies игра читает только первый, поэтому находить
+        # его надо при любом переводе строки и с комментарием рядом.
         # [ \t] вместо \s: \s захватывает переводы строк, из-за чего ^ уезжал на
         # предыдущую (пустую) строку - тогда proxies_indent получался с '\n'
-        # внутри и каждая вставленная строка удваивала перевод, а .end() съедал
-        # '{' со следующей строки и прокси вставлялся ВНУТРЬ соседнего блока
-        proxies_key = re.search(r'(?im)^[ \t]*"?proxies"?[ \t]*(\{)?[ \t]*$', content)
+        # внутри и каждая вставленная строка удваивала перевод
+        find_proxies = re.compile(r'(?im)^[ \t]*"?proxies"?(?=[\s{/]|$)').search
+        proxies_key = find_proxies(content)
         if not proxies_key:
             end_root = content.rfind('}')
             if end_root != -1:
@@ -404,12 +406,12 @@ class VMTService:
                     + '\n\t"Proxies"\n\t{\n\t}\n'
                     + content[end_root:]
                 )
-            proxies_key = re.search(r'(?im)^[ \t]*"?proxies"?[ \t]*(\{)?[ \t]*$', content)
+            proxies_key = find_proxies(content)
 
         if proxies_key:
             proxies_line_start = proxies_key.start()
             proxies_indent = re.match(r'[ \t]*', content[proxies_line_start:]).group(0)
-            brace_pos = content.find('{', proxies_key.end() - 1)
+            brace_pos = content.find('{', proxies_key.end())
             if brace_pos == -1:
                 nl = content.find('\n', proxies_key.end())
                 if nl == -1:
@@ -428,12 +430,11 @@ class VMTService:
                     # Some VMTs (e.g. Hypno-Eyes) have a default AnimatedTexture proxy for $detail -
                     # that's a different variable and must not block us from adding our own.
                     # По этой же причине прокси $basetexture не мешает добавить $bumpmap
-                    has_var_anim = bool(re.search(
-                        r'(?si)"?AnimatedTexture"?\s*\{[^}]*"?animatedtexturevar"?\s+"?' + var_re + r'"?',
-                        block,
-                    ))
+                    # Частота меняется только у него: у блеска своя
+                    patched_block, has_var_anim = re.subn(
+                        r'(?si)"?AnimatedTexture"?\s*\{[^}]*"?animatedtexturevar"?\s+"?' + var_re
+                        + r'(?!\w)"?[^}]*\}', lambda m: update_framerate(m.group(0)), block)
                     if has_var_anim:
-                        patched_block = update_framerate(block)
                         content = content[:brace_pos] + patched_block + content[end + 1:]
                     else:
                         brace_line_end = content.find('\n', brace_pos)
@@ -447,7 +448,7 @@ class VMTService:
                             + inside_indent + '{\n'
                             + inside_indent + f'\t"animatedtexturevar" "{var}"\n'
                             + inside_indent + f'\t"animatedtextureframenumvar" "{framenumvar}"\n'
-                            + inside_indent + '\t"animatedtextureframerate" "' + str(fps_int) + '"\n'
+                            + inside_indent + '\t"animatedtextureframerate" "' + rate + '"\n'
                             + inside_indent + '}\n'
                         )
                         content = content[:insert_at] + insertion + content[insert_at:]
@@ -601,8 +602,10 @@ class VMTService:
         карты без текстуры (rim light) - выключает флаг
 
         Сопутствующие числа ($detailscale, $phongboost…) остаются: без пути
-        карты движок их не читает, а $phong и $envmap могли стоять в моде и до
-        неё. Только живые строки - закомментированные не трогаем
+        карты движок их не читает, а $phong мог стоять в моде и до неё.
+        Свечение и отражение (`switch`) уходят вместе с маской: без неё они
+        легли бы на всю модель. Только живые строки - закомментированные не
+        трогаем
         """
         from src.data.material_maps import MATERIAL_MAPS
 
@@ -610,7 +613,9 @@ class VMTService:
         if not cfg or not os.path.exists(vmt_path):
             return False
         if cfg.get('path_param'):
-            return VMTService.remove_param(vmt_path, cfg['path_param'])
+            gone = [VMTService.remove_param(vmt_path, p)
+                    for p in (cfg['path_param'], cfg.get('switch')) if p]
+            return any(gone)
         if map_id == 'phongcolor':
             # Цвет блика - это $phongtint или $phongalbedotint, не обводка
             tint = VMTService.remove_param(vmt_path, '$phongtint')
@@ -624,8 +629,18 @@ class VMTService:
 
     @staticmethod
     def remove_paint_proxies(vmt_path: str) -> None:
+        """`without_paint` for a VMT file"""
+        if not os.path.exists(vmt_path):
+            return
+        with open(vmt_path, 'r', encoding='utf-8', errors='replace') as f:
+            content = f.read()
+        with open(vmt_path, 'w', encoding='utf-8') as f:
+            f.write(VMTService.without_paint(content))
+
+    @staticmethod
+    def without_paint(content: str) -> str:
         """
-        Removes game paint (tint color) proxies from a hat VMT file so that
+        Removes game paint (tint color) proxies from a hat VMT so that
         the user's texture displays without TF2 paint coloring
 
         Removes:
@@ -638,48 +653,26 @@ class VMTService:
         Adds:
           - Equals proxy: maps $yellow -> $color2
         """
-        if not os.path.exists(vmt_path):
-            return
+        for param in ('$blendtintbybasealpha', '$blendtintcoloroverbase',
+                      '$colortint_base', '$colortint_tmp'):
+            content = re.sub(_live_param(param).pattern + r'[^\n]*\n?', '', content,
+                             flags=re.IGNORECASE | re.MULTILINE)
 
-        with open(vmt_path, 'r', encoding='utf-8', errors='replace') as f:
-            content = f.read()
-
-        # Remove paint-related parameter lines
-        for param in (
-            r'\$blendtintbybasealpha',
-            r'\$blendtintcoloroverbase',
-            r'\$colortint_base',
-            r'\$colortint_tmp',
-        ):
-            content = re.sub(
-                r'[ \t]*"?' + param + r'"?\s+"[^"\n]*"[ \t]*\r?\n',
-                '',
-                content,
-                flags=re.IGNORECASE,
-            )
-
-        # Remove paint proxy blocks
-        content = VMTService._remove_named_vmt_block(content, 'ItemTintColor')
-        content = VMTService._remove_named_vmt_block(content, 'SelectFirstIfNonZero')
-        content = VMTService._remove_named_vmt_block(
-            content, 'Multiply',
-            condition=lambda body: bool(re.search(r'\$color2', body, re.IGNORECASE)),
-        )
+        for name in ('ItemTintColor', 'SelectFirstIfNonZero'):
+            content = VMTService._remove_vmt_blocks(content, name, lambda body: True)
+        content = VMTService._remove_vmt_blocks(
+            content, 'Multiply', lambda body: re.search(r'\$color2', body, re.IGNORECASE))
 
         # Add Equals proxy inside the Proxies block
         content = VMTService._insert_equals_proxy(content)
 
         # Collapse 3+ consecutive blank lines down to at most 2
-        content = re.sub(r'\n{3,}', '\n\n', content)
-
-        with open(vmt_path, 'w', encoding='utf-8') as f:
-            f.write(content)
+        return re.sub(r'\n{3,}', '\n\n', content)
 
     @staticmethod
     def _remove_vmt_blocks(content: str, name: str, condition) -> str:
         """Все блоки `name { … }`, чьё тело проходит `condition`, - долой.
-        В отличие от _remove_named_vmt_block смотрит ВСЕ одноимённые блоки:
-        AnimatedTexture в одном VMT бывает и у основы, и у $detail"""
+        Одноимённых бывает несколько: AnimatedTexture и у основы, и у $detail"""
         # Имя, затем { - на той же строке или ниже, с комментарием между:
         # `"BurnLevel" {` и `"BurnLevel" // огонь` тоже встречаются
         header_re = re.compile(r'^[ \t]*"?' + re.escape(name) + r'"?(?=[\s{/])',
@@ -730,55 +723,13 @@ class VMTService:
         return True
 
     @staticmethod
-    def _remove_named_vmt_block(content: str, name: str, condition=None) -> str:
-        """
-        Remove the first matching named proxy block from VMT content.
-        Handles both 'Name\\n{' and 'Name {' styles.
-        If condition is provided, only removes the block when condition(block_body) is True
-        """
-        header_re = re.compile(
-            r'^[ \t]*"?' + re.escape(name) + r'"?[ \t]*\r?\n',
-            re.IGNORECASE | re.MULTILINE,
-        )
-
-        m = header_re.search(content)
-        if not m:
-            return content
-
-        # Find the next '{' after the header line; everything between must be whitespace
-        next_brace = content.find('{', m.end())
-        if next_brace == -1:
-            return content
-
-        between = content[m.end():next_brace]
-        if between.strip():
-            return content
-
-        # Count braces to find the matching '}'
-        end = VMTService._find_block_end(content, next_brace)
-
-        if end is None:
-            return content
-
-        block_body = content[next_brace:end + 1]
-
-        if condition is not None and not condition(block_body):
-            return content
-
-        remove_end = end + 1
-        if remove_end < len(content) and content[remove_end] in ('\n', '\r'):
-            remove_end += 1
-
-        return content[:m.start()] + content[remove_end:]
-
-    @staticmethod
     def _insert_equals_proxy(content: str) -> str:
         """
         Insert an Equals proxy ($yellow -> $color2) before the closing brace
-        of the Proxies block.  Does nothing if Equals is already present or
-        if there is no Proxies block
+        of the Proxies block.  Does nothing if some Equals already writes
+        $color2 or if there is no Proxies block
         """
-        if re.search(r'"?Equals"?\s*[\r\n]', content, re.IGNORECASE):
+        if re.search(r'"?Equals"?\s*\{[^}]*"?resultVar"?\s+"?\$color2\b', content, re.IGNORECASE):
             return content
 
         proxies_re = re.compile(r'(?im)^[ \t]*"?Proxies"?[ \t]*\r?\n')

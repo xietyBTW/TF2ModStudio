@@ -66,7 +66,7 @@ export function buildCharms(THREE, data, material) {
     p.meshes.forEach(m => {
       const mesh = new THREE.Mesh(geometry(THREE, m, false), look(m.material));
       mesh.name = m.material;
-      mesh.userData = { charm: true, source: m.source || '' };
+      mesh.userData = { charm: true };
       node.add(mesh);
     });
     return node;
@@ -185,26 +185,33 @@ export function stepCharms(THREE, built, dt, frame = null, drift = null) {
 // Картинки подвесок-моделей: брелок пересобирается на каждую правку, а
 // картинка у него та же - грузим её один раз
 const _textures = new Map();
-function charmTexture(THREE, url, requestRender) {
-  if (!_textures.has(url)) {
-    const tex = new THREE.TextureLoader().load(url, () => requestRender && requestRender());
+function charmTexture(THREE, url, ready) {
+  let tex = _textures.get(url);
+  if (!tex) {
+    tex = new THREE.TextureLoader().load(url, () => tex.userData.wait.splice(0).forEach(f => f()));
+    tex.userData.wait = [];
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     _textures.set(url, tex);
   }
-  return _textures.get(url);
+  if (ready && !tex.image) tex.userData.wait.push(ready);
+  return tex;
 }
 
-// Материалы брелка: металл блестит, шнурок матовый, модель - со своей
-// картинкой. ghost - полупрозрачный призрак под курсором
-export function charmMaterial(THREE, name, look, ghost = false, requestRender = null) {
-  const color = new THREE.Color(look.color || '#b8b8b8');
-  let mat;
-  if (look.finish === 'cord') mat = new THREE.MeshLambertMaterial({ color });
-  else if (look.finish === 'model') {
-    mat = new THREE.MeshPhongMaterial({ color, specular: 0x333333, shininess: 20,
-      map: look.texture ? charmTexture(THREE, look.texture, requestRender) : null });
-  } else mat = new THREE.MeshPhongMaterial({ color, specular: 0x999999, shininess: 60 });
+// Каждый мазок кистью - новая картинка: прошлые из памяти карты долой
+function dropTextures(materials) {
+  const used = new Set(Object.values(materials || {}).map(m => m.texture));
+  for (const [url, tex] of _textures) if (!used.has(url)) { tex.dispose(); _textures.delete(url); }
+}
+
+// Материалы брелка: металл блестит, шнурок матовый, своя картинка - поверх
+// любого. ghost - полупрозрачный призрак под курсором
+export function charmMaterial(THREE, name, look, ghost = false, ready = null) {
+  const opts = { color: new THREE.Color((!look.texture && look.color) || (look.texture ? '#ffffff' : '#b8b8b8')),
+                 map: look.texture ? charmTexture(THREE, look.texture, ready) : null };
+  const [specular, shininess] = look.finish === 'model' ? [0x333333, 20] : [0x999999, 60];
+  const mat = look.finish === 'cord' ? new THREE.MeshLambertMaterial(opts)
+    : new THREE.MeshPhongMaterial({ ...opts, specular, shininess });
   if (ghost) Object.assign(mat, { transparent: true, opacity: 0.6, depthWrite: false });
   mat.name = name;
   return mat;
@@ -315,15 +322,40 @@ export function createCharmLayer(THREE, env) {
                                  () => Boolean(frame) && !picking && attached());
   const view = createCharmFrame(THREE, env, () => built, gizmo, () => Boolean(frame), attached);
 
+  const all = () => (built ? [...built.meshes, ...built.parts.flatMap(n => n.children)] : []);
+
   const layer = {
     set(data) {
       disposeCharms(built);
+      dropTextures(data && data.materials);
       if (frame) { frame.removeFromParent(); frame = null; }
       built = buildCharms(THREE, data,
                           (name, look) => charmMaterial(THREE, name, look, false, env.requestRender));
       mount();
     },
     mount,
+    // Новые картинки на те же меши. Прежняя держится, пока не придёт своя
+    looks(materials) {
+      dropTextures(materials);
+      for (const mesh of all().filter(m => materials[m.name])) {
+        const put = () => {
+          if (mesh.userData.next !== mat) { mat.dispose(); return; }
+          mesh.material.dispose();
+          mesh.material = mat;
+          if (env.requestRender) env.requestRender();
+        };
+        const mat = charmMaterial(THREE, mesh.name, materials[mesh.name], false, put);
+        mesh.userData.next = mat;
+        if (!mat.map || mat.map.image) put();
+      }
+    },
+    meshes: () => (built && attached() ? all() : []),
+    // Кости качаются, а рамку меша three считает один раз
+    hit(ray) {
+      const meshes = layer.meshes();
+      meshes.forEach(m => { if (m.isSkinnedMesh) m.boundingSphere = m.boundingBox = null; });
+      return ray.intersectObjects(meshes, false);
+    },
     // Шаг кадра; true - брелки ещё качаются и кадр нужен
     step(dt) {
       if (env.model() !== mountedOn) { view.forget(); mount(); }
@@ -420,6 +452,7 @@ export function createCharmLayer(THREE, env) {
   }
   if (env.win) {
     Object.assign(env.win, { setCharms: (data) => layer.set(data),
+                             setCharmLooks: (materials) => layer.looks(materials),
                              setCharmPick: (on) => layer.pick(on),
                              shakeCharm: (index) => layer.shake(index),
                              runCharms: (on) => layer.run(on),

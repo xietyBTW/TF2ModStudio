@@ -121,7 +121,7 @@ def export_vpk(pcf, dest_path: str, language: str = "en",
         Путь к созданному VPK
     """
     if pcf.root is None:
-        raise RuntimeError("PCF не загружен")
+        raise RuntimeError("Сначала выберите эффект")
     from src.services.packaging_service import PackagingService
 
     dest = Path(dest_path)
@@ -183,6 +183,7 @@ def serialize_pcf(pcf) -> bytes:
         raw0, version=enc_ver, fmt_name=fmt_name, fmt_ver=fmt_ver,
         unicode="silent")
     copy_root, _, _ = Element.parse(io.BytesIO(raw0.getvalue()))
+    pcf.restore_attr_names(copy_root)
     strip_default_attrs(copy_root)
     merge_duplicate_elements(copy_root)
 
@@ -325,7 +326,8 @@ def size_summary(pcf) -> Dict[str, object]:
         logger.debug(f"размер PCF для сводки: {exc}")
         return {}
     return {"file": pcf_vpk_path(pcf).rsplit("/", 1)[-1],
-            "size": size, "ceiling": pcf._loaded_size}
+            "size": size, "ceiling": pcf._loaded_size,
+            "textures": sum(rel.endswith(".vtf") for rel in active_custom_files(pcf))}
 
 
 def casual_size_overflow(pcf) -> Optional[int]:
@@ -343,6 +345,6 @@ def casual_size_overflow(pcf) -> Optional[int]:
 def save(pcf, dest_path: str) -> None:
     """Сохраняет текущее дерево в бинарный (сжатый) PCF"""
     if pcf.root is None:
-        raise RuntimeError("PCF не загружен")
+        raise RuntimeError("Сначала выберите эффект")
     write_bytes_atomic(dest_path, serialize_pcf(pcf))
     logger.info(f"PCF сохранён: {dest_path}")

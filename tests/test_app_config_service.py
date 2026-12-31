@@ -22,7 +22,7 @@ class AppConfigServiceTests(unittest.TestCase):
                 with patch.object(AppConfig, "CONFIG_FILE", config_file):
                     config = AppConfig.load_config()
             self.assertTrue(config_file.exists())
-            self.assertEqual(config["export_folder"], "export")
+            self.assertEqual(config["export_folder"], AppConfig.DEFAULT_CONFIG["export_folder"])
 
     def test_load_config_invalid_json(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -33,7 +33,7 @@ class AppConfigServiceTests(unittest.TestCase):
             with patch.object(AppConfig, "CONFIG_DIR", config_dir):
                 with patch.object(AppConfig, "CONFIG_FILE", config_file):
                     config = AppConfig.load_config()
-            self.assertEqual(config["export_folder"], "export")
+            self.assertEqual(config["export_folder"], AppConfig.DEFAULT_CONFIG["export_folder"])
 
     def test_load_config_with_bom_keeps_settings(self):
         # Блокнот и PowerShell сохраняют с BOM - настройки не должны слетать

@@ -289,25 +289,21 @@ def render_extra_texture(
     out_vtf = vtf_output_path / f"{name}.vtf"
     out_vmt = vtf_output_path / f"{name}.vmt"
 
-    fps = None
-    if str(img).lower().endswith('.vtf'):
-        copy_file_safe(img, out_vtf)
-    else:
-        # Доп. материалы не бывают normal-map -> снимаем 'normal'; единый рендер
-        # (анимация / обычная картинка) через TextureService.render_image_to_vtf
-        opts = dict(vtf_options) if vtf_options else {}
-        opts.pop("normal", None)
-        fps, _ = TextureService.render_image_to_vtf(
-            img,
-            vtf_output_path=vtf_output_path,
-            out_vtf_path=out_vtf,
-            temp_png_path=vtf_output_path / f"{name}.png",
-            normal_base="",
-            size=size,
-            format_type=format_type,
-            flags=flags,
-            vtf_options=opts,
-        )
+    # Доп. материалы не бывают normal-map -> снимаем 'normal'; единый рендер
+    # (готовый VTF / анимация / обычная картинка)
+    opts = dict(vtf_options) if vtf_options else {}
+    opts.pop("normal", None)
+    fps, _ = TextureService.render_image_to_vtf(
+        img,
+        vtf_output_path=vtf_output_path,
+        out_vtf_path=out_vtf,
+        temp_png_path=vtf_output_path / f"{name}.png",
+        normal_base="",
+        size=size,
+        format_type=format_type,
+        flags=flags,
+        vtf_options=opts,
+    )
 
     if not out_vmt.exists():
         # Пер-материальный отредактированный VMT (если пользователь правил его

@@ -33,6 +33,7 @@ let busyTimer = null;    // отложенный показ
 let holdTimer = null;    // отложенная уборка
 let busyText = '';       // что покажем, когда таймер сработает
 let shownAt = 0;         // когда подпись появилась; 0 - её нет
+let hushed = false;      // работа идёт молча
 
 /** Стадия работы - текст с многоточием. Стадии воркера приходят с тремя
  *  точками, а не символом «…», и без них у оружия вся загрузка шла без блика */
@@ -57,7 +58,7 @@ function put(text) {
 export function say(text) {
   if (text && !isStage(text)) { notify(text, 'done'); return; }
   stopBusy();
-  if (text) { put(text); return; }
+  if (text) { hushed = false; put(text); return; }
 
   // Убрать просят сразу, но если подпись только что появилась - дадим её
   // дочитать: полсекунды текста лучше, чем вспышка
@@ -91,6 +92,7 @@ let toastTimer = null;
  *  поэтому подпись о ней снимаем сразу */
 function notify(text, kind) {
   stopBusy();
+  if (kind === 'error') hushed = false;
   put('');
   const el = stage.toast;
   el.firstElementChild.textContent = text;
@@ -112,6 +114,7 @@ function notify(text, kind) {
  * следующая стадия той же работы, а не новая вспышка.
  */
 export function sayBusy(text) {
+  if (hushed) return;
   clearTimeout(holdTimer);
   holdTimer = null;
   if (shownAt) { put(text); return; }
@@ -121,6 +124,12 @@ export function sayBusy(text) {
   busyText = text;
   if (busyTimer) return;
   busyTimer = setTimeout(() => { busyTimer = null; put(busyText); }, BUSY_DELAY);
+}
+
+/** Молча до следующей модели: в кадре она будет такой же, как сейчас */
+export function hush(on) {
+  hushed = on;
+  if (on) stopBusy();
 }
 
 /**

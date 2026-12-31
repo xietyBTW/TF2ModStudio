@@ -4,7 +4,9 @@
 собрать» не должно предлагать это «чинить» в нетронутом эффекте
 """
 
-from src.app.particles_editor import _touched
+from types import SimpleNamespace
+
+from src.app.particles_editor import ParticlesEditor, _touched
 
 CAMERA = (None, 0, "control point to disable rendering if it is the camera", "integer")
 
@@ -37,3 +39,37 @@ def test_module_attribute_follows_the_module_diff():
     assert not _touched(_entry("changed", modules={"emitters": {0: {"status": "changed",
                                                                     "attrs": ["emission_rate"]}}}), fix)
     assert _touched(_entry("changed", modules={"emitters": {1: {"status": "added", "attrs": []}}}), fix)
+
+
+def _editor(stock, now, found):
+    pcf = SimpleNamespace(
+        systems_json=lambda: now, _stock_systems=stock,
+        materials_json=lambda root, names: {n: {} for n in names if n in found},
+        material_names=lambda: [s["attrs"]["material"]["v"] for s in now.values()],
+        is_custom_material=lambda name: name == "effects/mine.vmt",
+        rename_material=lambda old, new: False)
+    editor = ParticlesEditor.__new__(ParticlesEditor)
+    editor._host = SimpleNamespace(tf2_paths=lambda: {"root": "tf2"})
+    editor.pcf = pcf
+    return editor
+
+
+def _system(material, **attrs):
+    return {"attrs": {"material": {"t": "string", "v": material},
+                      **{k: {"t": "integer", "v": v} for k, v in attrs.items()}}}
+
+
+def test_only_an_own_material_without_texture_is_reported():
+    editor = _editor(
+        {"moved": _system("a.vmt"), "tuned": _system("gone.vmt", rate=1), "same": _system("gone.vmt")},
+        {"moved": _system("b.vmt"), "tuned": _system("gone.vmt", rate=2), "same": _system("gone.vmt")},
+        found=())
+    assert [f.system for f in editor._lint_own() if f.rule == "material_missing"] == ["moved"]
+
+
+def test_material_path_must_fit_the_mod():
+    now = {"a": _system("effects/mine.vmt"), "b": _system("effects/other.vmt")}
+    editor = _editor(now, now, found=())
+    for bad in ("", "../../x.vmt", "effects/мой.vmt", "effects/a?.vmt"):
+        assert "латиницей" in editor.rename_particle_material("effects/mine.vmt", bad)["error"]
+    assert "занят" in editor.rename_particle_material("effects/mine.vmt", "effects\\other")["error"]

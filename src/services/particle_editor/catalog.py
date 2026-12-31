@@ -168,6 +168,26 @@ def canonical_attr_name(cls, group: Optional[str], function_name: str,
     return attr_name
 
 
+def restore_attr_names(cls, root) -> None:
+    """
+    Возвращает именам параметров написание игры
+
+    Имя в чужом регистре игра не читает и берёт умолчание, а в готовых
+    файлах такие имена встречаются. Модули не из каталога не трогаем
+    """
+    for d in root["particleSystemDefinitions"].iter_elem():
+        targets = [((None, ""), d)]
+        for group in MODULE_GROUPS:
+            if group in d:
+                targets += [((group, module_fn(m)), m) for m in d[group].iter_elem()]
+        for key, el in targets:
+            names = cls._attr_canonical.get(key) or {}
+            for attr in list(el.values()):
+                name = names.get(attr.name.lower(), attr.name)
+                if name != attr.name:
+                    el[name] = attr
+
+
 #: Версия формата дискового кэша (растёт, когда меняется его состав)
 _CATALOG_FORMAT = 7   # 7: + корни {дочерняя: корневая система}
 

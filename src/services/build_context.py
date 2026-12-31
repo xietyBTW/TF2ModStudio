@@ -74,7 +74,7 @@ class TextureBuildContext:
         """
         Рендерит пользовательское изображение во вторичный VTF
 
-        custom VTF -> копия, анимированное изображение -> анимированный VTF
+        готовый VTF -> копия, анимированное изображение -> анимированный VTF
         (возвращает fps), иначе -> обычный VTF через PNG. Опция normal всегда
         снимается (вторичные материалы не бывают normal-map)
 
@@ -173,6 +173,8 @@ class BuildContext:
     warnings: List[str] = field(default_factory=list)
     #: Игровые VTF, положенные в мод по ходу сборки (MaterialSlots.put_game_vtf)
     game_textures: Dict[str, str] = field(default_factory=dict)
+    #: Нажали ли «Остановить»: моделей шапки бывает девять на стиль
+    cancelled: Callable[[], bool] = lambda: False
 
     def warn(self, message: str) -> None:
         """Добавляет предупприждение пользователю (без дублей) + лог"""

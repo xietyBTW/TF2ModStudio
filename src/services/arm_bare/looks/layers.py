@@ -1,4 +1,4 @@
-"""Слои на голой коже: живость, вены, синяки, шрамы, волосы, грязь
+"""Слои на голой коже: живость, вены, синяки, шрамы, волосы, грязь, кровь
 
 Слой - стопка смывок, сложенная в одну. От силы слоя она не зависит, поэтому считается
 один раз, а ползунок только смешивает. Складывает слои и страница (viewer_skin_live.js)
@@ -6,12 +6,15 @@
 
 from __future__ import annotations
 
-from typing import Callable, Dict, List, NamedTuple, Tuple
+from typing import Callable, Dict, Iterator, List, NamedTuple, Tuple
 
 import numpy as np
 
-from src.services.arm_bare.looks.flash import AROUND, Flash, turned
+from src.services.arm_bare.looks import veins as net
+from src.services.arm_bare.looks.flash import AROUND, Flash
 from src.services.arm_bare.looks.spot import Bent, Spot, step
+from src.services.arm_bare.looks.strokes import turned
+from src.services.arm_wear.surface import wrapped
 
 WHOLE = 200                             # столько в сложенном слое значит, что кожа прежняя
 _VISIBLE = 65                           # градусов в обе стороны от игрока: дальше рисунок не попадёт в кадр
@@ -59,56 +62,29 @@ def alive(spot: Spot) -> List[Wash]:
 
 
 def veins(spot: Spot) -> List[Wash]:
-    """Вены внутри предплечья и на тыльной стороне кисти"""
-    lines = []
-    for left, kind in ((True, 40), (False, 41)):
-        dice = spot.dice(kind)
-
-        def path(points, wide: float, flash: Flash) -> None:
-            moved = np.array(points, float) + dice.uniform(-0.22, 0.22, (len(points), 2))
-            t = np.linspace(0, len(moved) - 1, 120)
-            wave = 0.10 * np.sin(t * 5.1 + dice.uniform(0, 6)) + 0.05 * np.sin(t * 11 + dice.uniform(0, 6))
-            dots = np.column_stack([_through(t, moved[:, 0]), _through(t, moved[:, 1]) + wave])
-            thick = 1 - 0.55 * np.linspace(0, 1, len(dots)) + 0.18 * np.sin(t * 7 + dice.uniform(0, 6))
-            flash.taper(dots, wide * thick)
-
-        fore, back = Flash(), Flash()
-        path([(12.5, -1.5), (9.6, -0.9), (6.6, -0.5), (3.6, 0.3), (0.4, 0.2)], 0.30, fore)
-        path([(9.4, 1.7), (7.6, 0.9), (6.2, -0.4)], 0.24, fore)
-        path([(6.4, -0.5), (4.2, -1.5), (1.6, -1.4)], 0.22, fore)
-        path([(3.8, 0.3), (2.2, 1.1), (0.9, 1.3)], 0.17, fore)
-        # Тыльная сторона кисти: от запястья к промежуткам между костяшками
-        long = -spot.fingers
-        for y in (-0.85, 0.0, 0.85):
-            path([(1.4, 0.3), (-0.25 * long, 0.25 * y), (-0.6 * long, 0.8 * y), (-0.95 * long, y)], 0.24, back)
-        path([(-0.55 * long, -0.75), (-0.42 * long, 0.0), (-0.62 * long, 0.75)], 0.17, back)
-        lines += [(fore, spot, left), (back, spot.back(), left)]
-    deep, lit = (np.maximum.reduce([flash.shifted(lift).soft(size).on(where, left) for flash, where, left in lines])
-                 for lift, size in ((0.0, 0.10), (-0.15, 0.09)))
-    faint = 0.55 + 0.9 * (spot.noise(1.4, 42) - 0.3)
+    deep, lit = net.drawn(spot)
+    # На плече вены уходят под мышцу
+    deep, lit = (part * (1 - step(spot.along, 11.0, 15.5)) for part in (deep, lit))
+    # Где-то вена глубже, но совсем не пропадает: иначе сеть распадается на куски
+    faint = 0.7 + 0.45 * spot.noise(1.4, 42)
     return [_wash((1.10, 1.08, 1.05), (lit - deep) * 0.9), _wash((0.72, 0.87, 0.96), deep * faint)]
 
 
-def _through(t: np.ndarray, values: np.ndarray) -> np.ndarray:
-    """Плавно через точки"""
-    first = t.astype(int).clip(0, len(values) - 2)
-    way = t - first
-    slope = np.gradient(values)
-    a, b, da, db = values[first], values[first + 1], slope[first], slope[first + 1]
-    return a + way * da + way ** 2 * (3 * (b - a) - 2 * da - db) + way ** 3 * (2 * (a - b) + da + db)
+def _patches(spot: Spot, dice: np.random.Generator, count: int, sizes: Tuple[float, float], rough: np.ndarray) -> Iterator[tuple]:
+    """Пятна на виду, по очереди на обеих руках: (пиксели рядом, сколько радиусов до середины)"""
+    for n in range(count):
+        x, turn, size = dice.uniform(0.8, 9.2), np.radians(dice.uniform(-_VISIBLE, _VISIBLE)), dice.uniform(*sizes)
+        # Дальше пятно не видно при любой неровности края
+        at = np.flatnonzero((spot.left == bool(n % 2)) & (np.abs(spot.along - x) < 1.6 * size))
+        yield at, np.hypot(spot.along[at] - x, wrapped(spot.turn[at] - turn) * spot.far[at]) / size + rough[at]
 
 
 def bruises(spot: Spot) -> List[Wash]:
     dice = spot.dice(50)
     old, fresh = np.zeros((2, len(spot.along)), np.float32)
-    rough = 0.8 * (spot.noise(0.9, 51) - 0.5)
-    for n in range(6):
-        x, turn, size = dice.uniform(0.8, 9.2), np.radians(dice.uniform(-_VISIBLE, _VISIBLE)), dice.uniform(1.0, 1.9)
-        off = (spot.turn - turn + np.pi) % (2 * np.pi) - np.pi
-        away = np.hypot(spot.along - x, off * spot.far) / size + rough
-        here = spot.left == bool(n % 2)
-        old = np.maximum(old, step(-away, -1.15, -0.55) * here)
-        fresh = np.maximum(fresh, step(-away, -0.8, -0.05) * here * dice.uniform(0.65, 1.0))
+    for at, away in _patches(spot, dice, 6, (1.0, 1.9), 0.8 * (spot.noise(0.9, 51) - 0.5)):
+        old[at] = np.maximum(old[at], step(-away, -1.15, -0.55))
+        fresh[at] = np.maximum(fresh[at], step(-away, -0.8, -0.05) * dice.uniform(0.65, 1.0))
     return [_wash((0.96, 1.00, 0.74), old * 0.7), _wash((0.58, 0.46, 0.74), fresh * 0.9)]
 
 
@@ -129,15 +105,21 @@ def scars(spot: Spot) -> List[Wash]:
 
 
 def hair(spot: Spot) -> List[Wash]:
-    """Гуще снаружи руки, за запястьем сходят на нет: на пальцах и ладони их нет"""
+    """Гуще снаружи руки"""
+    def thick(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return ((0.28 + 0.72 * (0.5 - 0.5 * np.cos(2 * np.pi * y / AROUND)))
+                * np.interp(x, (spot.fingers * 0.35, 0, 4, 9, 15), (0.0, 0.12, 0.8, 1.0, 0.35)))
+    return [_wash((0.36, 0.30, 0.28), hairs(spot, 70, thick))]
+
+
+def hairs(spot: Spot, kind: int, thick: Callable[[np.ndarray, np.ndarray], np.ndarray], to: float = 15.0) -> np.ndarray:
+    """(N,) волосы, `thick` - насколько густо у точки, `to` - докуда вдоль руки. На пальцах и ладони их нет"""
     out = np.zeros(len(spot.along), np.float32)
-    for left, kind in ((True, 70), (False, 71)):
-        dice, flash = spot.dice(kind), Flash()
-        count = 7000
-        x, y = dice.uniform(-3.2, 15, count), dice.uniform(-AROUND / 2, AROUND / 2, count)
-        thick = 0.28 + 0.72 * (0.5 - 0.5 * np.cos(2 * np.pi * y / AROUND))
-        thick *= np.interp(x, (spot.fingers * 0.35, 0, 4, 9, 15), (0.0, 0.12, 0.8, 1.0, 0.35))
-        keep = dice.random(count) < thick
+    for n, left in enumerate((True, False)):
+        dice, flash = spot.dice(kind + n), Flash(to)
+        count = round(7000 * (to + 3.2) / 18.2)
+        x, y = dice.uniform(-3.2, to, count), dice.uniform(-AROUND / 2, AROUND / 2, count)
+        keep = dice.random(count) < thick(x, y)
         lean, long, bow = dice.normal(0, 9, count), dice.uniform(0.35, 0.80, count), dice.uniform(-0.09, 0.09, count)
         way = np.linspace(0, 1, 4)
         for n in np.flatnonzero(keep):
@@ -146,7 +128,7 @@ def hair(spot: Spot) -> List[Wash]:
             flash.line(dots, 0.016, int(dice.integers(110, 255)), True)
         out = np.maximum(out, flash.on(spot, left, band=True))
     palm = step(-np.cos(spot.behind), -0.35, 0.15) * step(-spot.along, -4.0, 0.0)
-    return [_wash((0.36, 0.30, 0.28), out * (1 - palm))]
+    return out * (1 - palm)
 
 
 def dirt(spot: Spot) -> List[Wash]:
@@ -167,12 +149,22 @@ def dirt(spot: Spot) -> List[Wash]:
     return [_wash((0.48, 0.40, 0.33), np.maximum.reduce([grime, specks, smear.soft(0.12).on(spot) * grain * 0.85]) * 0.9, 0.4)]
 
 
-DRAWN: Dict[str, Callable[[Spot], List[Wash]]] = {
-    "alive": alive, "veins": veins, "bruises": bruises, "scars": scars, "hair": hair, "dirt": dirt}
+def blood(spot: Spot) -> np.ndarray:
+    """(N,) сколько крови: сбитые костяшки и несколько ссадин. Цветом её кладёт brush.lay, как и нарисованную"""
+    out, dice = step(-spot.knuckle, -1.0, -0.35), spot.dice(95)
+    for at, away in _patches(spot, dice, 6, (0.35, 0.8), 0.7 * (spot.noise(0.5, 96) - 0.5)):
+        out[at] = np.maximum(out[at], step(-away, -1.15, -0.2) * dice.uniform(0.7, 1.0))
+    return out
+
+
+DRAWN: Dict[str, Callable] = {
+    "alive": alive, "veins": veins, "bruises": bruises, "scars": scars, "hair": hair, "dirt": dirt, "blood": blood}
 
 
 def folded(name: str, spot: Spot) -> np.ndarray:
-    """(N, 4) uint8 во сколько раз слой меняет кожу и её блеск при полной силе, см. WHOLE"""
+    """(N, 4) uint8 во сколько раз слой меняет кожу и её блеск при полной силе, см. WHOLE. У крови - сколько её"""
+    if name == "blood":
+        return np.repeat((blood(spot) * WHOLE).round().astype(np.uint8)[:, None], 4, 1)
     out = np.ones((len(spot.along), 4), np.float32)
     for wash in DRAWN[name](spot):
         wash.on(out)

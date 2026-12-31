@@ -71,7 +71,7 @@ class SettingsRoundTripTests(unittest.TestCase):
             config_file = self._isolated(tmp)
             with patch.object(AppConfig, 'CONFIG_FILE', config_file), \
                  patch('src.app.warm_up.start') as warm:
-                api.set_settings({'export_folder': 'out'}, 'ru')
+                api.set_settings({'export_folder': str(Path(tmp) / 'out')}, 'ru')
                 warm.assert_not_called()
                 api.set_settings({'tf2_game_folder': tmp}, 'ru')
                 warm.assert_called_once()
@@ -84,10 +84,32 @@ class SettingsRoundTripTests(unittest.TestCase):
             config_file = self._isolated(tmp)
             with patch.object(AppConfig, 'CONFIG_FILE', config_file):
                 api.set_settings({'window_geometry': 'взлом',
-                                  'export_folder': 'out'}, 'ru')
+                                  'theme': 'light'}, 'ru')
                 saved = json.loads(config_file.read_text(encoding='utf-8'))
-            self.assertEqual(saved['export_folder'], 'out')
+            self.assertEqual(saved['theme'], 'light')
             self.assertNotEqual(saved.get('window_geometry'), 'взлом')
+
+    def test_paths_copied_from_explorer_lose_their_quotes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config_file = self._isolated(tmp)
+            mods = str(Path(tmp) / 'mods')
+            with patch.object(AppConfig, 'CONFIG_FILE', config_file):
+                values = api.set_settings({'export_folder': f'"{mods}"',
+                                           'preloader_path': '"D:\\pre"'}, 'ru')['values']
+            self.assertEqual((values['export_folder'], values['preloader_path']),
+                             (mods, 'D:\\pre'))
+
+    def test_folder_that_cannot_be_made_is_not_saved(self):
+        """Иначе о ней узнавали в конце сборки, по ошибке Windows"""
+        with tempfile.TemporaryDirectory() as tmp:
+            config_file = self._isolated(tmp)
+            taken = Path(tmp) / 'file'
+            taken.write_text('x', encoding='utf-8')
+            with patch.object(AppConfig, 'CONFIG_FILE', config_file):
+                res = api.set_settings({'export_folder': str(taken / 'mods')}, 'ru')
+                self.assertIn('папку для модов', res['error'])
+                self.assertEqual(api.settings('ru')['values']['export_folder'],
+                                 AppConfig.DEFAULT_CONFIG['export_folder'])
 
     def test_empty_export_folder_falls_back(self):
         """Безымянная папка сломала бы сборку молча, на записи файла"""

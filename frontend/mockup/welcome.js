@@ -150,6 +150,7 @@ async function next() {
   busy = true;
   try {
     if (STEPS[step] === 'game' && !(await gameReady())) return;
+    if (STEPS[step] === 'preloader' && !(await preloaderReady())) return;
     if (STEPS[step] === 'done') { leave('tour'); return; }
     go(step + 1);
   } finally {
@@ -468,9 +469,15 @@ const BIND = {
   game(page) {
     const input = page.querySelector('.input');
     input.value = draft.tf2Ok ? draft.tf2 : '';
+    let typed = 0;
     input.addEventListener('input', () => {
-      findSeq++;              // поиск ещё идёт - его ответ уже не нужен
-      setGame(input.value.trim(), false);
+      const seq = ++findSeq;  // поиск ещё идёт - его ответ уже не нужен
+      const path = typedPath(input);
+      setGame(path, false);
+      // Галочка прежнего пути стояла бы рядом с новым, ещё не проверенным
+      page.querySelector('.wl-status').innerHTML = '';
+      clearTimeout(typed);
+      typed = setTimeout(() => { if (path && seq === findSeq) verify(page, path); }, 500);
     });
     page.querySelector('[data-act="find"]').addEventListener('click', () => find(page));
     // Системный выбор папки есть только в окне приложения, не в браузере
@@ -508,7 +515,7 @@ const BIND = {
     const box = page.querySelector('[data-preloader]');
     const shown = () => { box.hidden = !page.querySelector('[data-value="yes"].is-on'); };
     picks(page, 'preloaderUse', (value) => {
-      if (value === 'no') draft.preloader = '';
+      if (value === 'no') { preSeq++; draft.preloader = ''; }
       requestAnimationFrame(shown);
       return true;
     });
@@ -521,7 +528,9 @@ const BIND = {
     let typed = 0;
     input.addEventListener('input', () => {
       clearTimeout(typed);
-      const path = input.value.trim().replace(/^"|"$/g, '');
+      preSeq++;
+      draft.preloader = '';
+      const path = typedPath(input);
       typed = setTimeout(() => (path ? checkPreloader(page, path)
         : status(page, 'bad', t(PRELOADER_TEXT.yesSub))), 500);
     });
@@ -539,12 +548,28 @@ const BIND = {
   },
 };
 
+//: Номер проверки прелоадера: большая папка обходится секунды, и ответ про
+//: прошлый путь или после «Нет» перетёр бы выбор
+let preSeq = 0;
+//: Путь из проводника («Копировать как путь») приходит в кавычках
+const typedPath = (input) => input.value.trim().replace(/^"|"$/g, '');
+
+/** Можно ли дальше с шага прелоадера: «Нет» и пустое поле - да, иначе ждём проверку */
+async function preloaderReady() {
+  const page = el.querySelector('.welcome__page:not([inert])');
+  const path = typedPath(page.querySelector('.input'));
+  if (page.querySelector('[data-preloader]').hidden || !path || path === draft.preloader) return true;
+  await checkPreloader(page, path);
+  return !page.inert && draft.preloader === path;
+}
+
 /** Что нашлось у прелоадера по выбранному пути. Запоминается только годный:
  *  папка без копий игре не поможет, а в настройках висела бы как рабочая */
 async function checkPreloader(page, path) {
+  const seq = ++preSeq;
   status(page, 'scan', t('Ищу копии файлов игры…'));
   const res = await api.checkPreloader(path);
-  if (!page.isConnected) return;
+  if (seq !== preSeq || page.inert || !page.isConnected) return;
   draft.preloader = res.ok ? path : '';
   if (res.ok) status(page, 'ok', t(PRELOADER_TEXT.found).replace('{}', res.files), path);
   else status(page, 'bad', t(PRELOADER_TEXT.none), path);
@@ -625,7 +650,7 @@ async function verify(page, path) {
 /** Можно ли дальше с шага игры: пустое поле - да (спросим позже), иначе - годный путь */
 async function gameReady() {
   const page = el.querySelector('.welcome__page:not([inert])');
-  const path = page.querySelector('.input').value.trim();
+  const path = typedPath(page.querySelector('.input'));
   if (!path || (draft.tf2Ok && path === draft.tf2)) return true;
   if (await verify(page, path)) return true;
   const row = page.querySelector('.wl-pathrow');

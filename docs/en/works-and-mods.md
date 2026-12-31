@@ -10,10 +10,10 @@ While **Settings → Keep a draft of edits** is on (it is by default), every edi
 
 A draft belongs to the item, and it's not a mod or a work yet. When you open the same item from the catalog later, it opens with its game look, and the **Restore edits** button under the album offers the draft back.
 
-If you open an item from the catalog and start editing without pressing **Restore edits**, the earlier draft isn't lost: the app sets it aside and says so at the bottom. The **Restore edits** button stays under the album and swaps the two: the earlier edits come back on screen, and the new ones are set aside. Press it again to swap them back. A saved work behaves the same way.
+If you open an item from the catalog and start editing without pressing **Restore edits**, the earlier draft isn't lost: the app sets it aside and says so at the bottom. The **Restore edits** button stays under the album and swaps the two: the earlier edits come back on screen, and the new ones are set aside. Press it again to swap them back.
 
 > [!NOTE]
-> An item has one set of edits set aside. If you start from a clean item a third time, the latest edits are set aside and the very first ones are replaced.
+> A draft has one set of edits set aside: if you start from a clean item a third time, the very first ones are replaced. A saved work keeps all of them, and each press of **Restore edits** shows the next set in turn.
 
 **Discard edits** throws away the current edits, the draft on disk and the edits set aside, and returns the item to its game look.
 

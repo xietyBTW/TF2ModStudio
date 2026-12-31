@@ -45,11 +45,11 @@ def save_sound(name: str = '', wave: str = '') -> Dict[str, object]:
 
 
 @endpoint
-def build_sounds(filename: str = '') -> Dict[str, object]:
+def build_sounds(filename: str = '', overwrite: bool = False) -> Dict[str, object]:
     """Собирает VPK со всеми выбранными звуками"""
     from src.app.session import session
 
-    return session().sounds.build_sounds(filename)
+    return session().sounds.build_sounds(filename, overwrite)
 
 
 def sound_wave(path: str) -> Optional[bytes]:

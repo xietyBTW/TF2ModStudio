@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from src.app.api._common import _lang, endpoint, logger
@@ -43,7 +45,6 @@ def mod_info(name: str = '', lang: str = '') -> Dict[str, object]:
     просит её через /icon). Модель, которую заменяет мод, узнаётся открытием
     VPK один раз и запоминается: каталог спрашивает это на каждый показ
     """
-    from pathlib import Path
     from src.app.api.saved_works import _work_title
     from src.app import mod_hat
     from src.data.weapons import WEAPON_MDL_PATHS
@@ -98,8 +99,16 @@ def save_mod_shot(name: str = '', png: str = '') -> Dict[str, object]:
 @endpoint
 def add_mod(path: str = '') -> Dict[str, object]:
     """Кладёт открытый мод в библиотеку и отдаёт его постоянный путь"""
+    import vpk as vpklib
+
     from src.services import mod_library_service
 
+    if os.path.isfile(path):
+        try:
+            vpklib.open(path)
+        except Exception as exc:                              # noqa: BLE001
+            logger.warning(f"мод не прочитан: {path}: {exc}")
+            return {'error': 'VPK не открылся'}
     saved = mod_library_service.add(path)
     if saved is None:
         return {'error': 'VPK-файл не найден'}
@@ -153,8 +162,6 @@ def load_vpk_mod(path: str = '', lang: str = '',
 @endpoint
 def vpk_mod_models(path: str = '') -> Dict[str, object]:
     """Модели внутри VPK-мода: из них человек выбирает, какие показать"""
-    import os
-
     from src.services import vpk_mod_models as models
 
     if not path or not os.path.isfile(path):
@@ -175,8 +182,6 @@ def mod_target(path: str = '', model: str = '', lang: str = '') -> Dict[str, obj
 
     `hat` - строка каталога шапок, если мод заменяет косметику
     """
-    import os
-
     from src.app import mod_hat
     from src.app.session import session
     from src.services import vpk_mod_models as models
@@ -267,12 +272,14 @@ def merge_check(files: Optional[List[str]] = None) -> Dict[str, object]:
 
 @endpoint
 def merge_vpk(files: Optional[List[str]] = None, name: str = '',
-              confirmed: bool = False, lang: str = '') -> Dict[str, object]:
+              confirmed: bool = False, lang: str = '',
+              overwrite: bool = False) -> Dict[str, object]:
     """Сливает выбранные моды в один VPK"""
     from src.app.session import session
 
     lang = _lang(lang)
-    return session().tools.merge_vpk(files, name, confirmed=confirmed, lang=lang)
+    return session().tools.merge_vpk(files, name, confirmed=confirmed, lang=lang,
+                                     overwrite=overwrite)
 
 
 @endpoint

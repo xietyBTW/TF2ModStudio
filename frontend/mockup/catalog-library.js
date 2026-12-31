@@ -17,6 +17,7 @@ import { setMode } from './controls.js';
 import { startHatWork, startPreview } from './preview.js';
 import { clearCovers } from './catalog-cover.js';
 import { els, sel, showCount, reloadSeq } from './catalog.js';
+import { matchTypos, wordsOf } from './typo-search.js';
 
 //: Номер последней перерисовки: импорт и удаление просят её подряд
 let turn = 0;
@@ -69,10 +70,6 @@ export async function showModLibrary() {
   const [mods, works] = await Promise.all([api.modLibrary(), api.works()]);
   if (mine !== turn || asked !== reloadSeq) return;
   clearCovers(els.grid);
-  els.note.hidden = false;
-  els.note.textContent = 'Свои работы и моды из VPK. Предмет из списка оружия '
-    + 'открывается игровым - сохранённая работа открывается отсюда.';
-
   // Сверху моды из VPK (первой - дверь к новому файлу), под полосой - свои
   // работы: в одной сетке они путались, хвост модов уезжал в ряд к работам.
   // Дверь одна: файл - кликом по карточке или броском на сетку, папка -
@@ -95,7 +92,7 @@ export async function showModLibrary() {
     card.className = 'pick pick--mod';
     card.innerHTML = `<span class="pick__box"></span>
       <span class="pick__name"></span><span class="mono"></span>`;
-    card.querySelector('.pick__name').textContent = mod.name;
+    card.querySelector('.pick__name').textContent = card.dataset.q = mod.name;
     card.querySelector('.mono').textContent = fileSize(mod.size);
     card.addEventListener('click', () => openMod(mod, { shoot: !mod.shot }));
 
@@ -134,9 +131,31 @@ export async function showModLibrary() {
     els.grid.append(rule);
     showWorks(works);
   }
+  filterLibrary();
+}
+
+/**
+ * Поиск по библиотеке: имя файла или предмета. Прячет карточки на месте -
+ * список весь на экране, и обложки не мигают на каждую букву
+ */
+export function filterLibrary() {
+  const words = wordsOf(sel.query || '');
+  const shown = (kind) => [...els.grid.querySelectorAll(kind)].filter((card) => {
+    card.hidden = matchTypos(card.dataset.q.toLowerCase(), words) < 0;
+    return !card.hidden;
+  }).length;
+  const works = shown('.pick--work');
+  const total = shown('.pick--mod') + works;
+  const rule = els.grid.querySelector('.catalog__rule');
+  if (rule) rule.hidden = !works;
+  els.note.hidden = false;
+  els.note.textContent = words.length && !total
+    ? 'Ничего не найдено - попробуйте изменить фильтр или запрос.'
+    : 'Свои работы и моды из VPK. Предмет из списка оружия '
+      + 'открывается игровым - сохранённая работа открывается отсюда.';
   // Счётчик строится мимо fillGrid, обновить его надо самим: иначе тут
   // висит число от прошлой категории
-  showCount(works.length + mods.length);
+  showCount(total);
 }
 
 /**
@@ -166,6 +185,8 @@ async function showModCover(card, mod) {
   if (info.title && card.isConnected) {
     card.querySelector('.mono').textContent = info.title;
     card.title = `${mod.name} - ${fileSize(mod.size)}`;
+    card.dataset.q = `${mod.name} ${info.title}`;
+    if (sel.query) filterLibrary();
   }
   if (mod.shot) return;
   if (info.icon) put(api.iconUrl(info.icon), texture);
@@ -199,7 +220,7 @@ function showWorks(list) {
     card.className = 'pick pick--work';
     card.innerHTML = `<span class="pick__box"></span>
       <span class="pick__name"></span><span class="mono"></span>`;
-    card.querySelector('.pick__name').textContent = work.name;
+    card.querySelector('.pick__name').textContent = card.dataset.q = work.name;
     card.querySelector('.mono').textContent = whenSaved(work.saved_at);
     // Снимок модели с правками, а до первого снимка - иконка предмета
     const cover = work.shot ? api.fileUrl(work.shot) + '&v=' + work.shot_at

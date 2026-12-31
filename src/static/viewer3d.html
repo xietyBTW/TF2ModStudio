@@ -289,8 +289,8 @@ import { SRC_FACE_MAP, buildSkyCube } from './js/viewer/skybox.js';
 import { snapshotWaiter as _snapshotWaiter } from './js/viewer_snapshot.js';
 import { layItem as _layItem } from './js/viewer_lay.js';
 import { createCharmLayer as _createCharmLayer } from './js/viewer_charms.js';
-import { createSkinLive as _createSkinLive } from './js/viewer_skin_live.js';
-import { createSkinFrame as _createSkinFrame } from './js/viewer_skin_frame.js';
+import { createSkin as _createSkin } from './js/viewer_skin.js';
+import { createSwap as _createSwap } from './js/viewer_swap.js';
 import { createNormalLayer as _createNormalLayer } from './js/viewer_normals.js';
 
 // Что было на window до модуля: в конце отличаем свой API от чужого
@@ -520,6 +520,9 @@ let _bendMarkerAt_  = null;      // где оно стоит (в осях гир
 let _decorFitState  = null;      // [scale, rotate, offset] подгонки гирлянды
 
 function _isDecorName(name) { return String(name || '').startsWith(DECOR_PREFIX); }
+
+/** Гирлянда или брелок: свои материалы и свой разбор на части */
+const _isSideName = name => _isDecorName(name) || String(name || '').startsWith('tf2sg_charm_');
 
 function _isDecorMesh(obj) {
   return obj.isMesh && obj.material && !Array.isArray(obj.material)
@@ -939,7 +942,7 @@ function makeMeshMaterial(opts) {
     m.name = opts.name;
     return m;
   }
-  return _skinLive.wear(_sheen.wear(_fire.wear(_normals.dress(_makeMeshMaterial(THREE, opts, _matHints)))));
+  return _skin.wear(_sheen.wear(_fire.wear(_normals.dress(_makeMeshMaterial(THREE, opts, _matHints)))));
 }
 
 // Огонь горящего игрока поверх раскраски: js/viewer_fire.js
@@ -951,17 +954,12 @@ window.fireDebug = () => ({ active: _fire.active(), level: _fire.level() });
 // Брелки: Rig от Python, качание тем же шагом, что в игре (js/viewer_charms.js)
 const _charms = _createCharmLayer(THREE, { scene, model: () => currentModel, skinned: () => _skinned,
   firstPerson: () => !!_viewRig, crit: () => _isCritHitMode, canvas: renderer.domElement,
-  hits: e => _hitsAt(_ndcFromEvent(e)), win: window, requestRender, camera, orbit: controls, TransformControls, fly: _flyCamera });
-// Голая кожа рук, пока её правят: сложенная картинка и рамка наколки (js/viewer_skin_live.js, viewer_skin_frame.js)
-const _skinEnv = { material: 'tf2sg_arm_bare_skin', model: () => currentModel, requestRender };
-const _skinLive = _createSkinLive(THREE, { ..._skinEnv, renderer });
-const _skinFrame = _createSkinFrame(THREE, { ..._skinEnv, canvas: renderer.domElement, win: window,
-  hits: e => _hitsAt(_ndcFromEvent(e)), image: _skinLive.image, camera, orbit: controls, fly: _flyCamera,
+  hits: e => _hitsAt(_ndcFromEvent(e)), win: window, requestRender, camera, orbit: controls, TransformControls, fly: _flyCamera,
+  parts: () => _partsMode });
+// Голая кожа рук, пока её правят (js/viewer_skin.js)
+const _skin = _createSkin(THREE, { renderer, model: () => currentModel, requestRender, win: window,
+  hits: e => _hitsAt(_ndcFromEvent(e)), camera, orbit: controls, fly: _flyCamera,
   firstPerson: () => !!_viewRig, hold: on => { if (_skinned) _skinned.mixer.timeScale = on ? 0 : 1; } });
-window.setSkinKit = kit => _skinFrame.kit(_skinLive.kit(kit));
-window.setSkinLook = look => { if (look.covered) _skinLive.drop([]); else _skinLive.set(look); _skinFrame.set(look); };
-window.dropSkinLook = paths => { _skinLive.drop(paths || []); _skinFrame.set(null); };
-window.skinDebug = () => ({ ..._skinLive.debug(), ..._skinFrame.debug(), pixels: _skinLive.pixels });
 
 // Карты нормалей, превью галки «Normal Map»: js/viewer_normals.js
 const _normals = _createNormalLayer(THREE, { model: () => currentModel, isDecor: _isDecorName,
@@ -1493,6 +1491,7 @@ function _stepCameraFly() {
 /** Проявляет холст заново: зовётся, когда в сцену встала новая модель.
  *  Смена текстур или анимации сцену не трогает и сюда не заходит */
 function _revealCanvas() {
+  if (_swap.on) return;
   const el = renderer.domElement;
   el.classList.add('is-hidden');
   void el.offsetWidth;              // зафиксировать «спрятан» до перехода
@@ -1523,6 +1522,7 @@ function applyTransform(object, cx, cy, cz, scale) {
   if (_viewRig) { _applyFirstPersonRig(object); return; }
   object.position.set(-cx * scale, -cy * scale, -cz * scale);
   object.scale.setScalar(scale);
+  if (_swap.on) return;
   const fovRad   = (DEFAULT_FOV * Math.PI) / 180;
   const half     = _frameHalf(object);
   const distance = 1.0 / Math.tan(fovRad / 2) * half;
@@ -1611,11 +1611,18 @@ function _animateCritSprite(textures, fps) {
 
 // Public API
 
+// Следом приедет тот же предмет: его смену в кадре не видно (js/viewer_swap.js).
+// Другой сцене и начатой загрузке нужен обычный показ
+const _swap = _createSwap(() => currentModel);
+window.keepFrame = function(skinned) {
+  if (currentModel && Boolean(_skinned) === skinned && status.style.display === 'none') _swap.start();
+};
+
 window.loadModelFromContent = function(objContent, texDataUrl, cx, cy, cz, scale, loadSeq, pose) {
   const gen = ++_sceneGeneration;   // все предыдущие async-колбэки теперь устарели
   _isCritHitMode    = false;
   _editableMeshNames = null;   // сбрасываем при каждой новой модели
-  setStatus(_t.loading, false, true);
+  if (!_swap.on) setStatus(_t.loading, false, true);
   stopAnimation();
   _exitSkyboxView();
   _disposeSkinned();           // уходим с анимированной сцены - гасим микшер
@@ -1957,6 +1964,7 @@ window.loadAnimatedTexture = function(frameDataUrls, framerate, matName) {
 };
 
 window.showLoading = function(text) {
+  _swap.stop();
   setStatus(text || _t.loading, false, true);
 };
 
@@ -2519,6 +2527,13 @@ function _hitsAt(ndc) {
   return _raycaster.intersectObject(currentModel, true).filter(h => _shown(h.object));
 }
 
+/** Луч режима частей: брелки висят вне модели, но красят их так же */
+function _partHitsAt(ndc) {
+  const hits = _hitsAt(ndc);
+  if (!_partsMode) return hits;
+  return [...hits, ..._charms.hit(_raycaster)].sort((a, b) => a.distance - b.distance);
+}
+
 function _shown(obj) {
   for (let o = obj; o; o = o.parent) if (!o.visible) return false;
   return true;
@@ -2790,7 +2805,7 @@ window.setPartsTool = function(name, cursor) {
  * совпадает с пипеткой по кадру на странице - она берёт из той же картинки.
  */
 function _texelAt(ndc) {
-  const hit = _hitsAt(ndc)[0];
+  const hit = _partHitsAt(ndc)[0];
   if (!hit || !hit.uv) return '';
   const mat = hit.object.material;
   const img = (mat && !Array.isArray(mat) && mat.map) ? mat.map.image : null;
@@ -2831,11 +2846,10 @@ function _listFrom(map, mesh) {
   // карта дала бы его треугольникам номера модели
   if (String(name).startsWith('ghost:')) return null;
   // Единственная карта предмета годится любому его мешу (у одноматериальной
-  // модели она лежит под служебным ключом). Гирлянда в счёт не идёт: у неё
-  // свои карты под именами мешей, и чужую ей подставлять нельзя.
-  // Меш гирлянды - только своя карта: у её материалов разборы разные
-  if (_isDecorName(name)) return null;
-  const own = Object.keys(map).filter(k => !_isDecorName(k));
+  // модели она лежит под служебным ключом). Гирлянда и брелок в счёт не идут:
+  // у них свои карты под именами мешей, и чужую им подставлять нельзя
+  if (_isSideName(name)) return null;
+  const own = Object.keys(map).filter(k => !_isSideName(k));
   return own.length === 1 ? map[own[0]] : null;
 }
 
@@ -2845,7 +2859,7 @@ function _partAt(ndc) {
   // Во время перетаскивания части работают и без включённого режима: человек
   // тащит картинку на ствол, а не «сначала жмёт кнопку»
   if (!_partsMode && _dragDepth <= 0) return null;
-  const hit = _hitsAt(ndc)[0];
+  const hit = _partHitsAt(ndc)[0];
   if (!hit || hit.faceIndex == null) return null;
   // Кусок своего материала: номера частей - от исходного меша (см. _splitMesh)
   const split = hit.object.userData.partSplit;
@@ -2873,27 +2887,13 @@ function _partOverlay(mesh, list, part) {
 // Подсветка набора треугольников: наведение на часть, что возьмут ножницы,
 // выделение ножниц. Цвет - по смыслу: оранжевый «сюда», голубой «выделено»
 function _trisOverlay(mesh, tris, color, opacity) {
-  const src = mesh.geometry.attributes.position;
-  const index = mesh.geometry.index;
-  const keep = [];
-  for (const tri of tris) {
-    for (let corner = 0; corner < 3; corner++) {
-      const v = index ? index.getX(tri * 3 + corner) : tri * 3 + corner;
-      keep.push(src.getX(v), src.getY(v), src.getZ(v));
-    }
-  }
-  if (!keep.length) return null;
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position',
-    new THREE.BufferAttribute(new Float32Array(keep), 3));
   // Подсветка лежит РОВНО на треугольниках части, то есть копланарна модели.
   // Со сдвигом только по фактору (-2, units 0) она выигрывала глубину не
   // везде: у шпиона от подсветки тела оставались пятна на кистях и полоски
   // по бокам ног - остальное съедал z-fighting. Сдвиг по обоим слагаемым
   // убирает это, а перекрытие остаётся честным: часть с обратной стороны
   // модели сквозь неё не светит
-  const overlay = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+  const overlay = _trisCopy(mesh, tris, new THREE.MeshBasicMaterial({
     color, transparent: true, opacity,
     // С ОБЕИХ сторон: у одежды часть треугольников намотана «изнанкой»
     // наружу, сама модель их показывает (её материал двусторонний), а
@@ -2903,21 +2903,7 @@ function _trisOverlay(mesh, tris, color, opacity) {
     depthWrite: false, polygonOffset: true,
     polygonOffsetFactor: -4, polygonOffsetUnits: -8,
   }));
-  overlay.renderOrder = 999;
-  // Луч сквозь подсветку проходит насквозь. Она лежит РОВНО на треугольниках
-  // части, и без этого попадала бы в пересечения наравне с самой моделью: её
-  // faceIndex - номер в её собственной геометрии, и часть по нему выходила бы
-  // чужая. Заодно это снимает половину работы луча в режиме частей
-  overlay.raycast = () => {};
-  if (mesh.userData.splitHidden) {
-    // Меш спрятан за кусками своих материалов: в нём подсветку не видно
-    overlay.position.copy(mesh.position);
-    overlay.quaternion.copy(mesh.quaternion);
-    overlay.scale.copy(mesh.scale);
-    mesh.parent.add(overlay);
-  } else {
-    mesh.add(overlay);          // геометрия в локальных координатах меша
-  }
+  if (overlay) overlay.renderOrder = 999;
   return overlay;
 }
 
@@ -2930,15 +2916,15 @@ function _trisOverlay(mesh, tris, color, opacity) {
 function _meshWithParts(material) {
   let named = null;
   let any = null;
-  if (currentModel) {
-    currentModel.traverse(obj => {
+  for (const root of [currentModel, ..._charms.meshes()]) {
+    root && root.traverse(obj => {
       // Куски своих материалов - не по номерам частей: подсветка строится по
       // исходному мешу (он спрятан, но цел)
       if (!obj.isMesh || obj.userData.partSplit || !_partListFor(obj)) return;
       const name = (obj.material || {}).name || '';
       // «Любой» - только меш предмета: карта одноматериальной модели лежит
       // под служебным ключом и гирлянде не подходит
-      if (!any && !_isDecorName(name)) any = obj;
+      if (!any && !_isSideName(name)) any = obj;
       if (!named && material && name === material) named = obj;
     });
   }
@@ -3040,7 +3026,6 @@ function _trisCopy(mesh, tris, material) {
   const geometry = new THREE.BufferGeometry();
   const getters = ['getX', 'getY', 'getZ', 'getW'];
   for (const [name, attr] of Object.entries(src.attributes)) {
-    if (name === 'skinIndex' || name === 'skinWeight') continue;
     const size = attr.itemSize;
     const out = new Float32Array(tris.length * 3 * size);
     let k = 0;
@@ -3052,12 +3037,20 @@ function _trisCopy(mesh, tris, material) {
     }
     geometry.setAttribute(name, new THREE.BufferAttribute(out, size, attr.normalized));
   }
-  const copy = new THREE.Mesh(geometry, material);
+  const copy = new (mesh.isSkinnedMesh ? THREE.SkinnedMesh : THREE.Mesh)(geometry, material);
+  // Луч проходит насквозь: faceIndex копии - номер в её собственной геометрии,
+  // и часть по нему выходила бы чужая
   copy.raycast = () => {};
+  copy.renderOrder = material.transparent ? 1 : 0;
+  if (mesh.isSkinnedMesh) {
+    copy.frustumCulled = false;
+    copy.bind(mesh.skeleton, mesh.bindMatrix);
+    mesh.add(copy);
+    return copy;
+  }
   copy.position.copy(mesh.position);
   copy.quaternion.copy(mesh.quaternion);
   copy.scale.copy(mesh.scale);
-  copy.renderOrder = material.transparent ? 1 : 0;
   mesh.parent.add(copy);
   return copy;
 }
@@ -3357,8 +3350,9 @@ function animate() {
   const delta = _animClock.getDelta();
   if (_skinned && _skinned.mixer) _skinned.mixer.update(delta);
   _updateSkinnedHidden(_skinned);
+  _anims.step();
   const swinging = _charms.step(delta);
-  const shining = _sheen.step(delta) | _skinLive.step();
+  const shining = _sheen.step(delta) | _skin.step();
   // Флаги берём до шага: последний шаг перелёта их снимает, а кадр нужен
   const moving = !!(_camFly || _fitTween);
   const playing = !!(_skinned && _skinned.action && !_skinned.action.paused);
@@ -3372,10 +3366,11 @@ function animate() {
   controls.update();
   // Инспектор - только у обычной модели (не CritHIT); модели не стало - гаснет
   if (_inspectMode && (!currentModel || _isCritHitMode)) _setInspectMode(false);
+  if (_swap.on && _swap.waits()) { requestRender(); return; }
   if (!(_renderQueued || moving || playing || swinging || shining)) return;
   _renderQueued = false;
   renderer.render(scene, camera);
-  _skinFrame.draw();
+  _skin.draw();
 }
 animate();
 
@@ -3385,6 +3380,9 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown
                     'keyup', 'dragover', 'dragleave', 'drop']) {
   window.addEventListener(type, requestRender, { capture: true, passive: true });
 }
+// Кисть и рамки гасят щелчок, а без него курсор остался бы в поле страницы: Ctrl+Z
+// отменял бы набранное там, а не мазок
+window.addEventListener('pointerdown', () => window.focus(), { capture: true, passive: true });
 // После сброса драйвера (бывает рядом с игрой) холст пуст до следующего кадра
 renderer.domElement.addEventListener('webglcontextrestored', requestRender);
 

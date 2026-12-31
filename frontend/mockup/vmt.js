@@ -14,10 +14,11 @@ import { escapeHtml } from './util.js';
 import { say, sayError } from './stage.js';
 import { ask } from './ask.js';
 import { dropForm, formDirty, formOpen, leaveForm, setApplied, showEffects } from './vmt-effects.js';
-import { refreshVmtMark } from './vmt-mark.js';
+import { restoreBadges } from './controls.js';
 import { refreshSheen } from './sheen-model.js';
 import { staggerIn, still } from './motion.js';
 import { currentMaterial, allMaterials } from './album.js';
+import { charmTitle } from './preview-frames.js';
 import { t } from './i18n.js';
 
 // Редактор VMT
@@ -33,6 +34,13 @@ const vmtStatus = document.getElementById('vmt-status');
 //: кнопка «Как в игре». `all` - материалы, куда уходит правка без
 //: шестерёнки (null - правка только этого материала)
 let vmtState = { material: '', original: '', custom: false, all: null };
+//: Чью правку материал берёт, пока нет своей: подписи окна и строки состояния
+const LIKE = {
+  red: { name: (m) => `${m} · как красная`, now: 'Как у красной: её правка на синей текстуре',
+         reset: 'Правка синей удалена: как у красной' },
+  weapon: { name: (m) => `${m} · как у оружия`, now: 'Как у оружия: вместе с его правкой',
+            reset: 'Правка брелка удалена: как у оружия' },
+};
 
 //: {$параметр: описание} - для подсказок при наведении
 let vmtDocs = {};
@@ -347,9 +355,12 @@ function markVmtState() {
   const changed = vmtText.value !== vmtState.saved;
   if (changed) { vmtSay('● Есть несохранённые изменения', 'warn'); return; }
   vmtSay(vmtState.custom ? 'Используется свой VMT'
-    : vmtState.like ? 'Как у красной: её правка на синей текстуре'
-      : 'Показывается оригинал из игры');
+    : vmtState.like ? LIKE[vmtState.like].now
+      : vmtState.mod ? 'Показывается материал мода' : 'Показывается оригинал из игры');
 }
+
+/** Имя сброса: у мода из VPK исходный материал лежит в нём, а не в игре */
+const resetName = () => t(vmtState.mod ? 'Как в моде' : 'Как в игре');
 
 /**
  * `only` - материал под горящей шестерёнкой: правка только его. Без неё
@@ -371,8 +382,8 @@ export async function openVmtEditor({ only } = {}) {
   const all = single ? null : allMaterials();
   // `saved` - что сейчас уходит в сборку: от него считается «есть
   // несохранённые». У синего без своей правки это правка красного
-  vmtState = { material: res.material, saved: res.content, like: Boolean(res.like_red),
-               custom: Boolean(res.edited), game: res.original,
+  vmtState = { material: res.material, saved: res.content, like: res.like || '',
+               custom: Boolean(res.edited), game: res.original, mod: Boolean(res.mod),
                all: all && all.length > 1 ? all : null,
                // Текст до правки: из разницы с ним остальным материалам
                // уходят изменённые ключи и эффекты
@@ -380,7 +391,8 @@ export async function openVmtEditor({ only } = {}) {
   // Куда пойдёт правка - видно сразу: режим задаёт шестерёнка, а её на
   // экране редактора нет
   // Синий без своей правки показан с правкой красного: сохранишь - станет своим
-  const name = res.like_red ? t(`${res.material} · как красная`) : res.material;
+  const shown = charmTitle(res.material) || res.material;
+  const name = res.like ? t(LIKE[res.like].name(shown)) : shown;
   document.getElementById('vmt-mat').textContent = vmtState.all
     ? t(`${name} · все материалы (${vmtState.all.length})`) : name;
   vmtText.value = res.content;
@@ -391,6 +403,7 @@ export async function openVmtEditor({ only } = {}) {
   // В общем режиме правки могут быть у других материалов, даже если у
   // этого их нет
   document.getElementById('vmt-reset').hidden = !res.edited && !vmtState.all;
+  document.getElementById('vmt-reset').textContent = resetName();
   vmtFx.replaceChildren();
   vmtDlg.showModal();
   setTab('text', false);
@@ -417,10 +430,10 @@ async function saveVmt() {
   paintVmt();
   vmtState.saved = vmtState.before = res.content.replace(/\r\n?/g, '\n');
   vmtState.custom = Boolean(res.edited);
-  vmtState.like = false;
+  vmtState.like = '';
   document.getElementById('vmt-reset').hidden = !vmtState.custom && !vmtState.all;
   syncSave();
-  refreshVmtMark();
+  restoreBadges();
   refreshSheen(0);
   vmtSay(...spreadReport(res.spread));
   return true;
@@ -430,7 +443,8 @@ vmtSave.addEventListener('click', saveVmt);
 /** Итог переноса правки в остальные материалы - одной строкой состояния */
 function spreadReport(spread) {
   if (!spread) return ['Сохранено', 'good'];
-  const parts = [t(`Сохранено, ещё в ${spread.updated.length} мат.`)];
+  const parts = [spread.updated.length ? t(`Сохранено, ещё в ${spread.updated.length} мат.`)
+    : t('Сохранено')];
   if (spread.notes.length) {
     parts.push(t('не перенесено: ') + t('правки в Proxies'));
   }
@@ -442,7 +456,7 @@ function spreadReport(spread) {
 
 document.getElementById('vmt-reset').addEventListener('click', async () => {
   if (vmtState.all) {
-    const go = await ask({ title: 'Как в игре',
+    const go = await ask({ title: resetName(),
                            text: t(`Правки VMT снимутся у всех материалов предмета (${vmtState.all.length}).`),
                            ok: 'Снять' });
     if (!go) return;
@@ -456,15 +470,16 @@ document.getElementById('vmt-reset').addEventListener('click', async () => {
   replaceText(now.error ? vmtState.game : now.content);
   vmtState.saved = vmtText.value;
   vmtState.before = vmtText.value;
-  vmtState.like = Boolean(now.like_red);
+  vmtState.like = now.like || '';
   vmtState.custom = false;
   document.getElementById('vmt-reset').hidden = !vmtState.all;
   syncSave();
-  refreshVmtMark();
+  restoreBadges();
   refreshSheen(0);
   fillEffects();
-  vmtSay(vmtState.like ? 'Правка синей удалена: как у красной'
-                       : 'Правка удалена, показан игровой оригинал');
+  vmtSay(vmtState.like ? LIKE[vmtState.like].reset
+    : vmtState.mod ? 'Правка удалена, показан материал мода'
+      : 'Правка удалена, показан игровой оригинал');
 });
 
 for (const [id, command] of [['vmt-undo', 'undo'], ['vmt-redo', 'redo']]) {

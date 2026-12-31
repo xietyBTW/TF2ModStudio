@@ -39,6 +39,33 @@ class BlueVmtTests(unittest.TestCase):
         self.assertEqual(self.ed._red_of('c_gun_blue'), 'c_gun')
         self.assertIsNone(self.ed._red_of('c_gun'))
 
+    def test_made_team_has_its_own_blue_edit(self):
+        """Под «Сделать командным» правка на синей команде меняла красный"""
+        self.t.blu_name_map, self.t.force_team = {}, True
+        self.t.active_team = Team.BLU
+        self.assertEqual(self.ed._team_key('c_gun'), 'c_gun_blue')
+        vmt = self.ed._host.preview.vmt
+        vmt.texts, vmt.origs = {'c_gun': 'red', 'c_gun_blue': 'blue'}, {'c_gun_blue': 'red'}
+        self.ed.drop_made_blue()
+        self.assertEqual((vmt.texts, vmt.origs), ({'c_gun': 'red'}, {}))
+
+    def test_mod_blue_and_gold_have_their_own_vmt(self):
+        """У мода из VPK правка на синей команде уходила в красный материал, а
+        золото, которого в моде нет, отвечало отказом"""
+        from src.data.item_kinds import MOD
+        ed, p = self.ed, self.ed._host.preview
+        ed._host._mode, ed._host._card_key, ed._host._vpk_mod_path = MOD, lambda m: m, 'D:/a.vpk'
+        p.mod_vmts = {'c_gun': 'm/c_gun.vmt', 'c_gun_blue': 'm/c_gun_blue.vmt', 'c_gun_gold': 'm/c_gun_gold.vmt'}
+        p.custom_vpk_variant = {'vmt': 'm/c_gun_gold.vmt', 'own_vmt': False, 'game_vmt': 'gold\r\n'}
+        self.t.active_team = Team.BLU
+        rel, key = ed.vmt_target('c_gun')
+        self.assertEqual((rel, ed._vmt_label(key, 'c_gun')), ('m/c_gun_blue.vmt', 'c_gun_blue'))
+        self.assertEqual(ed._red_of(key), ed._stored('c_gun'))
+        self.assertEqual(ed.vmt_target('c_gun', team=False)[0], 'm/c_gun.vmt')
+        self.assertEqual(ed.vmt_target('c_gun_gold')[0], 'm/c_gun_gold.vmt')
+        self.assertEqual(MaterialsEditor._vmt_original(ed, MOD, '', '', ed._stored('c_gun_gold'), 'ru'),
+                         'gold\n')
+
     def test_single_card_is_keyed_by_its_material(self):
         """Сборка ищет правку по имени материала. Под именем модели (у семи
         шапок из десяти карточка одна) она в мод не попадала"""
@@ -69,6 +96,8 @@ class BlueVmtTests(unittest.TestCase):
         ed._host._mode, ed._host._card_key = 'spy_c_pocket_watch', lambda m: m
         self.t.material_names = ['c_pocket_watch', 'pocket_watch_fg']
         self.assertIn('error', ed.vmt_target('pocket_watch_fg'))
+        ed._host.preview.weapon_key = 'c_pocket_watch'
+        self.assertIn('error', ed.texture_maps('pocket_watch_fg'))
         self.assertEqual(ed.vmt_target('c_pocket_watch'), ('c_pocket_watch', 'c_pocket_watch'))
 
     def test_sleeves_of_the_hands_carry_the_edit(self):

@@ -400,14 +400,17 @@ def set_settings(values: Optional[Dict[str, object]] = None,
         was_cap = _cache_cap(cfg.get('model_cache_mb'))
         was_root = (cfg.get('tf2_game_folder') or '').strip()
         was_preloader = (cfg.get('preloader_path') or '').strip()
+        was_export = cfg.get('export_folder') or 'export'
         for key, value in (values or {}).items():
             if key not in _SETTINGS_KEYS:
                 continue
             if key == 'material_blacklist':
                 cfg[key] = (parse_blacklist(value) if isinstance(value, str)
                             else list(value or []))
-            elif key == 'export_folder':
-                cfg[key] = str(value or '').strip() or 'export'
+            elif key in ('tf2_game_folder', 'preloader_path', 'export_folder'):
+                # Проводник («Копировать как путь») отдаёт путь в кавычках
+                path = str(value or '').strip().strip('"').strip()
+                cfg[key] = path or ('export' if key == 'export_folder' else '')
             elif key == 'build_fx':
                 cfg[key] = _build_fx(value)
             elif key == 'model_cache_mb':
@@ -418,6 +421,15 @@ def set_settings(values: Optional[Dict[str, object]] = None,
                 cfg[key] = bool(value)
             else:
                 cfg[key] = str(value or '').strip()
+        if cfg.get('export_folder') != was_export:
+            from src.shared.paths import export_dir
+
+            folder = export_dir(cfg['export_folder'])
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                logger.warning(f"Папка для модов не создаётся: {exc}")
+                return {'error': 'Не удаётся создать папку для модов: {}'.format(folder)}
         if not AppConfig.save_config(cfg):
             return {'error': 'Настройки не записаны на диск: проверьте, есть ли место и доступ к папке данных'}
     # «Режим отладки» включает уровень DEBUG, а не только сохранение временных

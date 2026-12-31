@@ -22,12 +22,17 @@ def vtf_estimate(size: int = 512, format: str = 'DXT5',
     Оценка, а не измерение: считать по-настоящему значит прогнать кодировщик,
     а число нужно на каждое движение переключателя. Единственное в сводке, что
     нельзя увидеть глазами: 2048 DXT5 весит 5.3 МБ, а 1024 DXT5 - 1.3 МБ, и
-    это решает, влезет мод в раздачу или нет
+    это решает, влезет мод в раздачу или нет. Гифка на 40 кадров весит как
+    40 текстур, поэтому кадры своих картинок считаются все
     """
+    from src.app.build_images import own_frames
+    from src.app.session import session
     from src.services.vtf_size import human_size, vtf_bytes
 
     side = max(1, int(size or 512))
-    total = vtf_bytes(side, side, str(format or 'DXT5'), flags or ())
+    still = vtf_bytes(side, side, str(format or 'DXT5'), flags or ())
+    frame = vtf_bytes(side, side, str(format or 'DXT5'), ('NOMIP',))
+    total = int(still * own_frames(session().preview, side, frame / still))
     return {'bytes': total, 'text': human_size(total)}
 
 

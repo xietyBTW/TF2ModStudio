@@ -11,10 +11,12 @@
 
 import * as api from './api.js';
 import { pickGameSound } from './audio.js';
-import { chooseFile } from './util.js';
+import { chooseFile, plural } from './util.js';
 import { t } from './i18n.js';
+import { ask } from './ask.js';
+import { askOverwrite } from './overwrite.js';
 import { flash, staggerIn } from './motion.js';
-import { actButton, saveSound } from './sound-acts.js';
+import { actButton, cannotPlay, saveSound, sayError, showToast } from './sound-acts.js';
 
 const els = {
   box: document.getElementById('sounds'),
@@ -521,7 +523,7 @@ function card(row) {
   // именно, покажет раскрытие
   const shared = cell.querySelector('.snd__shared');
   shared.hidden = !row.shared_count;
-  if (row.shared_count) shared.textContent = `общий для ${row.shared_count}`;
+  if (row.shared_count) shared.textContent = `общий для ${row.shared_count + 1}`;
   // Разворывать есть что, если файлов несколько или файл общий
   cell.disabled = !(many || row.shared_count);
   cell.classList.toggle('is-many', many || Boolean(row.shared_count));
@@ -674,27 +676,22 @@ function setCursor(index) {
   box.scrollIntoView({ block: 'nearest' });
 }
 
-const pickSound = async (waves, given = null) =>
-  pickGameSound(waves, given || await chooseFile('audio/*'),
-                (text) => { els.note.textContent = text; });
+async function pickSound(waves, given = null) {
+  const file = given || await chooseFile('audio/*');
+  let said = '';
+  const fit = await pickGameSound(waves, file, (text) => {
+    said = text;
+    els.note.textContent = text;
+  });
+  if (file && !fit) sayError(said);
+  showPicked();
+  return fit;
+}
 
 /** Свой файл, если он выбран, иначе игровой. `game` - всегда игровой */
 function play(row, game = false) {
-  const wave = row.waves[0];
+  const wave = row.waves.find((w) => row.own_waves[w]) || row.waves[0];
   playFile(row, wave, game ? '' : (row.own_waves[wave] || ''));
-}
-
-/**
- * Жалоба на формат - но только настоящая
- *
- * Смена `src` обрывает предыдущий `play()` отказом AbortError, и по двум
- * быстрым нажатиям страница ругалась на совершенно исправный звук. Формат
- * бывает такой, что браузер его не берёт (в игре это ADPCM), и молчать про
- * это нельзя: человек решит, что сломалась кнопка.
- */
-function cannotPlay(err) {
-  if (err && err.name === 'AbortError') return;
-  els.note.textContent = 'Этот файл браузер проиграть не может';
 }
 
 /**
@@ -783,10 +780,7 @@ async function ownForFile(row, one, wave, dropped = null) {
 
 async function setFile(row, one, wave, path) {
   const res = await api.setSound(row.name, path, wave);
-  if (res.error) {
-    els.note.textContent = res.error;
-    return;
-  }
+  if (res.error) { sayError(res.error); return; }
   pickedTotal = res.total;
   pickedFiles = res.files;
   applyStates(res.affected);
@@ -806,7 +800,7 @@ function playFile(row, wave, own) {
   }
   player.pause();
   playingKey = row.name;
-  current = { row, wave, src };
+  current = { row, wave, src, own };
   player.src = src;
   els.player.classList.remove('is-idle');
   els.playing.textContent = row.title || row.name;
@@ -822,10 +816,7 @@ function playFile(row, wave, own) {
 
 async function setOwn(row, path) {
   const res = await api.setSound(row.name, path);
-  if (res.error) {
-    els.note.textContent = res.error;
-    return;
-  }
+  if (res.error) { sayError(res.error); return; }
   pickedTotal = res.total;
   pickedFiles = res.files;
   applyStates(res.affected);
@@ -833,13 +824,25 @@ async function setOwn(row, path) {
   // У части записей файлы разных форматов вперемешку: свой ложится только
   // на совпавшие, и про остальные надо сказать, а не молчать
   if (res.skipped) {
-    els.note.textContent =
-      `Файлов другого формата осталось игровыми: ${res.skipped}`;
+    showToast(`Файлов другого формата осталось игровыми: ${res.skipped}`);
   }
   refreshIfOwnFilter();
 }
 
+/** В плеере стоит звук, который могли только что заменить или убрать */
+function syncPlayer() {
+  const row = current && rows.find((r) => r.name === current.row.name);
+  if (!row) return;
+  current.row = row;
+  const own = row.own_waves[current.wave] || '';
+  els.orig.hidden = !own;
+  if (!current.own || current.own === own) return;
+  playFile(row, current.wave, own);
+  player.pause();
+}
+
 function showPicked() {
+  syncPlayer();
   els.note.textContent = pickedFiles
     ? `Своих: ${pickedFiles}` : 'Своих нет';
   els.build.disabled = !pickedFiles;
@@ -850,6 +853,12 @@ function showPicked() {
 
 /** Снять все свои звуки разом - без перебора по строкам */
 async function clearAll() {
+  const go = await ask({
+    title: 'Убрать все свои звуки?',
+    text: 'Вернутся звуки игры, а выбранные файлы придётся подбирать заново.',
+    ok: 'Убрать',
+  });
+  if (!go) return;
   const res = await api.clearSounds();
   pickedTotal = res.total;
   pickedFiles = res.files;
@@ -866,10 +875,11 @@ function refreshIfOwnFilter() {
 
 async function build() {
   els.note.textContent = 'Сборка…';
-  const res = await api.buildSounds(els.name.value.trim());
-  if (res.error) {
-    els.note.textContent = res.error;
-    return;
-  }
-  els.note.textContent = `Готово: ${res.files} файлов в ${res.path}`;
+  els.build.disabled = true;
+  const res = await askOverwrite((overwrite) => api.buildSounds(els.name.value.trim(), overwrite))
+    .finally(showPicked);
+  if (!res) return;
+  if (res.error) { sayError(res.error); return; }
+  showToast(`Собрано: ${res.path.split(/[\\/]/).pop()} · ${res.files} `
+    + plural(res.files, 'файл', 'файла', 'файлов'), res.path);
 }

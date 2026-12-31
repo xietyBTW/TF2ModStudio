@@ -10,12 +10,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Collection, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from src.services import build_notes
-from src.services.charms import pendants, physics, pose
+from src.services import baked_cards, build_notes
+from src.services.charms import look, pendants, physics, pose
 from src.services.charms import rig as rig_mod
 from src.services.charms.model import Charm, load_all
 from src.shared.logging_config import get_logger
@@ -25,28 +25,25 @@ logger = get_logger(__name__)
 MATERIALS_ROOT = "models\\tf2sg_charms"
 _WHITE = "models/player/items/all_class/white"
 _MAX_TEXTURE = 1024
-_FINISH = {
-    "metal": '\t"$phongexponent" "30"\n\t"$phongboost" "3"\n'
-             '\t"$rimlight" "1"\n\t"$rimlightexponent" "4"\n\t"$rimlightboost" "1"\n',
-    "cord": '\t"$phongexponent" "6"\n\t"$phongboost" "0.3"\n',
-}
+_COLOR_SIDE = 16                        # текстура одного цвета
 
 
-def bake(ctx, charms_raw, qc_path: str, weapon_key: str, *, tf2_root: str, misc_vpk: str,
-         bypass_prefix: str, textures_vpk: str = "") -> int:
-    """Вшивает брелки в QC оружия; число брелков, 0 - нечего вшивать"""
+def bake(ctx, r, qc_path: str, weapon_key: str, *, misc_vpk: str, bypass_prefix: str,
+         textures_vpk: str = "") -> Optional[Callable[[], None]]:
+    """Вшивает брелки запроса `r` в QC оружия. Вернёт, чем дописать правки их
+    карточек, когда текстуры мода готовы, None - вшивать нечего"""
     from src.services import decor_bake
     from src.services.model_build_service import ModelBuildService
 
-    charms = [c for c in load_all(charms_raw) if c.visible]
+    charms = [c for c in load_all(r.charms) if c.visible]
     if not charms:
-        return 0
+        return None
     body = ModelBuildService.extract_main_body_smd(qc_path, weapon_key)
     if not body:
         raise FileNotFoundError(f"в QC {weapon_key} нет меша для брелков")
     from src.services import smd_pose
-    ready = prepare(body, charms, weapon_key, tf2_root, misc_vpk, smd_pose.find_pose_smd(qc_path),
-                    textures_vpk)
+    ready = prepare(body, charms, weapon_key, r.tf2_root_dir, misc_vpk, smd_pose.find_pose_smd(qc_path),
+                    textures_vpk, baked_cards.split(r.side_cards or {}))
     nodes, worlds, rig = ready.nodes, ready.worlds, ready.rig
     _check_limits(ready)
 
@@ -56,11 +53,15 @@ def bake(ctx, charms_raw, qc_path: str, weapon_key: str, *, tf2_root: str, misc_
     with open(qc_path, "a", encoding="utf-8") as qc:
         qc.write("\n" + "\n".join(physics.qc_block(name, j) for name, j in rig.jiggles) + "\n")
     ModelBuildService.define_missing_bones(qc_path, body)
-    write_materials(Path(ctx.vpkroot_dir), cd_dir, rig.materials)
-    write_models(Path(ctx.vpkroot_dir), cd_dir, rig.models)
+    folder = cd_dir.replace("\\", "/").strip("/")
+    out = Path(ctx.vpkroot_dir).joinpath("materials", *folder.split("/"))
+    write_materials(out, folder, rig, *look.weapon_texts(r.mode, weapon_key, r.tf2_root_dir, r.charms_like),
+                    r.side_cards or {})
     logger.info(f"[брелки] {len(charms)} в {weapon_key}: костей {len(rig.bones)}, "
                 f"треугольников {len(rig.mesh.triangles)}")
-    return len(charms)
+    pairs = [(card, rig.blue.get(card, card)) for card in rig.cards]
+    place = baked_cards.Place(out, folder, Path(ctx.vpkroot_dir), misc_vpk, textures_vpk)
+    return lambda: baked_cards.finish(r, pairs, place)
 
 
 def _check_limits(ready: "Prepared") -> None:
@@ -88,7 +89,8 @@ class Prepared:
 
 
 def prepare(body: str, charms: Sequence[Charm], weapon_key: str, tf2_root: str,
-            misc_vpk: str, pose_smd: Optional[str] = None, textures_vpk: str = "") -> Prepared:
+            misc_vpk: str, pose_smd: Optional[str] = None, textures_vpk: str = "",
+            apart: Collection[str] = ()) -> Prepared:
     """Точку брелка щёлкают по модели в позе idle (так её показывает превью),
     а сборка вешает его в bind-позе: точка переводится в bind по кости
     ближайшей вершины"""
@@ -107,7 +109,7 @@ def prepare(body: str, charms: Sequence[Charm], weapon_key: str, tf2_root: str,
         placed.append(replace(c, anchor=anchor))
     posed = {nodes[b][0]: m @ worlds[b] for b, m in mats.items() if b in nodes and b in worlds}
     models = _models(placed, misc_vpk, textures_vpk, tf2_root)
-    return Prepared(lines, nodes, worlds, rig_mod.build(placed, mounts, models), mounts, posed)
+    return Prepared(lines, nodes, worlds, rig_mod.build(placed, mounts, models, apart), mounts, posed)
 
 
 def _models(charms: Sequence[Charm], misc_vpk: str, textures_vpk: str,
@@ -136,30 +138,35 @@ def _pose_mats(body: str, pose_smd: Optional[str]) -> Dict[int, np.ndarray]:
             for b, m in (flat or {}).items()}
 
 
-def write_materials(vpkroot: Path, cd_dir: str, materials: Dict[str, Tuple[str, str]]) -> None:
-    out = vpkroot.joinpath("materials", *cd_dir.replace("\\", "/").strip("/").split("/"))
+def write_materials(out: Path, folder: str, rig: rig_mod.Rig, weapon: str, game: str,
+                    pictures: baked_cards.Pictures) -> None:
+    """VMT и текстуры брелков. `weapon` и `game` - VMT оружия с правкой человека и без:
+    материал со своей правкой за правками оружия уже не следует"""
+    from src.services.edited_vmt_service import EditedVMTService
+
     out.mkdir(parents=True, exist_ok=True)
-    for name, (finish, color) in materials.items():
-        (out / f"{name}.vmt").write_text(vmt_text(finish, color), encoding="utf-8")
+    for card in rig.cards:
+        source = game if EditedVMTService.get_text(card) else weapon
+        red = ""
+        for name, pictured in baked_cards.sides(card, rig.blue.get(card, card), pictures):
+            text = look.vmt(rig, name, source, _texture(rig, name, out, folder), pictured)
+            red = red or text
+            (out / f"{name}.vmt").write_text(baked_cards.edited(card, text, red), encoding="utf-8")
 
 
-def write_models(vpkroot: Path, cd_dir: str, models: Dict[str, object]) -> None:
-    """Материалы подвесок-моделей: VMT игры копией (текстуры остаются
-    игровыми), своя картинка - VTF рядом и VMT на него"""
+def _texture(rig: rig_mod.Rig, name: str, out: Path, folder: str) -> str:
+    """Текстура материала без игровой: картинка своей модели или сплошной цвет"""
     from PIL import Image
 
     from src.services.vtf_writer import write_vtf
 
-    rel = cd_dir.replace("\\", "/").strip("/")
-    out = vpkroot.joinpath("materials", *rel.split("/"))
-    out.mkdir(parents=True, exist_ok=True)
-    for name, m in models.items():
-        if m.vmt:
-            (out / f"{name}.vmt").write_text(m.vmt, encoding="utf-8")
-            continue
-        base = f"{rel}/{name}"
+    found = rig.models.get(name)
+    if found is None:
+        img = Image.new("RGB", (_COLOR_SIDE, _COLOR_SIDE), rig.materials[name][1])
+        write_vtf(img, out / f"{name}.vtf", "BGR888")
+    elif not found.vmt:
         try:
-            with Image.open(m.image) as img:
+            with Image.open(found.image) as img:
                 img = img.convert("RGBA")
                 img.thumbnail((_MAX_TEXTURE, _MAX_TEXTURE))
                 img = img.resize((_pow2(img.width), _pow2(img.height)))
@@ -167,22 +174,12 @@ def write_models(vpkroot: Path, cd_dir: str, models: Dict[str, object]) -> None:
                 write_vtf(img, out / f"{name}.vtf", "DXT5" if alpha else "DXT1")
         except Exception as e:  # noqa: BLE001 - без картинки брелок белый, мод собирается
             build_notes.warn(f"Картинка брелка не прочиталась, он будет белым: {e}")
-            base = _WHITE
-        (out / f"{name}.vmt").write_text(vmt_text("metal", "#ffffff", base), encoding="utf-8")
+            return _WHITE
+    return f"{folder}/{name}"
 
 
 def _pow2(n: int) -> int:
     return 1 << max(2, round(math.log2(max(n, 4))))
-
-
-def vmt_text(finish: str, color: str, base: str = _WHITE) -> str:
-    rgb = " ".join(f"{int(color[i:i + 2], 16) / 255:.3f}" for i in (1, 3, 5))
-    return ('"VertexLitGeneric"\n{\n'
-            f'\t"$basetexture" "{base}"\n\t"$color2" "[{rgb}]"\n'
-            '\t"$bumpmap" "models/player/shared/shared_normal"\n'
-            '\t"$lightwarptexture" "models/lightwarps/weapon_lightwarp"\n'
-            '\t"$phong" "1"\n\t"$phongfresnelranges" "[.3 1 8]"\n'
-            f'{_FINISH.get(finish, _FINISH["metal"])}}}\n')
 
 
 def _read_reference(path: str, lines: List[str]):

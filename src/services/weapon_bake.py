@@ -34,9 +34,8 @@ def bake_into_weapon(ctx, r, qc_path: str, weapon_key: str, tools, textures_vpk:
             flags=r.flags or [], vtf_options=r.vtf_options or {},
             bypass_prefix=bypass_prefix)
     if r.charms:
-        charms_build.bake(ctx, r.charms, qc_path, weapon_key, tf2_root=r.tf2_root_dir,
-                          misc_vpk=tools.tf2_misc_vpk, textures_vpk=textures_vpk,
-                          bypass_prefix=bypass_prefix)
+        return charms_build.bake(ctx, r, qc_path, weapon_key, misc_vpk=tools.tf2_misc_vpk,
+                                 textures_vpk=textures_vpk, bypass_prefix=bypass_prefix)
     if r.arm_wear:
         from src.data.viewmodel_anims import class_from_mode
         from src.services.arm_wear import build as arm_build

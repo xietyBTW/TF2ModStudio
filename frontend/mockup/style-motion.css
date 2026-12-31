@@ -68,6 +68,9 @@
 /* Смена темы волной (welcome.js) - вся страница одним снимком: именованная
    половина рисовалась бы своим слоем поверх окна приветствия */
 .is-theme-vt .half--flat, .is-theme-vt .half--model { view-transition-name: none; }
+/* И под каталогом во весь экран: имя держит кадр отдельным слоем, и
+   уведомление из него не могло встать поверх каталога (style-album.css) */
+[data-panels="float"] body:has(.catalog:not([hidden])) .half--model { view-transition-name: none; }
 /* Без кроссфейда корня - и без его сложения цветов (plus-lighter): два
    непрозрачных снимка складывались в серую пелену на весь экран */
 ::view-transition-old(root), ::view-transition-new(root) {

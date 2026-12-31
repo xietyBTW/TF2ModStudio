@@ -79,3 +79,10 @@ def test_allowed_methods_are_public_api() -> None:
     for name, fn in ALLOWED.items():
         assert getattr(api, name, None) is fn, (
             f"'{name}' в белом списке указывает не на api.{name}")
+
+
+def test_page_agrees_with_itself(monkeypatch):
+    from scripts.check_frontend import check
+
+    monkeypatch.chdir(ROOT)
+    assert check() == []

@@ -284,6 +284,19 @@ class ModLibraryTests(unittest.TestCase):
         self.assertEqual(first, again)
         self.assertEqual(len(mod_library_service.items()), 1)
 
+    def test_same_file_from_elsewhere_is_the_same_mod(self):
+        """Со страницы файл каждый раз приходит из новой временной папки"""
+        first = mod_library_service.add(self._vpk('weapon.vpk'))
+        other = Path(self._tmp.name) / 'upload'
+        other.mkdir()
+        (other / 'weapon.vpk').write_bytes(b'vpk')
+        self.assertEqual(mod_library_service.add(str(other / 'weapon.vpk')), first)
+        self.assertEqual(len(mod_library_service.items()), 1)
+
+    def test_broken_file_stays_out_of_the_library(self):
+        self.assertEqual(api.add_mod(self._vpk('broken.vpk')), {'error': 'VPK не открылся'})
+        self.assertEqual(mod_library_service.items(), [])
+
     def test_removal_takes_a_name_not_a_path(self):
         """Иначе «../../» увело бы удаление к любому файлу на диске"""
         mod_library_service.add(self._vpk('weapon.vpk'))
@@ -704,3 +717,11 @@ class UvExportFolderTests(unittest.TestCase):
         with patch('src.services.uv_template_worker.UVTemplateWorker') as worker:
             s.export_uv(512)
         self.assertEqual(worker.call_args.kwargs['export_folder'], 'D:/mods')
+
+    def test_uv_template_of_a_hat_uses_its_own_model(self):
+        s = AppSession()
+        s._mode, s.preview.weapon_key = 'hat', 'models/player/items/spy/topper.mdl'
+        s.tf2_paths = lambda: {'root': 'D:/tf2'}
+        with patch('src.services.uv_template_worker.UVTemplateWorker') as worker:
+            s.export_uv(512)
+        self.assertEqual(worker.call_args.kwargs['weapon_key'], s.preview.weapon_key)

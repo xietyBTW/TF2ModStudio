@@ -180,6 +180,17 @@ def _own_file(path: Optional[str], files_dir: Path) -> Optional[str]:
     return str(target)
 
 
+def own_copies(folder: Path, files: Dict[str, str]) -> Dict[str, str]:
+    """{ключ: копия файла в `folder`}. Свой файл приходит из %TEMP%, а его
+    приложение чистит на каждом старте"""
+    return {k: own for k, path in files.items() if (own := _own_file(path, folder))}
+
+
+def drop_unused(folder: Path, files: Dict[str, str]) -> None:
+    """Убирает из папки копии, которых нет в `files`"""
+    _sweep(folder, files)
+
+
 def mended(edits: Dict[str, object], key: str) -> Tuple[Optional[dict], list]:
     """(правки с копиями вместо пропавших исходников, пропавшие без копии).
     Вместо правок None - менять нечего"""
@@ -451,8 +462,8 @@ def _save(key: str, edits: Dict[str, object], styles: Optional[Dict[int, dict]],
     return target
 
 
-#: Прежняя работа предмета, поверх которой начали новую. Лежит в той же папке:
-#: пути к её файлам остаются верными
+#: Прежние работы предмета, поверх которых начали новую. Лежат в той же папке:
+#: пути к их файлам остаются верными
 ASIDE = 'aside.json'
 
 #: Работа, которая не читается: битый файл или запись более новой версии.
@@ -460,8 +471,33 @@ ASIDE = 'aside.json'
 UNREAD = 'edits.unread.json'
 
 
+def _asides(folder: Path) -> list:
+    """Отложенные работы, первой та, что вернётся. OSError - файл занят"""
+    path = folder / ASIDE
+    if not path.is_file():
+        return []
+    try:
+        found = _read(path)
+    except ValueError as exc:
+        logger.warning(f"отложенная работа «{folder.name}» не читается: {exc}")
+        return []
+    return found.get('queue') or [found]
+
+
+def _put_asides(folder: Path, queue: list) -> bool:
+    if queue:
+        return write_json_atomic(folder / ASIDE, {'queue': queue})
+    (folder / ASIDE).unlink(missing_ok=True)
+    return True
+
+
 def set_aside(key: str) -> bool:
-    """Откладывает записанную работу. False - не вышло, и писать поверх нельзя"""
+    """Откладывает записанную работу. False - не вышло, и писать поверх нельзя
+
+    У сохранённой человеком работы отложенное копится: среди него и то, что он
+    сохранял. У черновика хранится одно последнее, иначе папка росла бы с
+    каждой пробой
+    """
     folder = work_dir() / key
     if has(key) and _payload(key) is None:
         try:
@@ -473,7 +509,8 @@ def set_aside(key: str) -> bool:
     if not holds_edits(key):
         return True
     try:
-        return write_json_atomic(folder / ASIDE, _read(folder / 'edits.json'))
+        older = _asides(folder) if is_kept(key) else []
+        return _put_asides(folder, [_read(folder / 'edits.json'), *older])
     except (OSError, ValueError) as exc:
         logger.warning(f"работа «{key}» не отложена: {exc}")
         return False
@@ -486,12 +523,14 @@ def has_aside(key: str) -> bool:
 def bring_back(key: str) -> bool:
     """Отложенная работа снова записана как текущая. False - её нет"""
     folder = work_dir() / key
-    source = next((folder / name for name in (ASIDE, UNREAD)
-                   if key and (folder / name).is_file()), None)
-    if source is None:
+    if not (has_aside(key) or key and (folder / UNREAD).is_file()):
         return False
     try:
-        replace_busy(source, folder / 'edits.json')
+        queue = _asides(folder)
+        if not queue:
+            replace_busy(folder / UNREAD, folder / 'edits.json')
+        elif write_json_atomic(folder / 'edits.json', queue[0]):
+            _put_asides(folder, queue[1:])
     except OSError as exc:
         logger.warning(f"отложенная работа «{key}» не вернулась: {exc}")
     # И при неудаче True: папку с ней удалять нельзя
@@ -499,16 +538,21 @@ def bring_back(key: str) -> bool:
 
 
 def swap_aside(key: str) -> bool:
-    """Меняет записанную работу и отложенную местами"""
+    """Возвращает первую из отложенных, а записанную ставит в конец очереди:
+    повторные нажатия обходят все"""
     folder = work_dir() / key
     try:
-        current, aside = _read(folder / 'edits.json'), _read(folder / ASIDE)
+        current, queue = _read(folder / 'edits.json'), _asides(folder)
     except (OSError, ValueError) as exc:
         logger.warning(f"отложенная работа «{key}» не читается: {exc}")
         return False
-    if not write_json_atomic(folder / 'edits.json', aside):
+    if not queue or not write_json_atomic(folder / 'edits.json', queue[0]):
         return False
-    return write_json_atomic(folder / ASIDE, current)
+    if _put_asides(folder, [*queue[1:], current]):
+        return True
+    # Иначе записанной работы не осталось бы на диске нигде
+    write_json_atomic(folder / 'edits.json', current)
+    return False
 
 
 def _aside_files(key: str) -> Iterable[str]:

@@ -46,7 +46,17 @@ There are three ways to do it.
 - **Double-click a card** to choose a file in a dialog.
 - **Drop the image onto the model itself.** The app highlights the piece under the cursor, and the image lands on that piece only. This opens painting by parts, which is described in [its own guide](model-parts.md).
 
-The preview updates right away. An animated GIF becomes an animated texture: the build turns its frames into a multi-frame VTF and adds the animation proxy to the material.
+The preview updates right away. An animated GIF becomes an animated texture: the build turns its frames into a multi-frame VTF and adds the animation proxy to the material. A ready multi-frame VTF plays too, at 15 frames per second; change the speed in the VMT, parameter `animatedTextureFrameRate`.
+
+The game can't read a long animation at a large size, no matter how much the file weighs. One texture holds:
+
+| Size | Frames |
+| --- | --- |
+| 2048 × 2048 | 15 |
+| 1024 × 1024 | 63 |
+| 512 × 512 | 255 |
+
+If a GIF doesn't fit, a window appears before the build and shows what you have now and what you'll get. **Fix and build** reduces the size and, if that isn't enough, removes some frames evenly; the animation keeps its speed and length. **Cancel** builds nothing. The same window appears for a GIF on the sky, on a model part and in particles. The app doesn't change a ready VTF, so it only warns you about one that is too long: make it smaller yourself or press **Build as is**.
 
 To start over on a card, drop another image on it. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last steps and <kbd>Ctrl</kbd>+<kbd>Y</kbd> brings them back. To return the whole item to its game look, use **Discard edits** under the album. It also deletes the item's saved draft, so use it when you really want a clean start (see [works and drafts](works-and-mods.md)).
 
@@ -57,7 +67,7 @@ Many items look different for RED and BLU, and some have extra versions. The app
 | Control | Where | What it does |
 |---|---|---|
 | **RED** / **BLU** | top bar | Appear when the model has separate team textures. Switch to **BLU** and drop a second image to give the blue team its own look. If the game's BLU version looks exactly like RED, hovering **BLU** says so. |
-| **Make team-colored** | under the model | Appears when the weapon has no team variant in the game. After you press it, **RED** and **BLU** show up and the build adds the blue material to the model. Give BLU its own image, or pick **Same as RED** on the BLU card. |
+| **Make team-colored** | under the model | Appears when the weapon has no team variant in the game, and for [your own model with its own materials](custom-models.md#a-separate-look-for-blu). After you press it, **RED** and **BLU** show up and the build adds the blue material to the model. Give BLU its own image, or pick **Same as RED** on the BLU card. |
 | **Australium** | top bar | Appears when the weapon has a gold version. While it's on, the album shows the Australium card, and an image dropped there goes to the gold version only. If you leave it alone, the gold version keeps its in-game look. |
 | **Other** | under the album | Shows the model's service materials: eyes, teeth, invulnerability (über) overlays, zombie skins, sheen overlays. They are hidden by default because they rarely need changes. |
 | **Style** | under the model | Extra skins baked into the model, such as the clean and bloody versions of some melee weapons. **Default** is the base skin. A style takes the base textures until you give it its own. |
@@ -108,6 +118,7 @@ Click **Build VPK** in the bottom right corner. While the build runs, the button
 | Question | When it appears | Answers |
 |---|---|---|
 | **The game will paint the item …** | The material takes its color from the VMT wherever the texture's alpha is white, and your image has no alpha, so in game the whole item would turn one color. | **No paint** keeps what you see in the preview and removes the paint parameters from the material. **Paint like the game** colors only the areas the game colors on the original. **Build as is** paints the whole item. |
+| **Replace the file?** | The export folder already has a mod with this name, and it wasn't built from this item since you started the app. | **Replace** overwrites it, and the old file can't be recovered. **Cancel** keeps it: build under another name. |
 | **No changes** | There's no image of yours, no VMT edit, no material maps, no custom model. | **Build anyway** builds a mod with the game's own look, which is useful for testing paths. |
 | **Custom model for the "part" part** | Only with a [custom model](custom-models.md) when the weapon has extra model states. | Keep the game part or choose an SMD for it. |
 

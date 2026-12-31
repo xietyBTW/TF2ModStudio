@@ -152,7 +152,7 @@ class Preview3DController:
             # пути загрузки (выбор, состояние, отмена)
             part_models=part_models,
             ghost_smd=ghost,
-            arm_wear=self._session.arm_wear,
+            arm_wear=self._session.arm_shown,
         )
         self._bind(w, mode, geometry)
         self._worker = w
@@ -565,6 +565,7 @@ class ViewmodelController:
         w.progress.connect(self.progress.emit)
         w.animated_ready.connect(self.animated.emit)
         w.multi_material.connect(self._on_materials)
+        w.blue_materials.connect(self._on_blue_actor)
         w.editable_materials.connect(self._on_editable)
         w.classes_available.connect(lambda c: self.classes.emit(list(c or [])))
         w.render_hints.connect(lambda h: self.render_hints.emit(h or {}))
@@ -578,7 +579,8 @@ class ViewmodelController:
                   lang: str = 'en', hidden_bodygroups: dict = None,
                   weapon_key: str = '',
                   custom_smd: str = '', custom_keep: bool = False,
-                  mod_vpk_path: str = '', item=None) -> None:
+                  mod_vpk_path: str = '', item=None,
+                  part_specs: list = None, home_model: str = '') -> None:
         """
         Сцена «На персонаже»: персонаж в стойке, на нём предмет - шапка или
         надеваемое оружие (`weapon_key`)
@@ -603,10 +605,13 @@ class ViewmodelController:
             custom_keep=custom_keep,
             mod_vpk_path=mod_vpk_path,
             item=item,
+            part_specs=part_specs,
+            home_model=home_model,
         )
         w.progress.connect(self.progress.emit)
         w.animated_ready.connect(self.animated.emit)
         w.multi_material.connect(self._on_materials)
+        w.blue_materials.connect(self._on_blue_actor)
         w.editable_materials.connect(self._on_editable)
         w.classes_available.connect(lambda c: self.classes.emit(list(c or [])))
         w.slots_available.connect(lambda info: self.slots.emit(info or {}))
@@ -692,6 +697,13 @@ class ViewmodelController:
             return
         self._session.scene_extra_textures = dict(tex_map)
         self.materials.emit(tex_map)
+
+    def _on_blue_actor(self, tex_map: dict) -> None:
+        """Персонаж сцены за BLU: без этого синяя шапка сидела на красном"""
+        s = self._session
+        s.scene_actor_blu = dict(tex_map)
+        if tex_map and s.textures.active_team == Team.BLU:
+            self.materials.emit(tex_map)
 
     def _on_editable(self, names) -> None:
         """

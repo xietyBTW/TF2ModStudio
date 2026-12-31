@@ -36,9 +36,6 @@ def model_gifs_on() -> bool:
 class TextureAnimations:
     """Кадры анимированных текстур сцены. Живёт в сеансе (`session().animations`)"""
 
-    #: Длинная сторона кадра: вьювер держит все кадры текстурами на
-    #: видеокарте, 60 кадров 1024² - это 240 МБ
-    PREVIEW_SIZE = 1024
     #: Сколько гифок крутить на модели сразу: каждая - свой набор кадров на
     #: видеокарте. Остальные материалы стоят первым кадром
     MAX_LIVE = 4
@@ -103,8 +100,7 @@ class TextureAnimations:
         try:
             digest = hashlib.blake2b(repr(key).encode('utf-8'), digest_size=8).hexdigest()
             out_dir = os.path.join(self._host._work_dir(), 'texanim', digest)
-            frames, delays = compose.export_frames(
-                path, out_dir, 'frame', size=self.PREVIEW_SIZE)
+            frames, delays = compose.export_frames(path, out_dir, 'frame')
             fps = compose.fps_of(delays)
         except Exception as exc:                  # noqa: BLE001 - превью обойдётся кадром
             logger.warning(f"[anim] кадры {os.path.basename(path)} не разобраны: {exc}")

@@ -44,6 +44,25 @@ class SharedTextureTests(unittest.TestCase):
                           slots.vmt("hvyweapon_red_part1_blue").read_text())
             self.assertNotIn("console", slots.vmt("hvyweapon_red_part1_blue").read_text())
 
+    def test_heavy_fists_take_the_edited_material_of_the_hands(self):
+        # Кулаки рисует копия материала рук: правка кончалась у запястья, а
+        # сияние серий убийств есть только у копии и должно остаться
+        game = VMT.format("hands").replace('}\n', '\t"Proxies"\n\t{\n\t\t"invis"\n\t\t{\n\t\t}\n\t}\n}\n')
+        sheen = game.replace('"invis"', '"AnimatedWeaponSheen"\n\t\t{\n\t\t}\n\t\t"invis"')
+        edited = game.replace('"Proxies"', '"$glass" "1"\n\t"Proxies"').replace(
+            '"invis"', '"Sine"\n\t\t{\n\t\t}\n\t\t"invis"')
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as root:
+            slots, original = _Slots(d), Path(root) / "hands.vmt"
+            original.write_text(game)
+            slots.vmt("hands").write_text(edited)
+            slots.vmt("hands_sheen").write_text(sheen)
+            with patch.object(game_source, "find_original_vmt", return_value=str(original)):
+                VpkTextureBuilder._follow_sheen_twins(None, slots)
+            got = slots.vmt("hands_sheen").read_text()
+        for part in ('"$glass"', '"Sine"', '"AnimatedWeaponSheen"'):
+            self.assertEqual(got.count(part), 1, got)
+        self.assertEqual(got.count('"Proxies"'), 1)
+
     def test_game_copy_is_not_followed(self):
         # Тело осталось игровым (копия игровой VTF) - рукам следовать не за чем
         with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as game:
@@ -61,6 +80,27 @@ class SharedTextureTests(unittest.TestCase):
 class EditedVmtTests(unittest.TestCase):
     """Правка VMT из редактора у доп. материалов: голова и «Прочее» не уходят
     в мод игровыми"""
+
+    def test_own_model_material_goes_to_the_texture_chosen_in_its_vmt(self):
+        """Картинки нет, игрового VMT тоже: материал выпадал из мода вместе
+        с правкой, и часть модели была невидимой"""
+        from src.services.edited_vmt_service import EditedVMTService
+        shown = VMT.format("weapons/c_gun")
+        for texture, in_mod in (("weapons/c_wrench", True), ("weapons/c_gun", False)):
+            with self.subTest(texture), tempfile.TemporaryDirectory() as d, \
+                    EditedVMTService.use(VmtEdits()), \
+                    patch.object(game_source, "find_original_vmt", return_value=None), \
+                    patch.object(game_source, "find_original_vtf", return_value=None):
+                slots = _Slots(d)
+                slots.vmt_path.write_text(shown)
+                # Имя из Blender: в модели оно другое, а правка лежит под ним
+                EditedVMTService.save_original_backup("Body.001", shown)
+                EditedVMTService.save_edited_vmt("Body.001", VMT.format(texture))
+                VpkTextureBuilder._build_extra_material_textures(
+                    ["body_001"], "c_gun", None, slots, None, None, None)
+                self.assertEqual(slots.vmt("body_001").exists(), in_mod)
+                if in_mod:
+                    self.assertIn(f'"models/{texture}"', slots.vmt("body_001").read_text())
 
     def test_edits_reach_extra_materials(self):
         from src.services.edited_vmt_service import EditedVMTService

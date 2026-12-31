@@ -118,6 +118,25 @@ class ApplyForceTeamQcTests(unittest.TestCase):
         self.assertEqual(out[8], ['c_sniperrifle_gold', 'c_sniperrifle_gold'])
         self.assertEqual(out[9], ['c_sniperrifle_gold_blue', 'c_sniperrifle_gold_blue'])
 
+    def test_arrow_of_the_bow_is_blue_too(self):
+        """Стрела - отдельный меш, и её синяя картинка молча терялась"""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            corner = '0 0 0 0 0 0 1 0 0\n' * 3
+            for name in ('c_bow', 'c_arrow'):
+                (d / f'{name}.smd').write_text(f'version 1\ntriangles\n{name}\n{corner}end\n', encoding='utf-8')
+            qc = d / 'c_bow.qc'
+            qc.write_text('$modelname "weapons/c_models/c_bow/c_bow.mdl"\n$body "bow" "c_bow.smd"\n'
+                          '$bodygroup "arrow"\n{\n\tstudio "c_arrow.smd"\n\tblank\n}\n'
+                          '$texturegroup "skinfamilies"\n{\n\t{ "c_bow" "c_arrow" }\n}\n', encoding='utf-8')
+            ctx = SimpleNamespace(decompile_dir=d)
+            with patch('src.services.material_plan.VpkModelPipeline._find_decompiled_reference_smd',
+                       return_value=str(d / 'c_bow.smd')), \
+                    patch('src.services.smd_service.find_reference_smd', return_value=str(d / 'c_bow.smd')):
+                apply_force_team(True, 'sniper_c_bow', str(qc), 'c_bow', ctx)
+            out = q.parse_texturegroup_rows(str(qc))
+        self.assertEqual(out, [['c_bow', 'c_arrow'], ['c_bow_blue', 'c_arrow_blue']])
+
 
 if __name__ == '__main__':
     unittest.main()

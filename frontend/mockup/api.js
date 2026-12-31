@@ -163,8 +163,8 @@ export const particleModelLoad = (mode, key = '') =>
   call('particle_model_load', { mode, key });
 export const particleMaterials = (system = '') =>
   call('particle_materials', { system });
-export const setParticleTexture = (material, path, max_size = 512) =>
-  call('set_particle_texture', { material, path, max_size });
+export const setParticleTexture = (material, path, max_size = 512, fit_gifs = false) =>
+  call('set_particle_texture', { material, path, max_size, fit_gifs });
 export const resetParticleTexture = (material) =>
   call('reset_particle_texture', { material });
 export const exportParticleMaterial = (material, original = false) =>
@@ -178,11 +178,13 @@ export const useParticleTextureColors = (system) =>
   call('use_particle_texture_colors', { system });
 export const particleLint = (system = '') => call('particle_lint', { system });
 export const fixParticleLint = (system = '') => call('fix_particle_lint', { system });
-export const saveParticles = (path) => call('save_particles', { path });
+export const saveParticles = (path, overwrite = false) =>
+  call('save_particles', { path, overwrite });
 export const ownParticleFiles = () => call('own_particle_files', {});
 export const newParticleFile = (name) => call('new_particle_file', { name });
 export const addParticleSystem = (name) => call('add_particle_system', { name });
-export const exportParticlesVpk = (name) => call('export_particles_vpk', { name });
+export const exportParticlesVpk = (name, overwrite = false) =>
+  call('export_particles_vpk', { name, overwrite });
 export const particleSize = () => call('particle_size');
 export const particleReference = (for_ai = false, supported = null) =>
   call('particle_param_reference', { for_ai, supported });
@@ -213,14 +215,13 @@ export const updateCharm = (index, fields) => call('update_charm', { index, fiel
 export const removeCharm = (index) => call('remove_charm', { index });
 export const charmGhost = (fields) => call('charm_ghost', { fields });
 export const charmPreview = (index, fields) => call('charm_preview', { index, fields });
-export const charmTexture = (index, material, path = '') => call('charm_texture', { index, material, path });
 export const charmLibrary = () => call('charm_library');
 export const charmRecent = () => call('charm_recent');
 export const addCharmModel = (path) => call('add_charm_model', { path });
 export const hideCharmModel = (id) => call('hide_charm_model', { id });
 export const armWearList = () => call('arm_wear_list');
 export const armWearCatalog = () => call('arm_wear_catalog', { lang: lang() });
-export const addArmWear = (fields) => call('add_arm_wear', { fields });
+export const addArmWear = (fields, late = false) => call('add_arm_wear', { fields, late });
 export const updateArmWear = (index, fields, late = false) => call('update_arm_wear', { index, fields, late });
 export const removeArmWear = (index) => call('remove_arm_wear', { index });
 export const armSkinSketches = () => call('arm_skin_sketches');
@@ -228,7 +229,10 @@ export const armAddSketch = (path) => call('arm_add_sketch', { path });
 export const armHideSketch = (key) => call('arm_hide_sketch', { key });
 export const armSkinKit = (seed, have) => call('arm_skin_kit', { seed, have });
 export const armSkinLayer = (name, shuffle) => call('arm_skin_layer', { name, shuffle });
+export const armSkinPens = () => call('arm_skin_pens');
+export const armSkinReady = () => call('arm_skin_ready');
 export const armSkinSprite = (sketch) => call('arm_skin_sprite', { sketch });
+export const armSkinRoom = () => call('arm_skin_room');
 export const armSkinPaint = () => call('arm_skin_paint');
 export const armWearClasses = (key) => call('arm_wear_classes', { key });
 export const charmCatalog = (query, kind) => call('charm_catalog', { query, kind, lang: lang() });
@@ -252,8 +256,8 @@ export const exportCardTexture = (material, original = false) =>
 export const exportVpks   = () => call('export_vpks');
 export const mergeCandidates = () => call('merge_candidates');
 export const mergeCheck   = (files) => call('merge_check', { files });
-export const mergeVpk     = (files, name, confirmed = false) =>
-  call('merge_vpk', { files, name, confirmed });
+export const mergeVpk     = (files, name, confirmed = false, overwrite = false) =>
+  call('merge_vpk', { files, name, confirmed, overwrite });
 
 // Карты материала: схему (какие бывают и что настраивается) держит Python -
 // список карт и их параметры на странице не дублируются
@@ -335,7 +339,8 @@ export const setSound      = (name, path = null, wave = '') =>
   call('set_sound', { name, path, wave });
 export const saveSound     = (name, wave = '') => call('save_sound', { name, wave });
 export const clearSounds   = () => call('clear_sounds');
-export const buildSounds   = (filename = '') => call('build_sounds', { filename });
+export const buildSounds   = (filename = '', overwrite = false) =>
+  call('build_sounds', { filename, overwrite });
 
 /** URL игрового звука прямо из VPK. Путь - от корня `sound/` */
 export const soundUrl = (path) => '/sound?wave=' + encodeURIComponent(path);
@@ -522,8 +527,9 @@ export function subscribe(onEvent) {
 /** URL файла, который сделал воркер (модель, текстура) */
 // opaque=1 - PNG без альфы: в игровых текстурах она маска бликов, и на плоском
 // показе картинка выглядела бы призраком (см. devserver._drop_alpha)
+// Сравнение строгое: в `frames.map(fileUrl)` вторым приходит номер кадра
 export const fileUrl = (path, opaque = false) =>
-  '/file?path=' + encodeURIComponent(path) + (opaque ? '&opaque=1' : '');
+  '/file?path=' + encodeURIComponent(path) + (opaque === true ? '&opaque=1' : '');
 
 /** Адрес текстуры для вьювера с версией файла (`stamps` из Python: путь ->
  *  время правки). Вьювер пропускает текстуру, которая уже лежит на меше под

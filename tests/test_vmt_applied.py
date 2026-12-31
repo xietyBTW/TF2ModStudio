@@ -48,6 +48,30 @@ def test_effect_with_settings_comes_off_without_a_trace(key):
     assert va.drop(f'effect:{key}', text, GAME) == GAME
 
 
+def test_the_first_of_repeated_keys_counts():
+    """Движок берёт первый одноимённый ключ. Окно судило по последнему и
+    молчало о правке, дописанной сверху"""
+    top = GAME.replace('{', '{\n\t"$phongboost" "9"', 1)
+    below = GAME.replace('"$phongboost" "6"', '"$phongboost" "6"\n\t"$phongboost" "9"')
+    assert [(c['id'], c['now']) for c in va.changes(top, GAME)] == [('key:$phongboost', '9')]
+    assert va.changes(below, GAME) == []
+    assert fx._value(top, '$phongboost') == '9'
+
+
+def test_effect_over_the_shell_is_listed_and_comes_off_alone():
+    """Поверх оболочки список показывал её одну: «Видно с обеих сторон» и
+    стекло ложились в материал, а убрать их было нечем"""
+    shell = fx.apply(fx.GHOST, {'color_mode': 'rainbow'}, GAME, GAME)['text']
+    for key, text in (('Видно с обеих сторон', va.put('Видно с обеих сторон', shell)),
+                      (fx.GLASS, fx.apply(fx.GLASS, fx.values(fx.GLASS, shell), shell, GAME)['text'])):
+        assert set(_effect_ids(text)) == {f'effect:{fx.GHOST}', f'effect:{key}'}
+        back = va.drop(f'effect:{key}', text, GAME)
+        assert _effect_ids(back) == [f'effect:{fx.GHOST}']
+        assert va._proxies(back) == va._proxies(shell)
+    by_hand = shell.replace('{', '{\n\t"$alpha" "0.5"', 1)
+    assert {'key:$alpha', f'effect:{fx.GHOST}'} == {c['id'] for c in va.changes(by_hand, GAME)}
+
+
 def test_everything_pressed_comes_off_one_by_one():
     text = GAME
     for key in SNIPPETS * 2:

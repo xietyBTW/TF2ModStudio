@@ -21,7 +21,8 @@ class FailedModelsAreReported(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.warnings = []
         self.ctx = SimpleNamespace(temp_dir=Path(tmp.name), vpkroot_dir=Path(tmp.name) / "root",
-                                   game_textures={}, warn=self.warnings.append)
+                                   game_textures={}, warn=self.warnings.append,
+                                   cancelled=lambda: False)
         for target, value in (("TF2VPKExtractService.check_mdl_exists", {"return_value": True}),
                               ("mds.decompile_into", {"side_effect": RuntimeError("сбой")})):
             p = patch.object(*self._split(target), **value)
@@ -41,6 +42,19 @@ class FailedModelsAreReported(unittest.TestCase):
                               "models/player/items/all_class/hat_medic.mdl"])
         self.assertEqual(len(self.warnings), 1, self.warnings)
         self.assertIn("scout, medic", self.warnings[0])
+
+    def test_stopped_build_skips_the_other_models(self):
+        self.ctx.cancelled = lambda: True
+        with patch.object(pipeline.VpkModelPipeline, "_class_hat_model") as one:
+            pipeline.VpkModelPipeline._build_extra_class_hat_models(
+                self.ctx, "", None, None, False, "misc.vpk", "studiomdl.exe", "tf", "ru",
+                lambda *a: None, target_mdl_paths=["models/player/items/all_class/hat_scout.mdl"])
+            hat_style_build.build_extra_styles(
+                self.ctx, [{"mdl_paths": ["models/hat/style.mdl"], "image_path": "a.png"}],
+                "misc.vpk", "studiomdl.exe", "tf", "ru", lambda *a: None, (64, 64), "DXT5",
+                [], {}, Path("base.vmt"))
+        one.assert_not_called()
+        self.assertEqual(self.warnings, [])
 
     def test_same_file_name_for_every_class(self):
         """Очки лежат как items/<класс>/summer_shades.mdl: общая папка смешала бы

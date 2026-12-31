@@ -28,6 +28,7 @@ EDITS = {
     "part_edge": 0.02,
     "part_edge_color": "#ffffff",
     "custom_smd_path": "own.smd",
+    "edits_model": "c_old",
     "custom_keep_materials": True,
     "custom_displaced": {"m": {"a": 1}},
     "custom_qc_text": "$modelname x",

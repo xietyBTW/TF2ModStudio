@@ -65,3 +65,17 @@ def test_save_keeps_rgb_and_makes_the_rest_rgba(tmp_path):
     fast_png.save(rgb.convert("L"), out)
     with Image.open(out) as img:
         assert img.mode == "RGBA" and img.tobytes() == rgb.convert("L").convert("RGBA").tobytes()
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA"])
+def test_animation_keeps_equal_frames_in_place(tmp_path, mode):
+    """Pillow склеивал одинаковые кадры, и у граней неба выходила разная частота"""
+    colors = ["red", "red", "lime", "lime", "lime", "blue"]
+    path = tmp_path / "a.png"
+    fast_png.save_animation([Image.new(mode, (8, 4), c) for c in colors], path, [40.4] * 6)
+    with Image.open(path) as img:
+        seen = []
+        for index in range(img.n_frames):
+            img.seek(index)
+            seen.append((img.mode, img.convert("RGB").getpixel((3, 3)), img.info["duration"]))
+    assert seen == [(mode, Image.new("RGB", (1, 1), c).getpixel((0, 0)), 40) for c in colors]

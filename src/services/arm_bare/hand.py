@@ -14,14 +14,16 @@ from typing import Dict, Mapping, NamedTuple, Tuple
 import numpy as np
 
 from src.services.arm_bare.mesh import Mesh, normals, other_side
+from src.services.arm_wear.bend import FINGERS
+from src.services.arm_wear.ink import pieces
 from src.services.arm_wear.surface import nearest, samples, unit
 
-FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 _REACH = 0.3                # дальше стольких длин ладони перчатки не бывает
 _BLUR = (0.45, 0.35, 0.28, 0.22, 0.18)     # по шагам, в длинах ладони
 _SKIN = 0.06                # толщина перчатки
 _LOOSE = (-0.35, 0.0)       # между этими местами от запястья, в длинах ладони, рука перестаёт идти по перчатке
 _KNUCKLES = (0.5, 1.1)      # здесь перчатка сидит плотно, по ней видно размер руки
+_TABLE = 64                 # строк таблицы каждого с каждым в куске
 
 
 class Rest(NamedTuple):
@@ -159,8 +161,12 @@ def _settle(position: np.ndarray, tri: np.ndarray, point: np.ndarray, facing: np
     found = np.isfinite(cost[row, best])
     # Вдоль поверхности не тянем: точка перчатки рядом - не та же точка руки
     lift = np.where(found, (way[row, best] * normal).sum(1), 0.0) * tight
-    apart = ((position[:, None] - position) ** 2).sum(2) / blur ** 2
-    share = np.exp(-apart * 4) * kin * found
+
+    def pull(at: np.ndarray, kin: np.ndarray) -> np.ndarray:
+        apart = ((at[:, None] - position) ** 2).sum(2) / blur ** 2
+        return np.column_stack([np.exp(-apart * 4) * kin * found, (np.exp(-apart * 16) * kin).sum(1)])
+
+    found = pieces(pull, position, kin, size=_TABLE)
     # Мелкие треугольники у ногтя не должны перевешивать всю фалангу
-    share /= np.maximum((np.exp(-apart * 16) * kin).sum(1), 1e-9)
+    share = found[:, :-1] / np.maximum(found[:, -1], 1e-9)
     return position + ((share @ (lift[:, None] * normal)) / np.maximum(share.sum(1), 1e-6)[:, None])

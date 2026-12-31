@@ -13,6 +13,7 @@ import { attrField, supportedModules } from './fields.js';
 import { expertMenu } from './actions.js';
 import { fillTree, setTitle } from './tree.js';
 import { ensureEffectMaterials } from './materials.js';
+import { syncHistory } from './playback.js';
 
 export const pfind = document.getElementById('pfind');
 
@@ -82,6 +83,14 @@ export async function showExpert(system) {
 
   const supported = supportedModules();
   const box = document.getElementById('pexpert');
+  // Отмена и новый параметр рисуют ту же систему заново: раскрытые модули и
+  // прокрутка остаются, иначе место правки приходилось искать с начала
+  const same = box.dataset.system === system;
+  const address = (mod) => `${mod.dataset.group}#${mod.dataset.index}`;
+  const opened = new Set(same ? [...box.querySelectorAll('.expert__mod[open]')].map(address) : []);
+  const scroller = box.closest('.params');
+  const top = same && scroller ? scroller.scrollTop : 0;
+  box.dataset.system = system;
   box.innerHTML = '';
   for (const g of data.groups || []) {
     // Группа - заголовком над своими модулями, а не подписью на каждом:
@@ -123,12 +132,12 @@ export async function showExpert(system) {
     for (const mod of g.modules) {
       const d = document.createElement('details');
       d.className = 'expert__mod';
-      // Свёрнуто всё: 16 названий модулей - это карта системы, а 181 строка
-      // подряд - стена, в которой ничего не найти
-      d.open = false;
       // Адрес модуля нужен кнопкам «Параметр +» и удалению
       d.dataset.group = g.group || '';
       d.dataset.index = mod.index;
+      // Сначала свёрнуто всё: 16 названий модулей - это карта системы, а 181
+      // строка подряд - стена, в которой ничего не найти
+      d.open = opened.has(address(d));
 
       const sum = document.createElement('summary');
       sum.innerHTML = '<span class="expert__name"></span>'
@@ -172,6 +181,7 @@ export async function showExpert(system) {
           markExpert(res.system_diff);
           fillTree(pcfNodes, pSystem);
           setTitle(pSystem);
+          syncHistory();
         }));
         row.addEventListener('contextmenu', (e) => expertMenu(e, {
           group: g.group, index: mod.index, attr: attr.name,
@@ -183,4 +193,5 @@ export async function showExpert(system) {
     }
   }
   markExpert(diff);
+  if (scroller) scroller.scrollTop = top;
 }

@@ -19,6 +19,7 @@ import re
 import shutil
 import tempfile
 import zipfile
+import zlib
 from collections import Counter
 from pathlib import Path
 from typing import List
@@ -37,6 +38,7 @@ MAX_RATIO = 200
 #: Больше одним VPK не упаковать: vpk.exe на папке tf/download в 2,3 ГБ упал
 #: «Out of memory», успев скопировать её всю во временную папку
 MAX_PACK = 2 * 1024 ** 3
+BROKEN_ZIP = 'Архив повреждён или сжат необычно - распакуйте его сами и добавьте VPK или папку мода'
 #: Том многотомного VPK (`имя_000.vpk`): открывается через его `_dir.vpk`
 _CHUNK = re.compile(r'_\d{3}\.vpk$', re.IGNORECASE)
 
@@ -88,9 +90,12 @@ def extract_zip(archive: Path, dest: Path) -> None:
     try:
         zf = zipfile.ZipFile(archive)
     except (zipfile.BadZipFile, OSError) as exc:
-        raise ModArchiveError(f'ZIP не открылся: {exc}') from exc
+        logger.warning(f'{archive.name}: {exc}')
+        raise ModArchiveError(BROKEN_ZIP) from exc
     with zf:
         infos = [i for i in zf.infolist() if not i.is_dir()]
+        if any(i.flag_bits & 1 for i in infos):
+            raise ModArchiveError('Архив с паролем - распакуйте его и добавьте VPK или папку мода')
         if len(infos) > MAX_FILES:
             raise ModArchiveError('В архиве слишком много файлов')
         total = sum(i.file_size for i in infos)
@@ -113,8 +118,13 @@ def extract_zip(archive: Path, dest: Path) -> None:
             if base not in target.parents:
                 raise ModArchiveError(f'Путь в архиве ведёт наружу: {info.filename}')
             target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(info) as src, open(target, 'wb') as out:
-                shutil.copyfileobj(src, out)
+            try:
+                with zf.open(info) as src, open(target, 'wb') as out:
+                    shutil.copyfileobj(src, out)
+            # NotImplementedError - способ сжатия, которого нет в zipfile
+            except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as exc:
+                logger.warning(f'{archive.name}, {info.filename}: {exc}')
+                raise ModArchiveError(BROKEN_ZIP) from exc
 
 
 def _mod_root_of(name: str):

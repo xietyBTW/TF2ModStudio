@@ -61,6 +61,7 @@ MATERIAL_MAPS = {
         "format": "DXT1",          # маска свечения - оттенки серого
         "flags": (),
         "path_param": "$selfillummask",
+        "switch": "$selfillum",
         "extra_vmt": {"$selfillum": "1"},
         "numeric": (),
         "needs_alpha": False,
@@ -137,6 +138,7 @@ MATERIAL_MAPS = {
         "format": "DXT1",          # маска отражения - оттенки серого, альфа не нужна
         "flags": (),
         "path_param": "$envmapmask",
+        "switch": "$envmap",
         "extra_vmt": {},
         # Маска работает только при включённом отражении - но окружение
         # предмета не трогаем: у золотых оно своё (cubemap_gold001), и карта
@@ -378,9 +380,14 @@ def detect_maps(vmt_text: str) -> dict:
             continue
         else:
             texture = doc.path(cfg['path_param'])
-            if not texture:
+            # С рельефом движок берёт маску отражения из альфы нормали
+            in_alpha = (map_id == 'envmapmask' and doc.flag('$normalmapalphaenvmapmask')
+                        and doc.path('$bumpmap'))
+            if not (texture or in_alpha):
                 continue
-            entry = {'mod': True, 'texture': texture}
+            entry = {'mod': True, 'texture': in_alpha or texture}
+            if in_alpha:
+                entry['alpha'] = True
         for param in cfg.get('numeric', ()):
             value = doc.get(param)
             if value is not None and str(value).strip():

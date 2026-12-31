@@ -255,6 +255,14 @@ def specs_for_custom_model(specs: Sequence[dict], reference_smd: str,
     return out
 
 
+def apply_to_custom(reference_smd: str, specs: Sequence[dict], keep_materials: bool) -> None:
+    """Части своей модели - своими материалами в SMD, где она уже слита со
+    скелетом игровой (сцены превью). QC рядом нет и не нужен"""
+    if specs:
+        apply_to_model(os.path.join(os.path.dirname(reference_smd), 'model.qc'),
+                       specs_for_custom_model(specs, reference_smd, keep_materials))
+
+
 # Другая модель того же предмета
 
 def _uv_triangles(path: str) -> List[Tuple[str, tuple]]:

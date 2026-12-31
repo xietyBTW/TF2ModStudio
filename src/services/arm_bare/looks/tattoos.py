@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from src.services.arm_bare.looks.flash import AROUND, Flash, turned
+from src.services.arm_bare.looks.flash import AROUND, Flash
 from src.services.arm_bare.looks.spot import Spot, step
+from src.services.arm_bare.looks.strokes import star, turned
 from src.services.arm_bare.looks.wounds import mixed, toned
 
 _BLUE, _BLACK, _WOAD = (38, 48, 72), (30, 28, 36), (62, 122, 168)
@@ -52,14 +53,14 @@ def homemade(skin: np.ndarray, spot: Spot) -> np.ndarray:
             word.line([(first + n * 1.0 + x * 0.74, -0.62 + 0.06 * (n % 3) + y * 1.25) for x, y in stroke], 0.17)
     word.line([(first - 0.1, 1.05), (5.2, 0.98), (first + len(text) - 0.3, 1.10)], 0.10)
     for x in spot.pick(((2.9, 5.5, 8.1), (5.5,), (4.2, 6.8)), 4):
-        word.shape(_star((x, -1.45), 0.48))
+        word.shape(star((x, -1.45), 0.48, -90))
     skin = inked(skin, spot, (128, 34, 36), red.on(spot, True, 0.3), 0.6)
     skin = inked(skin, spot, _BLUE, medal.on(spot, True, 0.3))
     return inked(skin, spot, _BLUE, word.on(spot, False, 0.3))
 
 
 def _medal_star(flash: Flash, at) -> None:
-    flash.shape(_star(at, 0.92))
+    flash.shape(star(at, 0.92, -90))
 
 
 def _rocket(flash: Flash, at) -> None:
@@ -73,12 +74,6 @@ def _helmet(flash: Flash, at) -> None:
     dome = np.radians(np.linspace(180, 360, 24))
     flash.shape(turned(np.column_stack([0.74 * np.cos(dome), 0.80 * np.sin(dome)]), (at[0], at[1] + 0.32)))
     flash.line(turned([(-0.86, 0.42), (0.86, 0.42)], at), 0.16)
-
-
-def _star(at, size: float) -> list:
-    turn = np.radians(np.arange(10) * 36)
-    far = np.where(np.arange(10) % 2, 0.42, 1.0)
-    return turned(np.column_stack([np.cos(turn) * far, np.sin(turn) * far]), at, 180, size)
 
 
 def knots(skin: np.ndarray, spot: Spot) -> np.ndarray:

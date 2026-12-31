@@ -61,7 +61,7 @@ def test_rig_hangs_the_model_below_the_last_link_with_its_uv(smd, tmp_path):
     p = pendants.Pendant(p.corners, p.groups, {"gem": pendants.Material(image=str(tex), preview=str(tex))})
     charm = model.Charm(anchor=(0.0, 0.0, 0.0), pendant="model", model="file:" + smd, size=2.0)
     built = rig.build([charm], [rig.Mount("blade", pose.hang_rotation(pose.WORLD_DOWN))], {0: p})
-    name = next(iter(built.models))
+    (name,) = built.models
     tris = [v for m, v in built.mesh.triangles if m == name]
     assert len(tris) == 1
     assert {tuple(round(x, 3) for x in uv) for _p, _n, uv, _l in tris[0]} == {(0, 0), (1, 0), (0, 1)}
@@ -71,16 +71,16 @@ def test_rig_hangs_the_model_below_the_last_link_with_its_uv(smd, tmp_path):
     assert max(v[0][2] for v in tris[0]) <= last.world[2, 3] + 1e-6
 
     out = tmp_path / "root"
-    build.write_models(out, "models\\tf2sg_charms\\x", built.models)
-    folder = out / "materials" / "models" / "tf2sg_charms" / "x"
-    assert (folder / f"{name}.vtf").is_file()
-    assert "models/tf2sg_charms/x/" + name in (folder / f"{name}.vmt").read_text(encoding="utf-8")
+    build.write_materials(out, "models/tf2sg_charms", built, "", "", {})
+    assert (out / f"{name}.vtf").is_file()
+    assert "models/tf2sg_charms/" + name in (out / f"{name}.vmt").read_text(encoding="utf-8")
 
 
-def test_game_material_is_copied_as_is(tmp_path):
+def test_game_material_stays_as_it_is_on_a_plain_weapon(tmp_path):
     vmt = '"VertexLitGeneric" { "$basetexture" "models/player/items/x" }'
-    build.write_models(tmp_path, "models/tf2sg_charms/y", {"m": pendants.Material(vmt=vmt)})
-    assert (tmp_path / "materials/models/tf2sg_charms/y/m.vmt").read_text(encoding="utf-8") == vmt
+    build.write_materials(tmp_path, "x", rig.Rig(models={"m": pendants.Material(vmt=vmt)}), "", "", {})
+    assert (tmp_path / "m.vmt").read_text(encoding="utf-8") == vmt
+    assert not (tmp_path / "m.vtf").exists()
 
 
 def test_unreadable_model_hangs_as_a_cube():
@@ -98,10 +98,9 @@ def test_any_reader_failure_is_a_pendant_error(tmp_path, monkeypatch):
 
 
 def test_missing_own_texture_builds_a_plain_material(tmp_path):
-    build.write_models(tmp_path, "models/tf2sg_charms/z",
-                       {"m": pendants.Material(image=str(tmp_path / "gone.png"))})
-    vmt = (tmp_path / "materials/models/tf2sg_charms/z/m.vmt").read_text(encoding="utf-8")
-    assert "all_class/white" in vmt
+    lost = rig.Rig(models={"m": pendants.Material(image=str(tmp_path / "gone.png"))})
+    build.write_materials(tmp_path, "x", lost, "", "", {})
+    assert "all_class/white" in (tmp_path / "m.vmt").read_text(encoding="utf-8")
 
 
 def test_part_sits_under_the_chain_and_follows_offset_and_turn(smd):

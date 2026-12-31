@@ -13,13 +13,13 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from src.app import shape_card
+from src.app import own_cards, shape_card
 from src.domain.preview import style_build
 from src.shared.constants import Team
 from src.shared.logging_config import get_logger
-from src.shared.skin_rows import find_name
+from src.shared.skin_rows import find_name, game_blue
 
 if TYPE_CHECKING:
     from src.app.session import AppSession
@@ -142,10 +142,15 @@ class CustomModelEditor:
             # сдвиг) пересобирает SMD из него. У OBJ/GLB SMD делаем сами
             source, fit = path, mesh_import_service.Fit()
             try:
+                if not path.lower().endswith('.smd') and (ref := self._original_smd()):
+                    fit = mesh_import_service.bring_to(
+                        self._parse_import(path)[0].corners[:, :3],
+                        mesh_import_service.smd_points(ref))
                 smd = self.bake_imported_mesh(path, fit)
+                shown = self.unfitted_mesh(path)
             except mesh_import_service.MeshImportError as exc:
                 return {'error': str(exc)}
-            obj, materials = self._custom_model_obj(smd, ghost=True)
+            obj, materials = self._custom_model_obj(shown, ghost=True)
             if obj is None:
                 return {'error': 'SMD не сконвертировался'}
             if not materials:
@@ -173,6 +178,7 @@ class CustomModelEditor:
                 game_main = names[i]
             # Своя геометрия - свои треугольники: части прежней модели на ней
             # ничего не значат
+            own_cards.drop_stale(self._host, materials if keep else None)
             p.forget_parts_layout()
             p.custom_smd_path = smd
             p.custom_obj_path = obj
@@ -244,6 +250,7 @@ class CustomModelEditor:
             # Прежняя своя модель уходит тем же шагом отмены, что и загрузка
             with self._host._lock:
                 restore_displaced(p)
+                own_cards.drop_stale(self._host)
                 p.reset_custom_model()
                 p.custom_qc_text = None
             self._pending_model = None
@@ -268,10 +275,12 @@ class CustomModelEditor:
         работой
         """
         p = self._host.preview
+        red, blue = self._game_pictures(cards) if p.custom_keep_materials else ({}, {})
         with self._host._lock:
             p.custom_obj_path = obj
             if p.custom_keep_materials:
                 p.textures.material_names = cards
+                p.textures.vpk_red_tex_map, p.textures.vpk_blu_tex_map = red, blue
                 p.textures.main_material = cards[0] if cards else None
             else:
                 p.shape_card = shape_card.material(self._host)
@@ -377,8 +386,7 @@ class CustomModelEditor:
         import os
         import tempfile
 
-        from src.services import carrier_model, decompile_cache
-        from src.services import smd_service
+        from src.services import carrier_model
         from src.services.smd_to_obj_service import MeshPart, SmdToObjService
 
         obj_dir = tempfile.mkdtemp(prefix='tf2_smd_preview_')
@@ -389,9 +397,7 @@ class CustomModelEditor:
         carrier = self._carrier_for_preview()
         parts = [MeshPart(smd_path=smd, extra_smd_paths=tuple(carrier.smds))]
         if ghost:
-            key = self._host.preview.weapon_key or ''
-            qc = decompile_cache.find_cached_qc_for_weapon(key) if key else None
-            ref = smd_service.find_reference_smd(os.path.dirname(qc), key) if qc else None
+            ref = self._original_smd()
             if ref:
                 parts.append(MeshPart(smd_path=ref, material_prefix='ghost:'))
             else:
@@ -406,6 +412,39 @@ class CustomModelEditor:
         materials = [m for m in (materials or [])
                      if m not in own and not m.startswith('ghost:')]
         return obj, materials
+
+    def _game_pictures(self, cards: List[str]) -> Tuple[Dict[str, str], Dict[str, str]]:
+        """
+        {карточка: игровая картинка} красных и синих для материалов с игровыми именами
+
+        Без своей картинки сборка оставляет такому материалу игровой VMT
+        (VpkModelPipeline.keep_untouched_materials): в игре на нём игровая
+        текстура, её же и показываем
+        """
+        from src.services import decompile_cache, qc_skin_parser
+        from src.services.game_vpk_reader import GameVpkReader
+        from src.services.material_resolver import MaterialResolver
+        from src.shared.file_utils import make_preview_dir
+
+        qc = decompile_cache.find_cached_qc_for_weapon(self._host.preview.weapon_key or '')
+        model = qc_skin_parser.load_model(os.path.dirname(qc)) if qc else None
+        paths = self._host.tf2_paths()
+        if not model or 'error' in paths:
+            return {}, {}
+        blue = {card: name for card in cards if (name := game_blue(model.team_map, card))}
+        with GameVpkReader([paths['textures_vpk'], paths['misc_vpk']]) as reader:
+            found = MaterialResolver(reader, make_preview_dir('tf2sg_own_')).texture_map(
+                [*cards, *blue.values()], list(model.cdmaterials))
+        return ({c: found[c] for c in cards if c in found},
+                {c: found[name] for c, name in blue.items() if name in found})
+
+    def _original_smd(self) -> str:
+        """Меш игрового оригинала; пусто - модель ещё не разобрана"""
+        from src.services import decompile_cache, smd_service
+
+        key = self._host.preview.weapon_key or ''
+        qc = decompile_cache.find_cached_qc_for_weapon(key) if key else None
+        return (smd_service.find_reference_smd(os.path.dirname(qc), key) or '') if qc else ''
 
     def bake_imported_mesh(self, source: str, fit) -> str:
         """SMD с запечённой подгонкой: из OBJ/GLB - свой, из SMD - тот же с
@@ -495,15 +534,13 @@ class CustomModelEditor:
         точкам обеих моделей (auto_fit.fit_to), дальше - обычная подгонка, её
         можно поправить руками и отменить
         """
-        from src.services import auto_fit, decompile_cache, mesh_import_service, smd_service
+        from src.services import auto_fit, mesh_import_service
 
         p = self._host.preview
         source = p.custom_source_path
         if not source:
             return {'error': 'Подгонка есть только у импортированной модели'}
-        key = p.weapon_key or ''
-        qc = decompile_cache.find_cached_qc_for_weapon(key) if key else None
-        ref = smd_service.find_reference_smd(os.path.dirname(qc), key) if qc else None
+        ref = self._original_smd()
         if not ref:
             return {'error': 'Оригинал ещё не разобран - подгонять не к чему'}
         try:
@@ -533,6 +570,7 @@ class CustomModelEditor:
         with self._host._lock:
             restore_displaced(p)
             own_row = {} if p.custom_keep_materials else style_build.own_row_kept(p)
+            own_cards.drop_stale(self._host)
             p.begin_game_model()
             p.textures.skin_overrides.update(own_row)
             p.custom_qc_text = None

@@ -15,7 +15,7 @@ import numpy as np
 
 from src.services.arm_wear.arms import Alike, Body
 from src.services.arm_wear.limb import Limb, Line
-from src.services.arm_wear.surface import Hits, along, islands, unit
+from src.services.arm_wear.surface import Hits, along, eased, islands, unit
 
 
 class Cut(NamedTuple):
@@ -135,8 +135,7 @@ def _drawn(point: np.ndarray, own: Shell, theirs: Shell, cut: Optional[Cut],
     толще). Без `cut` деталь едет вся сразу, а не от локтя к краю"""
     at, turn = own.place(point)
     end = own.end(turn)
-    share = np.clip((at - cut.start) / (cut.full * end - cut.start), 0.0, 1.0) if cut else np.ones(len(at))
-    share = share * share * (3.0 - 2.0 * share)
+    share = eased((at - cut.start) / (cut.full * end - cut.start)) if cut else np.ones(len(at))
     longer = share * (theirs.end(turn) - end)
     with np.errstate(invalid="ignore"):
         wider = theirs.radius(at + longer, turn) - own.radius(at, turn)

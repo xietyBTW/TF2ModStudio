@@ -57,3 +57,18 @@ def test_sky_and_mod_leave_the_last_hat_behind(open_item, tmp_path):
     assert (item["per_class"], item["style"], item["hat_id"]) == ({}, 0, "")
     assert item["key"] != "hat.mdl"
     assert (session._bodygroups, session._after_model) == ({}, [])
+
+
+def test_edits_of_a_mod_do_not_stay_on_the_item_opened_before_it(tmp_path):
+    session = AppSession()
+    gun = ("c_scattergun", "scout_c_scattergun")
+    session.preview.begin_item(*gun)
+    with patch.object(session, "tf2_paths", return_value={
+            "root": "C:/tf2", "misc_vpk": "m", "textures_vpk": "t"}), \
+            patch.object(session.vpk_mod, "load"), patch.object(session.works, "load"):
+        _open_mod(session, tmp_path)
+    session.preview.textures.textures.setdefault("red", {})["mod_material"] = "mod.png"
+
+    assert not session.preview.can_force_team()
+    session.preview.begin_item(*gun)
+    assert not session.preview.has_user_edits()

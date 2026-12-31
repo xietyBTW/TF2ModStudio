@@ -11,8 +11,9 @@ from src.services.arm_bare.looks.classes import LOOKS
 from src.services.arm_bare.looks.spot import Spot
 from src.services.arm_bare.mesh import other_side
 from src.services.arm_wear import ink
-from src.services.arm_wear.model import GLOVE, SLEEVE, Style, from_dict
+from src.services.arm_wear.model import GLOVE, SKIN, SLEEVE, Style, from_dict
 from tests.test_arm_bare_classes import _TWISTS, _body
+from tests.test_arm_bare_peel import _GLOVE, _SKIN
 
 _FLIP = np.array([-1.0, 1.0, 1.0])
 
@@ -40,7 +41,7 @@ def arms(tmp_path, monkeypatch):
 
 
 def _lay(bodies):
-    rows = strip.skin(bodies, [SLEEVE], "soldier", "skin")
+    rows = strip.skin(bodies, [SLEEVE], "soldier", "skin", None)
     assert all(own.all() for own in rows)
     return sheet.lay(bodies, rows, "soldier", "skin", strip.build("soldier"))
 
@@ -79,27 +80,56 @@ def test_part_with_its_own_material_stays_with_its_owner(arms):
     body = arms[0]
     part = body.origin[0]
     body.given[part], body.bases = "mine", {"mine": "soldier_hands"}
-    own, = strip.skin([body], [SLEEVE], "soldier", "skin")
+    own, = strip.skin([body], [SLEEVE], "soldier", "skin", None)
     assert (own == (body.origin != part)).all() and not own.all()
 
 
 def test_sniper_glove_is_not_skin_while_it_is_on(tmp_path):
-    body = _body(tmp_path / "arm.smd", (2.4, 18.0, 30.0, "sniper_handL_red"), (2.0, 8.0, 19.0, "sniper_handL_red"))
-    forearm = body.part == body.part[-1]
-    on, = strip.skin([body], [SLEEVE], "sniper", "skin")
-    off, = strip.skin([body], [SLEEVE, GLOVE], "sniper", "skin")
-    assert (on == forearm).all() and off.all()
+    """Перчатка без пальцев и рука одной картинкой, различает их только цвет"""
+    name = "sniper_handL_red"
+    body = _body(tmp_path / "arm.smd", (2.4, 18.0, 26.0, name), (2.0, 26.0, 30.0, name), (2.0, 8.0, 19.0, name))
+    glove = body.part == body.part[0]
+    body.uv[:] = np.repeat(np.where(glove, 0.75, 0.25), 3)[:, None]
+    picture = np.full((8, 8, 4), (*_SKIN[:3], 255), np.float32)
+    picture[:, 4:, :3] = _GLOVE[:3]
+    on, = strip.skin([body], [SLEEVE], "sniper", "skin", lambda _name: picture)
+    off, = strip.skin([body], [SLEEVE, GLOVE], "sniper", "skin", lambda _name: picture)
+    assert (on == ~glove).all() and off.all()
 
 
 @pytest.mark.parametrize("tf2_class, first, hand_ends", [
     ("pyro", 0.143, 0.42), ("medic", 0.143, 0.42), ("spy", 0.083, 0.42), ("soldier", 0.138, 0.0),
-    ("demoman", 0.138, 0.0), ("engineer", 0.956, 0.0), ("sniper", 0.757, 0.0)])
+    ("demoman", 0.138, 0.0), ("engineer", 0.956, 0.0), ("sniper", -0.2, 0.0), ("scout", 0.1, 0.0),
+    ("heavy", -0.2, 0.0)])
 def test_arm_lies_below_the_hand_on_the_picture(tf2_class, first, hand_ends):
     """Иначе кусок запястья берёт цвет кисти. Где на картинке игры кончается кисть и с
     какого места растёт рука, измерено на моделях"""
     build = strip.build(tf2_class)
     top = sheet._strip(sheet._STRIPS[tf2_class], build, np.full(3, first), np.zeros(3))
     assert top[..., 1].max() < hand_ends - 0.005
+
+
+@pytest.mark.parametrize("tf2_class, since", (("scout", 1.5), ("heavy", -1.5), ("sniper", -1.5)))
+def test_native_forearm_has_room_for_a_drawing(tmp_path, tf2_class, since):
+    """У локтя картинка игры сжата в полоску, а у пулемётчика и у запястья: наколка там размазывалась"""
+    body = _body(tmp_path / "arm.smd", (2.0, 0.0, 30.0, f"{tf2_class}_hands"))
+    body.uv[:] = np.column_stack([body.uv[:, 0] % 1, 0.7 + body.position[:, 0] / 1000])
+    laid = sheet.lay([body], [np.ones(len(body.material), bool)], tf2_class, "skin", strip.build(tf2_class))
+    point = laid.spot[..., :3]
+    a, b = point[:, 1] - point[:, 0], point[:, 2] - point[:, 0]
+    skin = np.linalg.norm(np.cross(a, b), axis=1) / 2
+    past = laid.spot[..., 3].min(1) > since
+    assert laid.spot[past][..., 3].min() < since + 1
+    room = np.sqrt(ink._area(laid.laid)[past].sum() * laid.size[0] * laid.size[1] / skin[past].sum())
+    assert past.any() and laid.laid[past][..., 1].max() < 0.5 and room > 25
+
+
+def test_slanted_end_of_the_arm_lies_as_seen_from_the_front():
+    """Его треугольник идёт поперёк руки, и вокруг неё он лёг бы на соседей"""
+    place, angle = np.array([1.5, 2.0, 1.5]), np.radians([-50.0, 170.0, 60.0])
+    across = sheet._strip(sheet._STRIPS["scout"], strip.build("scout"), place, angle)[0, :, 0]
+    row = sheet._strip(sheet._STRIPS["scout"], strip.build("scout"), np.full(3, 1.5), np.radians([-50.0, 0.0, 30.0]))[0, :, 0]
+    assert row[0] < across[0] < across[1] < across[2] and np.ptp(across) < 0.2
 
 
 def _spot(high=48, wide=64):
@@ -116,8 +146,8 @@ def _spot(high=48, wide=64):
 @pytest.mark.parametrize("tf2_class", LOOKS)
 def test_look_belongs_to_the_place_on_the_arm(tf2_class, seed):
     """На шве развёртки соседние точки руки лежат на картинке далеко друг от друга"""
-    values, worn = _spot(), np.ones((48, 64), bool)
-    values_, worn_ = values[::-1, ::-1], worn[::-1, ::-1]
+    values, worn = _spot().reshape(-1, 9), np.ones((48, 64), bool)
+    values_, worn_ = values[::-1], worn[::-1, ::-1]
     skin = np.tile(np.array([200, 140, 110, 90], np.float32), (worn.sum(), 1))
     paint = LOOKS[tf2_class].paint
     out, turned = paint(skin, Spot(values, worn, seed)), paint(skin, Spot(values_, worn_, seed))[::-1]
@@ -166,25 +196,53 @@ def test_look_comes_from_the_work_as_it_was_saved():
     assert broken.look == Style(0, 0.0)
 
 
-def test_both_marks_wear_one_skin():
+def _hands(mode):
+    """(сессия на руках класса, сколько раз просили картинку)"""
     from src.app.session import AppSession
 
     session, painted = AppSession(), []
-    session._mode = "pyro_hands"
+    session._mode = mode
     session._reload_item = lambda lang="ru": {"reloaded": True}
     session._autosave = lambda *a, **k: None
     session.arms.repaint = lambda: painted.append(1)
+    return session, painted
+
+
+def test_drawing_does_not_go_with_the_glove_button():
+    session, painted = _hands("pyro_hands")
     assert session.arms.wears()["look"]
     session.arms.add({"model": SLEEVE}, "ru")
-    got = session.arms.update(0, {"row": 1}, "ru")
-    assert "view" not in got and painted == [1]
-    session.arms.add({"model": "models/a/coat.mdl", "row": 3}, "ru")
-    session.arms.add({"model": GLOVE}, "ru")
-    assert [w["row"] for w in session.arms.wears()["items"]] == [1, 3, 1]
-    session.arms.update(2, {"seed": 4}, "ru")
-    session.arms.update(0, {"power": 60}, "ru")
-    session.arms.update(2, {"row": 0}, "ru")
-    assert [(w["row"], w["seed"], w["power"]) for w in session.arms.wears()["items"]] == [(0, 4, 60), (3, 0, 100), (0, 4, 60)]
+    got = session.arms.add({"model": SKIN, "row": 1, "seed": 4}, "ru")
+    # Руки уже раздеты: другой становится только картинка
+    assert "view" not in got and got["naked"] and painted == [1]
+    got = session.arms.remove(0, "ru")
+    assert not got["naked"] and [(w["model"], w["seed"]) for w in got["items"]] == [(SKIN, 4)] and not session.arms.worn()
+    got = session.arms.add({"model": GLOVE}, "ru")
+    assert got["naked"] and [w["seed"] for w in got["items"]] == [4, 0] and len(session.arms.worn()) == 2
+
+
+def test_arms_with_nothing_drawn_stay_as_the_game_made_them():
+    session, painted = _hands("scout_hands")
+    assert session.arms.wears()["naked"] and session.arms.wears()["bare"] == [GLOVE]
+    drawn, clean = {"tattoos": [{"sketch": "web"}]}, {"tattoos": []}
+    assert session.arms.add({"model": SKIN, **clean}, "ru")["items"] == []
+    assert "view" in session.arms.add({"model": SKIN, **drawn}, "ru", late=True) and session.arms.worn()
+    # Меню открыто: стёрли последнее и рисуют снова, руки в кадре те же
+    for fields, left in ((clean, 0), (drawn, 1), (clean, 0)):
+        items = session.arms.wears()["items"]
+        got = session.arms.update(0, fields, "ru", late=True) if items else session.arms.add({"model": SKIN, **fields}, "ru", late=True)
+        assert "view" not in got and len(got["items"]) == left
+    assert session.arms.paint_skin()["view"] == {"reloaded": True} and "view" not in session.arms.paint_skin()
+    assert not session.arms.worn() and not painted
+
+
+def test_own_picture_keeps_the_skin_with_nothing_drawn_on_it():
+    from src.services.arm_wear.materials import tag
+
+    session, _painted = _hands("scout_hands")
+    session.arms.add({"model": SKIN, "row": 1}, "ru")
+    session.preview.texture_maps[tag(SKIN)] = {}
+    assert [w["model"] for w in session.arms.update(0, {"row": 0}, "ru")["items"]] == [SKIN]
 
 
 def test_elbow_rows_do_not_run_into_each_other():

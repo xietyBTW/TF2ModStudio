@@ -27,11 +27,9 @@
   overflow-x: auto;
   scrollbar-width: none;
   border-bottom: 1px solid var(--hairline);
-}
-.catalog__tabs::-webkit-scrollbar { display: none; }
-[data-panels="pinned"] .catalog__tabs {
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
+.catalog__tabs::-webkit-scrollbar { display: none; }
 .catalog__tabs .catalog__filters { flex: none; }
 .catalog__tabs .label--inline { display: none; }
 .catalog__tabs .catalog__opts { display: flex; gap: 20px; padding-right: 28px; }

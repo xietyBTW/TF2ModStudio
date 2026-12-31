@@ -16,7 +16,7 @@ from src.shared.logging_config import get_logger
 logger = get_logger(__name__)
 
 
-def _game_smd(host) -> tuple:
+def game_smd(host) -> tuple:
     """(основной SMD игровой модели, её QC) из кэша разборки"""
     from src.services import decompile_cache, smd_service
 
@@ -31,7 +31,7 @@ def material(host) -> str:
     """Материал игровой модели, который достанется своей. '' - не разобрана"""
     from src.services import smd_service
 
-    smd, qc = _game_smd(host)
+    smd, qc = game_smd(host)
     return smd_service.shape_material(smd, qc) if smd else ''
 
 
@@ -44,7 +44,7 @@ def adopt_old_work(host) -> None:
     from src.services import smd_mesh
 
     p, new = host.preview, material(host)
-    names = list(smd_mesh.read(_game_smd(host)[0])) if new else []
+    names = list(smd_mesh.read(game_smd(host)[0])) if new else []
     if len(names) < 2:
         return
     first = next((c.name for c in editable_material_cards(names)), '')

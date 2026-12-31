@@ -24,6 +24,12 @@ class TextureBuildContextTests(unittest.TestCase):
         self.assertIsNone(fps)
         m_copy.assert_called_once()
 
+    def test_ready_vtf_is_copied_as_is(self):
+        """Готовый VTF на синей карточке пережимался заново"""
+        with patch("src.services.texture_service.copy_file_safe") as m_copy:
+            self._ctx().render_user_image_vtf("own.VTF", Path("out/t.vtf"), "t.png")
+        m_copy.assert_called_once()
+
     def test_animated_returns_fps(self):
         ctx = self._ctx()
         with patch("src.services.texture_service.TextureService.is_animated_image", return_value=True), \

@@ -93,6 +93,22 @@ def test_path_leaving_the_folder_is_refused(tmp_path, library):
     assert not (tmp_path / "outside.txt").exists()
 
 
+def test_locked_and_damaged_archives_are_explained(tmp_path, library):
+    """Ошибка zipfile уходила человеку как есть, по-английски"""
+    with zipfile.ZipFile(tmp_path / "good.zip", "w") as zf:
+        zf.writestr("materials/a.vtf", "a" * 64)
+    good = (tmp_path / "good.zip").read_bytes()
+
+    at = good.index(b"PK\x01\x02") + 8
+    (tmp_path / "locked.zip").write_bytes(good[:at] + b"\x01" + good[at + 1:])
+    with pytest.raises(mod_archive.ModArchiveError, match="с паролем"):
+        mod_archive.import_mod(str(tmp_path / "locked.zip"))
+
+    (tmp_path / "torn.zip").write_bytes(good.replace(b"a" * 64, b"b" * 64))
+    with pytest.raises(mod_archive.ModArchiveError, match="повреждён"):
+        mod_archive.import_mod(str(tmp_path / "torn.zip"))
+
+
 def test_zip_bomb_is_refused(tmp_path, library):
     archive = _zip(tmp_path / "bomb.zip", {"materials/a.vtf": b"\0" * (20 * 1024 ** 2)})
     with pytest.raises(mod_archive.ModArchiveError):

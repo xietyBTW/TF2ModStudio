@@ -327,6 +327,8 @@ button, input, select, textarea { color: inherit; }
               background-size 300ms cubic-bezier(.65, 0, .25, 1);
 }
 .tag:hover { border-color: var(--ink); color: var(--ink); }
+.tag:disabled,
+.tag:disabled:hover { border-color: var(--hairline); color: var(--ink-mute); cursor: default; }
 .tag.is-active {
   background-size: 100% 100%;
   border-color: var(--ink);

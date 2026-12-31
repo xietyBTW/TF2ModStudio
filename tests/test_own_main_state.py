@@ -49,22 +49,40 @@ TRI = ('version 1\nnodes\n0 "root" -1\nend\nskeleton\ntime 0\n0 0 0 0 0 0 0\nend
 
 
 class StateMaterialsBuildTests(unittest.TestCase):
-    def test_two_states_of_one_material_both_get_their_own(self):
-        """Свои материалы целой и надкушенной плитки - у одного c_chocolate,
-        но по разным SMD: сборка не должна отдать обоим один список файлов"""
+    def _assert_each_state_has_its_own(self, specs):
         from src.services import part_materials as pm
         with tempfile.TemporaryDirectory() as tmp:
             for name in ('whole.smd', 'bite.smd'):
                 Path(tmp, name).write_text(TRI, encoding='utf-8')
             qc = os.path.join(tmp, 'c_chocolate.qc')
             Path(qc).write_text('$body "b" "whole.smd"\n', encoding='utf-8')
-            specs = [{'name': 'c_chocolate_part1', 'base': 'c_chocolate', 'tris': [0],
-                      'total': 1, 'sources': ['whole.smd'], 'state': 'whole'},
-                     {'name': 'c_chocolate_part2', 'base': 'c_chocolate', 'tris': [0],
-                      'total': 1, 'sources': ['bite.smd'], 'state': 'bite'}]
             pm.apply_to_model(qc, specs)
             self.assertIn('c_chocolate_part1', Path(tmp, 'whole.smd').read_text())
             self.assertIn('c_chocolate_part2', Path(tmp, 'bite.smd').read_text())
+
+    def test_two_states_of_one_material_both_get_their_own(self):
+        """Свои материалы целой и надкушенной плитки - у одного c_chocolate,
+        но по разным SMD: сборка не должна отдать обоим один список файлов"""
+        specs = [{'name': 'c_chocolate_part1', 'base': 'c_chocolate', 'tris': [0],
+                  'total': 1, 'sources': ['whole.smd'], 'state': 'whole'},
+                 {'name': 'c_chocolate_part2', 'base': 'c_chocolate', 'tris': [0],
+                  'total': 1, 'sources': ['bite.smd'], 'state': 'bite'}]
+        self._assert_each_state_has_its_own(specs)
+
+    def test_build_tells_the_states_apart(self):
+        """У одинаковых по числу треугольников моделей состояние - единственное
+        отличие: без него второй материал ложился на первую модель"""
+        from src.app.build_editor import BuildEditor
+        from src.app.session import AppSession
+        from src.domain.preview.session import PreviewSession
+        s = AppSession.__new__(AppSession)
+        s.preview = PreviewSession()
+        s.preview.part_materials = {'c_chocolate': [
+            {'name': 'c_chocolate_part1', 'card': 'c_chocolate', 'tris': [0], 'total': 1,
+             'sources': ['whole.smd'], 'state': 'whole'},
+            {'name': 'c_chocolate_part2', 'card': 'c_chocolate', 'tris': [0], 'total': 1,
+             'sources': ['bite.smd'], 'state': 'bite'}]}
+        self._assert_each_state_has_its_own(BuildEditor(s)._part_material_specs())
 
     def test_parts_do_not_touch_other_state_materials(self):
         from src.app.parts_editor import _other_state

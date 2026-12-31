@@ -1301,7 +1301,7 @@ def test_editor_reference_gets_preview_list_and_all_game_materials(tmp_path, mon
 
     s = AppSession()
     monkeypatch.setattr(s, "tf2_paths", lambda: {"root": "D:/fake"})
-    monkeypatch.setattr(particles_editor, "_in_export", lambda p: tmp_path / p)
+    monkeypatch.setattr(particles_editor, "export_dir", lambda: tmp_path)
     monkeypatch.setattr(ParticleEditorService, "game_effect_materials",
                         classmethod(lambda cls, root: ["effects/a.vmt"]))
     seen = {}

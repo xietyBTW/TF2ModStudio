@@ -84,9 +84,10 @@ def check() -> list:
 
     # События: имя из _put(...) плюс имена, которые уезжают параметром
     # (у инструментов общий обработчик с done='tool_done')
-    emitted = (set(re.findall(r"_put\('(\w+)'", session))
+    emitted = (set(re.findall(r"_put\(\s*'(\w+)'", session))
                | set(re.findall(r"done: str = '(\w+)'", session)))
-    handled = set(re.findall(r"case '(\w+)':", app))
+    # В других модулях `case` разбирает виды полей, а не события
+    handled = set(re.findall(r"case '(\w+)':", code_only(read("frontend/mockup/events.js"))))
     for event in sorted(emitted - handled):
         problems.append(f"событие Python без обработчика на странице: {event}")
     for event in sorted(handled - emitted):

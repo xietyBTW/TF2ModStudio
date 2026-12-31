@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.services.texture_build.game_links import link_to_game
+from src.services.texture_build.game_links import link_to_game, unseen_pictures
 
 GAME = b"VTF\x00game"
 OWN = b"VTF\x00own"
@@ -66,6 +66,12 @@ class GameLinksTests(unittest.TestCase):
         self.put("c_gun_scope", GAME)
         self.assertEqual(link_to_game(self.root, {}), 0)
         self.assertTrue((self.mod / "c_gun_scope.vtf").exists())
+
+    def test_picture_the_vmt_does_not_show_is_named(self):
+        self.put("c_gun", OWN)
+        self.put("c_gun_scope", OWN, "models/weapons/c_wrench/c_wrench")
+        self.put("c_gun_ghost", OWN, "effects/white")
+        self.assertEqual(unseen_pictures(self.root), ["c_gun_scope"])
 
 
 if __name__ == "__main__":

@@ -90,6 +90,32 @@ class PlanMaterialsOwnOnlyTests(unittest.TestCase):
         self.assertFalse([m for m in plan.blacklisted_extra if "hands" in m])
 
 
+class PlanMaterialsOwnModelTests(unittest.TestCase):
+    """Своя модель с двумя материалами, картинка на одном: второй сборка берёт
+    из игры или предупреждает о нём, а не теряет молча"""
+
+    def _plan(self, pictures):
+        tri = ("0 0 0 0 0 0 1 0 0 1 0 1\n" * 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = BuildContext("id", "medic_c_x", "c_x", Path(tmp) / "ctx")
+            ctx.create_directories()
+            qc = Path(ctx.decompile_dir) / "c_x.qc"
+            qc.write_text(
+                '$modelname "weapons/c_x.mdl"\n$body "studio" "c_x.smd"\n'
+                '$cdmaterials "models\\weapons\\c_items"\n'
+                '$texturegroup "skinfamilies"\n{\n\t{ "c_x" }\n}\n', encoding="utf-8")
+            (qc.parent / "c_x.smd").write_text(
+                "version 1\nnodes\n0 \"b\" -1\nend\nskeleton\ntime 0\n0 0 0 0 0 0 0\nend\n"
+                "triangles\nc_x\n" + tri + "c_x_glass\n" + tri + "end\n", encoding="utf-8")
+            return plan_materials(
+                str(qc), "medic_c_x", "c_x", ctx, "c_x", None, None,
+                pictures, None, False, "none", None, True, None, None)
+
+    def test_material_without_a_picture_stays_in_the_build(self):
+        self.assertEqual(self._plan({}).extra_materials, ["c_x_glass"])
+        self.assertEqual(self._plan({"C_X_Glass": "g.png"}).extra_materials, [])
+
+
 class PlanMaterialsAskSplitTests(unittest.TestCase):
     """Сборка спрашивает то, что человек видел карточкой, остальное - молча
 
@@ -1833,7 +1859,8 @@ class BuildVpkCharacterizationTests(unittest.TestCase):
             "target_mdl_paths": ["models/player/items/all_class/hat_heavy.mdl"],
             "bypass_prefix": _MOD_PREFIX, "part_specs": None,
             "part_source_qc": qc, "part_names": {}, "style_cells": None,
-            "textures_vpk": "tf2_textures_dir.vpk", "strip_paints": False})
+            "textures_vpk": "tf2_textures_dir.vpk", "strip_paints": False,
+            "own_home_smd": ""})
         s = self.mocks[sty].call_args
         self.assertEqual(s.args[1], [{"style": 1}])
         self.assertEqual(s.args[7:11], ((4, 4), "DXT1", [], {}))

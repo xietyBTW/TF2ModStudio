@@ -13,10 +13,10 @@ from typing import Callable, Collection, Dict, List, Mapping, NamedTuple, Option
 import numpy as np
 
 from src.data.viewmodel_anims import ARMS_PROP_MATERIALS, animations_mdl
-from src.services import build_notes
+from src.services import baked_cards, build_notes
 from src.services.arm_bare import skin as bare_skin
-from src.services.arm_bare import sheet, strip
-from src.services.arm_wear import arms, cards, fit, garment, materials, pose, strap, tuck, twist
+from src.services.arm_bare import room, sheet, strip
+from src.services.arm_wear import arms, fit, garment, materials, pose, strap, tuck, twist
 from src.services.arm_wear.charts import Pictures
 from src.services.arm_wear.model import BARE, shown
 from src.services.arm_wear.numbers import Native
@@ -68,17 +68,30 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
     # До правки меша: от него зависел бы порядок треугольников, а с ним и части вещи
     clouds = [np.unique(b.position, axis=0) for b in bodies]
     off = strip.offered(tf2_class, models)
+    # Голой коже нужны свои картинка и материал
+    mark = next((i for i, m in enumerate(models) if m in BARE), None) if strip.naked(tf2_class, models) else None
     # Вещь садится на руки, какие они в игре: без рукава она лежит там же
-    seat = fit.Skin(_player(tf2_class, reader), bodies, view.watch) if set(models) - set(BARE) else None
+    seat = None
+    if set(models) - set(BARE):
+        bodies, seat = arms.kept(("seat", tf2_class, view), bodies,
+                                 lambda own: (own, fit.Skin(_player(tf2_class, reader), own, view.watch)))
     turn = twist.Twist(twist.helpers(view.moves, reader, bool(off)), bodies[0].joints)
     pieces, names, used = [], [], {}
     hands = materials.Look(reader, materials.folders(qc_path))
     bare = bare_skin.Bare(tf2_class)
-    if off:
+    if mark is not None:
+        # Первой: на голой коже лежит кожа вещей
+        used[mark] = Worn([])
+
+    def undress(own: List[arms.Body]) -> strip.Bared:
+        if not off:
+            return strip.Bared(strip.fine(own, tf2_class, hands.pixels), None)
         elbow = not view.watch or pose.elbow_seen(view.moves, view.watch, reader)
-        bodies, printed = strip.undress(bodies, off, tf2_class, bare_skin.NAME, reader, turn.bare, view.strap, elbow, hands.pixels)
+        return strip.undress(own, off, tf2_class, bare_skin.NAME, reader, turn.bare, view.strap, elbow, hands.pixels)
+
+    if mark is not None:
+        bodies, printed = arms.kept(("bare", tf2_class, view, *off), bodies, undress)
         bare = bare_skin.Bare(tf2_class, printed)
-        used[list(models).index(off[0])] = Worn([])
     printed: Dict[str, str] = {}            # {материал с рисунком: родной материал рук}
 
     def skin(name: str) -> Optional[np.ndarray]:
@@ -109,7 +122,7 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
         own = {len(cloth.materials) + i: s.name for i, s in enumerate(skins)}
         pieces.append(piece)
         names.append([*(table.get(m, "") for m in cloth.materials), *own.values()])
-    if not (pieces or off):
+    if not pieces and mark is None:
         return Dressed({}, {}, set())
     for body in bodies if pieces else ():
         turn.refine(body)
@@ -136,22 +149,25 @@ def dress(qc_path: str, weapon_key: str, tf2_class: str, models: Sequence[str],
             extra[owner].append(block)
     if off:
         bodies, keep = strip.apart(bodies, keep, tf2_class, bare_skin.NAME)
+    if mark is not None:
         # Последней: до этого кожа рук и кожа вещей узнаются по картинкам игры
-        rows = strip.skin(bodies, off, tf2_class, bare_skin.NAME)
+        rows = strip.skin(bodies, off, tf2_class, bare_skin.NAME, skin)
         native = {b.material[t] for b, own in zip(bodies, rows) for t in np.flatnonzero(own)} - {bare_skin.NAME}
         laid = sheet.lay(bodies, rows, tf2_class, bare_skin.NAME, strip.build(tf2_class))
+        if laid:
+            laid.room = room.room(bodies, rows, keep, [piece for piece, _table in dressed], strip.build(tf2_class))
         bare = bare._replace(native=min(native, default=""), sheet=laid)
-        used[list(models).index(off[0])] = Worn([], [bare] if laid else [])
+        used[mark] = Worn([], [bare] if laid else [])
         strip.straighten(bodies, rows, off, tf2_class)
-    for body, left, blocks in zip(bodies, keep, extra):
-        arms.write(body, left, blocks)
+    for body, path, left, blocks in zip(bodies, paths, keep, extra):
+        arms.write(body, path, left, blocks)
     twist.describe(turn.bones, qc_path, paths[0])
     seen = {body.material[t] for body, left in zip(bodies, keep) for t in np.flatnonzero(left)}
     seen.update(table[m] for piece, table in zip(pieces, names) for m in np.unique(piece.material))
     logger.info(f"[руки] {tf2_class}: вещей {len(pieces)}, снято {len(off)}, треугольников {sum(map(len, extra))}, "
                 f"скрыто под ними {sum(int((~k).sum()) for k in keep)}")
     return Dressed(used, {
-        Path(b.path).name.lower(): Native(b.given, b.origin[left].tolist(), [b.material[t] for t in np.flatnonzero(left)])
+        b.path.lower(): Native(b.given, b.origin[left].tolist(), [b.material[t] for t in np.flatnonzero(left)])
         for b, left in zip(bodies, keep)}, seen)
 
 
@@ -178,7 +194,7 @@ def bake(ctx, r, qc_path: str, weapon_key: str, tf2_class: str, *, tools, textur
     misc_vpk = tools.tf2_misc_vpk
     wears = shown(r.arm_wear)
     models = [w.model for w in wears]
-    apart = cards.split(r.arm_cards or {})
+    apart = baked_cards.split(r.side_cards or {})
     with GameVpkReader([misc_vpk, textures_vpk]) as reader:
         used = dress(qc_path, weapon_key, tf2_class, models, reader, part_bases).used
         fabrics = materials.weave(used, wears, reader, apart)
@@ -197,9 +213,7 @@ def bake(ctx, r, qc_path: str, weapon_key: str, tf2_class: str, *, tools, textur
     pairs = list(zip(fabrics.red, fabrics.blue))
 
     def put(vmts: Mapping[str, str]) -> None:
-        for red, blue in pairs:
-            for name in {red, blue} & vmts.keys():
-                (out / f"{name}.vmt").write_text(cards.edited(red, vmts[name], vmts[red]), encoding="utf-8")
+        baked_cards.write(out, pairs, vmts, r.side_cards or {})
 
     put(fabrics.vmts)
 
@@ -219,7 +233,7 @@ def bake(ctx, r, qc_path: str, weapon_key: str, tf2_class: str, *, tools, textur
                 mod = GameVpkReader.over([materials.Folder(ctx.vpkroot_dir), *game.paks])
                 put(materials.write(materials.paint(used, wears, game, _hands(mod, qc_path, bypass_prefix), rows, folder),
                                     out, folder, apart))
-        cards.finish(r, pairs, cards.Place(out, folder, Path(ctx.vpkroot_dir), misc_vpk, textures_vpk))
+        baked_cards.finish(r, pairs, baked_cards.Place(out, folder, Path(ctx.vpkroot_dir), misc_vpk, textures_vpk))
     return finish
 
 
@@ -258,7 +272,7 @@ def lined(piece: fit.Piece, joints) -> fit.Piece:
     middle = piece.position.reshape(-1, 3, 3).mean(1)
     _near, gap = nearest(middle, wrists, 1)
     # Оборот подкладки самой вещи смотрит наружу и проступал пятнами
-    owner = np.array([max(own, key=lambda p: p[1])[0] for own in piece.links[::3]])
+    owner = arms.main_bones(piece.links[::3])
     outer = (piece.normal.reshape(-1, 3, 3).sum(1) * from_axis(middle, owner, joints)).sum(1) > 0
     tri = np.flatnonzero((gap[:, 0] < _LINED) & outer)
     corner = (3 * tri[:, None] + [0, 2, 1]).ravel()
@@ -284,7 +298,6 @@ def _owners(piece: fit.Piece, clouds: Sequence[np.ndarray]) -> np.ndarray:
 
 def _blocks(piece: fit.Piece, names: Sequence[str]):
     """Треугольники ткани строками SMD"""
+    rows = arms.lines(piece, np.arange(len(piece.links)))
     for t, material in enumerate(piece.material):
-        yield "\n".join([names[material], *(
-            arms.row(piece.position[c], piece.normal[c], piece.uv[c], piece.links[c])
-            for c in range(3 * t, 3 * t + 3))])
+        yield "\n".join([names[material], *rows[3 * t:3 * t + 3]])

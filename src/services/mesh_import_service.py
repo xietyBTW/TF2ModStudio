@@ -557,6 +557,22 @@ def fit_into(points: np.ndarray, target: np.ndarray) -> Fit:
     return Fit(scale=scale, rotate=_euler_xyz(rot), offset=tuple(float(v) for v in offset))
 
 
+def bring_to(points: np.ndarray, target: np.ndarray) -> Fit:
+    """
+    Меш, который с оригиналом нигде не пересекается, - центром на его место
+
+    Шапка живёт на высоте головы, а модель из интернета стоит в начале
+    координат: без сдвига кадр с ней пустой. Кто подготовил модель сам, у
+    того она уже на месте - её не трогаем
+    """
+    if not len(points) or not len(target):
+        return Fit()
+    lo, hi, tlo, thi = points.min(0), points.max(0), target.min(0), target.max(0)
+    if bool(np.all((lo <= thi) & (tlo <= hi))):
+        return Fit()
+    return Fit(offset=tuple(round(float(v), 3) for v in (tlo + thi - lo - hi) / 2))
+
+
 def transform_smd(src_path: str, out_path: str, fit: Fit) -> str:
     """Тот же SMD с подгонкой, запечённой в вершины: кости, веса, материалы и
     всё остальное остаются как есть - двигаются только позиции и нормали"""

@@ -1,6 +1,9 @@
 import os
 from typing import List, Optional, Tuple
 from src.services import build_notes
+from src.services.texture_build import ready_frames
+from src.services.texture_build.game_source import extract_original_vmt
+from src.services.tf2_paths import TF2Paths
 from src.services.vmt_service import VMTService
 from src.services.texture_service import TextureService
 from src.shared.constants import DirectoryPaths
@@ -8,6 +11,22 @@ from src.shared.file_utils import ensure_directory_exists, copy_file_safe
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+
+def _animate_statue(ctx, rel_path: str, vmt_path, fps: Optional[int], tf2_root_dir: Optional[str]) -> None:
+    """
+    Игровой VMT льда и золота крутит только огонь в $detail, своя гифка стояла
+    бы на первом кадре. Поэтому к ней в мод идёт он же, с прокси для картинки.
+    У огня своего VMT нет, его кадры листают материалы игры
+    """
+    if ready_frames.frames(vmt_path.with_suffix('.vtf')) < 2 or not tf2_root_dir:
+        return
+    _, misc_vpk, _ = TF2Paths.resolve(tf2_root_dir)
+    game = extract_original_vmt(rel_path.replace('\\', '/').removeprefix('materials/'), vmt_path.stem,
+                                TF2Paths.resolve_textures_vpk(tf2_root_dir), misc_vpk, ctx.decompile_dir)
+    if game:
+        copy_file_safe(game, vmt_path)
+        VMTService.enable_animated_basetexture(str(vmt_path), fps or ready_frames.FPS)
 
 
 class BuildService:
@@ -23,7 +42,8 @@ class BuildService:
         keep_temp_on_error: bool = False,
         debug_mode: bool = False,
         language: str = "en",
-        custom_vtf_path: str = None
+        custom_vtf_path: str = None,
+        tf2_root_dir: str = None,
     ) -> Tuple[bool, str, Optional[str]]:
         from src.data.translations import TRANSLATIONS
         t = TRANSLATIONS.get(language, TRANSLATIONS['en'])
@@ -66,6 +86,7 @@ class BuildService:
             # сломаем эффект (cloak/цвет/scroll)
             from src.data.weapons import VTF_ONLY_SPECIAL_MODES
             if mode in VTF_ONLY_SPECIAL_MODES:
+                _animate_statue(ctx, rel_path, vmt_path, animated_fps, tf2_root_dir)
                 success_msg = t.get('special_mode_success', 'Special mode textures created successfully')
                 return True, success_msg, None
 

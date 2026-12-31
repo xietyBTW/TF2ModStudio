@@ -17,6 +17,7 @@ import os
 import struct
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from typing import Sequence, Tuple
 
 import numpy as np
 
@@ -82,6 +83,56 @@ def pixel_data(pixels: bytes, width: int, height: int, channels: int = 4) -> byt
     packed = (list(_pool.map(squeeze, range(len(stripes)))) if len(stripes) > 1
               else [squeeze(0)])
     return b"".join((_ZLIB_HEADER, *packed, struct.pack(">I", zlib.adler32(data))))
+
+
+class ApngWriter:
+    """
+    Пишет APNG кадр за кадром, не держа их в памяти
+
+    Pillow пишет APNG только целиком и молча склеивает одинаковые кадры подряд.
+    Частота у VTF одна на всю анимацию, и после такой склейки движение сбивается
+
+    Первый кадр идёт в IDAT, остальные в fdAT, все целые и одного размера
+    """
+
+    def __init__(self, fp, size: Tuple[int, int], count: int, mode: str = "RGBA"):
+        self._fp = fp
+        self._size = size
+        self._mode = mode
+        self._seq = 0
+        self._written = 0
+        fp.write(_SIGNATURE)
+        fp.write(_chunk(b"IHDR", struct.pack(">IIBBBBB", *size, 8, _COLOR_TYPE[len(mode)], 0, 0, 0)))
+        fp.write(_chunk(b"acTL", struct.pack(">II", count, 0)))
+
+    def _next_seq(self) -> bytes:
+        self._seq += 1
+        return struct.pack(">I", self._seq - 1)
+
+    def add(self, frame, delay_ms: float) -> None:
+        if frame.size != self._size:
+            raise ValueError("кадр APNG не того размера")
+        self._fp.write(_chunk(b"fcTL", self._next_seq() + struct.pack(
+            ">IIIIHHBB", *self._size, 0, 0, max(1, min(65535, round(delay_ms))), 1000, 0, 0)))
+        data = pixel_data(frame.convert(self._mode).tobytes(), *self._size, len(self._mode))
+        if self._written:
+            self._fp.write(_chunk(b"fdAT", self._next_seq() + data))
+        else:
+            self._fp.write(_chunk(b"IDAT", data))
+        self._written += 1
+
+    def close(self) -> None:
+        self._fp.write(_chunk(b"IEND", b""))
+
+
+def save_animation(frames: Sequence, path, delays: Sequence[float]) -> None:
+    """Кадры PIL одного размера в APNG, каждый на своём месте"""
+    with open(path, "wb") as fp:
+        writer = ApngWriter(fp, frames[0].size, len(frames),
+                            "RGB" if frames[0].mode == "RGB" else "RGBA")
+        for frame, delay in zip(frames, delays):
+            writer.add(frame, delay)
+        writer.close()
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:

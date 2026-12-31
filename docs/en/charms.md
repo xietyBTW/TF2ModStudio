@@ -21,11 +21,17 @@ Below the tabs there is a **Recent** row. A charm picked there brings its whole 
 |---|---|
 | **Hanger** | A chain, a cord, a ring or nothing. Without a hanger the charm is held right at the point. |
 | **Length** and **Size** | The length of the hanger and the size of the charm itself. |
-| **Hanger color**, **Charm color** | Charm color is offered for shapes and for models without a texture. |
+| **Hanger color**, **Charm color** | Charm color is offered for shapes and for models without a texture. While a card has your own picture, its color is hidden in the panel. |
 | **Paint** | An in-game paint. It appears for hats that can be painted in the game. |
-| **Textures** | Your own picture instead of the original one. You can also drop it right on the charm in the frame. |
+| **Textures** | Your own picture instead of the original one, separately for the hanger and the charm. A picture for the charm can also be dropped right on it in the frame, and **×** brings the previous look back. |
 
 Many hats look different on each team, and the charm keeps that: red for RED, blue for BLU. With such a charm on the weapon, the **RED** and **BLU** buttons appear above the frame even when the weapon itself is the same for both teams.
+
+## Cards and material
+
+The hanger and the charm have cards in the album next to the cards of the weapon, for example "Charm: Chain" and "Charm: Cube". They work like any other card: your own picture, the brush in [Split into parts](model-parts.md), [material maps](materials.md) and VMT. On a weapon with team colors the RED and BLU pictures can differ. A copy of a charm gets its edits too, and removing a charm removes its cards.
+
+Hangers, shapes and your own models take the VMT of the weapon together with your edits in it: make the weapon ghostly or give it your own killstreak sheen, and the charm follows. The picture and the color stay its own, and the paint and the War Paint of the weapon do not spread to it. An item from the game keeps its own VMT and takes only the killstreak sheen, the crit glow and the invisibility from the weapon. If you open the VMT of a charm card and save your own, it no longer follows the weapon.
 
 ## Position
 
@@ -49,3 +55,4 @@ You can watch the movement before building:
 - A complex model gets simplified. The **Detail** slider sets how many triangles to keep.
 - Below 20 frames per second the game stops working out the swing.
 - For an item with several styles, the base one is used.
+- The 3D view does not draw the killstreak sheen and the normal map on the charm itself, but they do go into the mod.

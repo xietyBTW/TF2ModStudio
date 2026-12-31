@@ -18,6 +18,7 @@ from PIL import Image
 
 from src.domain.preview.side_cards import WEAR_PREFIX
 from src.services.arm_bare import skin as bare_skin
+from src.services.arm_wear import ink
 from src.services.arm_wear.garment import Garment, read
 from src.services.arm_wear.model import BARE, Wear
 from src.services.item_paint import Reader, painted
@@ -179,7 +180,10 @@ def paint(used: Mapping[int, Worn], wears: Sequence[Wear], reader, hands: Look, 
                                           None if own_picture is None else np.asarray(own_picture, np.float32))
                 text = set_key(text, "$basetexture", f'"{folder}/{name}"')
                 flat[name] = text, _image(picture)
-                out[name] = text, _image(bare.picture(np.asarray(flat[name][1]), wears[number].look))
+                # У команд кожа обычно одна, а рисуется она долго
+                same = blue and flat[name][1] == flat[bare_skin.NAME][1]
+                out[name] = text, out[bare_skin.NAME][1] if same else _image(
+                    bare.picture(np.asarray(flat[name][1]), wears[number].look))
             continue
         cloth, row = read(reader, wears[number].model), wears[number].row
         look = Look(reader, cloth.cdmaterials, cloth.paths)
@@ -207,7 +211,7 @@ def paint(used: Mapping[int, Worn], wears: Sequence[Wear], reader, hands: Look, 
 
 
 def _image(picture: np.ndarray) -> Image.Image:
-    return Image.fromarray(picture.clip(0, 255).round().astype(np.uint8), "RGBA")
+    return Image.fromarray(ink.pieces(lambda rows: rows.clip(0, 255).round().astype(np.uint8), picture, size=64), "RGBA")
 
 
 def _own(hands: Look, own: Mapping[str, str], hand: str) -> Optional[Image.Image]:

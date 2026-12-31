@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -21,7 +23,8 @@ from src.app.relief import ReliefEditor
 from src.app.build_editor import BuildEditor
 from src.app.session import AppSession
 from src.domain.preview.session import PreviewSession
-from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
+from src.domain.preview.texture_state import SINGLE_TEX_KEY
+from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, Team
 
 
 def _session() -> AppSession:
@@ -30,11 +33,14 @@ def _session() -> AppSession:
     s.preview.weapon_key = 'c_pistol'
     s.preview.textures.material_names = ['c_pistol']
     s._mode = 'normal'
+    s._hat_key, s._vpk_mod_path = '', None
+    s._export_settings = lambda: ('no_such_folder', 'PNG')
     s.building = BuildEditor(s)
     s.relief = ReliefEditor(s)
     s.tf2_paths = lambda: {'root': 'C:/tf2'}
-    s.parts = MagicMock(bake_plan=lambda paths: None, baked_path=lambda p: p)
-    s.arms = MagicMock(pictures=dict)
+    s.parts = MagicMock(bake_plan=lambda paths: {}, baked_path=lambda p: p)
+    s.charms = MagicMock(pictures=dict, shown=list)
+    s.arms = MagicMock(pictures=dict, worn=list)
     s._tint_risks = lambda paths: {}
     s.decor = SimpleNamespace(builds=lambda root: [], baked=lambda: '')
     s._put = lambda *a, **k: None
@@ -64,6 +70,24 @@ class BuildWithoutTextureTests(unittest.TestCase):
         res, request = _build(_session())
         self.assertEqual(res, {'confirm_empty': True})
         self.assertIsNone(request)
+        mod = _session()
+        mod.preview.custom_vpk_mode = True
+        self.assertEqual(_build(mod)[0], {'confirm_empty': 'mod'})
+
+    def test_blue_picture_alone_builds_and_leaves_red_in_the_game(self):
+        for cards in ([SINGLE_TEX_KEY], ['c_pistol', 'c_scope']):
+            with self.subTest(cards=cards), tempfile.TemporaryDirectory() as tmp:
+                blue = os.path.join(tmp, 'blue.png')
+                open(blue, 'wb').close()
+                s = _session()
+                t = s.preview.textures
+                t.material_names, t.active_team = cards, Team.BLU
+                t.blu_frames = ['game_blue.png']
+                t.textures[Team.BLU][cards[0]] = blue
+                res, request = _build(s)
+                self.assertTrue(res.get('started'), res)
+                self.assertTrue(request.main_from_game)
+                self.assertNotIn('c_pistol', request.panel_extra_textures or {})
 
     def test_build_anyway_uses_game_texture(self):
         res, request = _build(_session(), {'allow_empty': True})

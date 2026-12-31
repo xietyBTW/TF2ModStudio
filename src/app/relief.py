@@ -38,6 +38,7 @@ class ReliefEditor:
         ``common`` - общие настройки, ``extra`` - картинки материалов без своей
         карточки (золото), у них и у строк стилей рельеф свой
         """
+        from src.domain.preview import variant_card
         from src.shared.constants import Team
 
         t = self._host.preview.textures
@@ -48,8 +49,11 @@ class ReliefEditor:
             if red or blue:
                 out[key] = (red, blue)
         if (common or {}).get('normal'):
+            # Синее золото «сделать командным» едет игровой картинкой: рельеф
+            # был бы только у синих
+            games = {variant_card.game(t, team) for team in (Team.RED, Team.BLU)}
             for name, image in {**self._style_rows(), **(extra or {})}.items():
-                if name not in out and os.path.isfile(image or ''):
+                if name not in out and image not in games and os.path.isfile(image or ''):
                     out[name] = (image, None)
         return out
 

@@ -9,6 +9,7 @@
 
 import * as api from './api.js';
 import { t } from './i18n.js';
+import { askOverwrite } from './overwrite.js';
 import { say } from './stage.js';
 import { notifyApp } from './app-note.js';
 import { fileSize } from './util.js';
@@ -101,7 +102,7 @@ function move(i, step) {
 /** Что в моде - словами: первые предметы и сколько ещё */
 function describe(mod) {
   const items = mod.items || [];
-  if (!items.length) return t('{} файлов').replace('{}', mod.files || 0);
+  if (!items.length) return t('Файлов: {}').replace('{}', mod.files || 0);
   const more = mod.more ? ` +${mod.more}` : '';
   return items.join(', ') + more;
 }
@@ -110,10 +111,10 @@ function describe(mod) {
  *  на каждый щелчок незачем */
 function scheduleCheck() {
   clearTimeout(checkTimer);
+  const seq = ++checkSeq;
   const picked = chosen();
   if (picked.length < 2) { showConflicts(null); return; }
   checkTimer = setTimeout(async () => {
-    const seq = ++checkSeq;
     const res = await api.mergeCheck(picked);
     if (seq === checkSeq) showConflicts(res.conflicts || []);
   }, 200);
@@ -155,8 +156,11 @@ cancelBtn.addEventListener('click', () => dlg.close());
 
 okBtn.addEventListener('click', async () => {
   const picked = chosen();
-  const res = await api.mergeVpk(picked, fileEl.value.trim(), true);
-  if (res.error) { notifyApp(res.error, 'error'); return; }
+  const res = await askOverwrite(
+    (overwrite) => api.mergeVpk(picked, fileEl.value.trim(), true, overwrite));
+  if (!res) return;
+  // Нижняя полоса под окном затемнена
+  if (res.error) { countEl.textContent = res.error; return; }
   dlg.close();
   say('Объединение…');
 });

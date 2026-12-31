@@ -55,6 +55,7 @@ export const EN = {
   'Имя нового эффекта': 'New effect name',
   'Файл {}.pcf уже есть': 'File {}.pcf already exists',
   'Имя файла - латиницей, цифрами и _': 'File name: Latin letters, digits and _',
+  'Путь материала - латиницей, цифрами, _ и /': 'Material path: Latin letters, digits, _ and /',
   'не удалось создать эффект - возможно, имя занято': 'could not create the effect - the name may be taken',
   'Мод собран · {} · с манифестом частиц': 'Mod built · {} · with a particle manifest',
   'Сохранить PCF…': 'Save PCF…',
@@ -87,6 +88,9 @@ export const EN = {
   'Работа над этим предметом удалится из библиотеки вместе со всеми правками. Вернуть её будет нельзя.':
     "The work on this item will be removed from the library with all its edits. You won't be able to get it back.",
   'Забыть правки?': 'Discard the edits?',
+  'Заменить файл?': 'Replace the file?',
+  '{}\nТакой файл уже есть, и вернуть его после замены нельзя. Чтобы оставить оба, выберите другое имя.':
+    '{}\nThis file already exists, and it can’t be recovered once replaced. To keep both, choose another name.',
   'Все правки этого предмета удалятся. Вернуть их будет нельзя.':
     "All edits of this item will be deleted. You won't be able to get them back.",
   'Заменить модель': 'Replace model',
@@ -207,6 +211,7 @@ export const EN = {
   'Краска': 'Paint',
   'Без краски': 'No paint',
   'Как выглядит с краской из игры': 'How it looks with a paint from the game',
+  'Этот предмет в игре не красится': 'This item cannot be painted in the game',
   'Закрыть': 'Close',
   'Название или файл': 'Name or file',
   'Все': 'All',
@@ -226,7 +231,6 @@ export const EN = {
     'The list for this category is not wired up yet.',
   'Раздел «{}» ещё не подключён.': 'Section “{}” is not wired up yet.',
   'Эффект': 'Effect',
-  'Выберите систему частиц.': 'Select a particle system.',
 
   // Библиотека модов и работы
   'Свои работы и моды из VPK. Предмет из списка оружия открывается игровым - сохранённая работа открывается отсюда.':
@@ -243,6 +247,7 @@ export const EN = {
   '{} дня назад': '{} days ago',
   '{} дней назад': '{} days ago',
   'сохранённая работа': 'saved work',
+  'игровой предмет': 'game item',
   'Открываю работу…': 'Opening the work…',
   'Разбор {}…': 'Reading {}…',
   'мод из VPK': 'VPK mod',
@@ -355,10 +360,10 @@ export const EN = {
   'Хранить временные файлы при ошибке': 'Keep temp files on failure',
   'Отладочный режим': 'Debug mode',
   'Скрытые материалы': 'Hidden materials',
-  'Совпадение по части имени: «head» скроет и «scout_head_red». Знак «=» в начале требует точного имени. Скрытые материалы не показываются в альбоме; в мод они пишутся с игровой текстурой.':
+  'Совпадение по части имени: «head» скроет и «scout_head_red». Знак «=» в начале требует точного имени. Скрытые материалы не показываются в альбоме; в мод они пишутся с игровой текстурой. Открытый предмет обновится, когда откроете его снова.':
     'Matched by part of the name: “head” also hides “scout_head_red”. A leading '
     + '“=” demands the exact name. Hidden materials are kept out of the album; '
-    + 'they go into the mod with their in-game texture.',
+    + 'they go into the mod with their in-game texture. The open item updates when you open it again.',
   'по одному в строке или через запятую': 'one per line or comma-separated',
   'Очистить кэш моделей': 'Clear the model cache',
   'Удалить черновики…': 'Delete drafts…',
@@ -371,6 +376,8 @@ export const EN = {
   'Отмена': 'Cancel',
   'Применить': 'Apply',
   'Настройки сохранены': 'Settings saved',
+  'Не удаётся создать папку для модов: {}': 'Can\'t create the mods folder: {}',
+  'По пути к прелоадеру нет его копий файлов игры': 'No game file backups at the preloader path',
   'для закреплённых панелей нужно окно шире 1100 px':
     'pinned panels need a window wider than 1100 px',
   'Черновик пишется молча и предлагается кнопкой «Вернуть правки». В раздел «Кастомный мод» работа попадает только по кнопке «Сохранить работу»':
@@ -414,8 +421,13 @@ export const EN = {
   'Закрыть без сохранения': 'Close without saving',
   'Используется свой VMT': 'A custom VMT is in use',
   'Показывается оригинал из игры': 'Showing the game original',
+  'Показывается материал мода': "Showing the mod's own material",
+  'Как в моде': 'As in the mod',
+  'Правка удалена, показан материал мода': "Edit removed, showing the mod's own material",
   'Как у красной: её правка на синей текстуре': 'Like RED: its edit on the BLU texture',
   'Правка синей удалена: как у красной': 'BLU edit removed: like RED',
+  'Как у оружия: вместе с его правкой': 'Like the weapon, with its edit',
+  'Правка брелка удалена: как у оружия': 'Charm edit removed: like the weapon',
   'Правка удалена, показан игровой оригинал':
     'Edit deleted, showing the game original',
   'QC модели': 'Model QC',
@@ -434,11 +446,11 @@ export const EN = {
   'Материалы модели:': 'Model materials:',
   'Материалов в модели не нашлось.': 'No materials found in the model.',
   'Со своими материалами и костями': 'With its own materials and bones',
-  'Каждый материал модели получит свой слот текстуры. Кости с игровыми именами оживут в анимациях, свои кости модели останутся в ней. QC можно править. Для моделей, сделанных под это оружие':
-    'Every material of the model gets its own texture slot. Bones named like in the game animate, and bones of its own stay in the model. The QC is editable. For models made for this weapon',
-  'Только форма - материалы оружия': 'Shape only - weapon materials',
-  'Все материалы модели схлопнутся в материал оружия: одна текстура на всё, кости игровые. Для моделей с сайта и простых замен':
-    'All materials collapse into the weapon material: one texture for everything, game bones. For downloaded models and simple swaps',
+  'Каждый материал модели получит свой слот текстуры. Кости с игровыми именами оживут в анимациях, свои кости модели останутся в ней. QC можно править. Для моделей, сделанных под этот предмет':
+    'Every material of the model gets its own texture slot. Bones named like in the game animate, and bones of its own stay in the model. The QC is editable. For models made for this item',
+  'Только форма - материалы предмета': 'Shape only - item materials',
+  'Все материалы модели схлопнутся в материал предмета: одна текстура на всё, кости игровые. Для моделей с сайта и простых замен':
+    'All materials collapse into the item material: one texture for everything, game bones. For downloaded models and simple swaps',
   'Загрузить': 'Load',
   'Своя модель: материалы её собственные':
     'Custom model: its own materials',
@@ -657,8 +669,9 @@ export const EN = {
   'Другой узор': 'Another pattern',
   'Рисунки встанут по-новому, прежние вернёт Ctrl+Z': 'Puts the drawings in new places, Ctrl+Z brings the old ones back',
   'Насколько заметен рисунок на коже': 'How visible the drawings on the skin are',
-  'Наколки и слои': 'Tattoos and layers',
-  'Вид кожи, наколки и слои - панелью в кадре': 'Skin look, tattoos and layers, in a panel over the model',
+  'Снимите одежду или перчатки, чтобы рисовать на коже': 'Take off the sleeves or the gloves to draw on the skin',
+  '{}: под одеждой': '{}: under the clothes',
+  'Наколка под одеждой, здесь её не видно': 'The tattoo is under the clothes, it does not show here',
   'Кожа: вид и живость': 'Skin: look and liveliness',
   'Вид кожи': 'Skin look',
   'Румянец, складки, поры и родинки': 'Flush, creases, pores and moles',
@@ -681,14 +694,34 @@ export const EN = {
   'В цвете': 'In color',
   'Чернила': 'Ink',
   'Цвет чернил': 'Ink color',
-  'Слои: вены, шрамы, волосы, грязь': 'Layers: veins, scars, hair, dirt',
+  'Слои и кисть: вены, синяки, шрамы, волосы, грязь, кровь': 'Layers and a brush: veins, bruises, scars, hair, dirt, blood',
+  'Нанести случайно': 'Place at random',
+  'Другой вариант': 'Another variant',
+  'Меняет только этот слой, прежний вернёт Ctrl+Z': 'Changes only this layer, Ctrl+Z brings the old one back',
+  'Сколько': 'Amount',
+  'Рисовать кистью': 'Draw with a brush',
+  'Кровь': 'Blood',
+  'Кисть или ластик': 'Brush or eraser',
+  'Ластик': 'Eraser',
+  'Давность': 'Age',
+  'только что': 'just now',
+  'пара дней': 'a couple of days',
+  'неделя': 'a week',
+  'почти сошёл': 'nearly gone',
+  'свежая': 'fresh',
+  'подсохла': 'drying',
+  'засохла': 'dried',
+  'Какая грязь': 'Kind of dirt',
+  'Земля': 'Earth',
+  'Сажа': 'Soot',
+  'Масло': 'Oil',
+  'Стереть нарисованное': 'Erase what is drawn',
+  'Столько нарисовать нельзя, сотрите часть': 'That is too much drawing, erase some of it',
   'Вены': 'Veins',
   'Синяки': 'Bruises',
   'Шрамы': 'Scars',
   'Волосы': 'Hair',
   'Грязь': 'Dirt',
-  'Другая расстановка': 'Rearrange',
-  'Слои лягут по-новому, прежние вернёт Ctrl+Z': 'Puts the layers in new places, Ctrl+Z brings the old ones back',
   'Якорь': 'Anchor',
   'Череп': 'Skull',
   'Роза': 'Rose',
@@ -747,7 +780,6 @@ export const EN = {
   'Ещё один такой же': 'One more like this',
   'Скрыть: в мод не попадёт': 'Hide: it will not get into the mod',
   'Показать брелок': 'Show the charm',
-  'Картинка не прочитана': 'Could not read the image',
   'Мои': 'Mine',
   'Медали': 'Medals',
   'Реквизит': 'Props',
@@ -874,7 +906,10 @@ export const EN = {
   'В архиве слишком много файлов': 'The archive has too many files',
   'Архив распаковывается в слишком большой объём': 'The archive unpacks to too much data',
   'Не удалось упаковать мод в VPK': 'Could not pack the mod into a VPK',
-  'ZIP не открылся: {}': 'The ZIP could not be opened: {}',
+  'Архив повреждён или сжат необычно - распакуйте его сами и добавьте VPK или папку мода':
+    'The archive is damaged or uses unusual compression - unpack it yourself and add the VPK or the mod folder',
+  'Архив с паролем - распакуйте его и добавьте VPK или папку мода':
+    'The archive has a password - unpack it and add the VPK or the mod folder',
   'Путь в архиве ведёт наружу: {}': 'A path in the archive leads outside: {}',
   'Папка «{}» весит {} ГБ, а в один VPK помещается меньше 2 ГБ. Выберите папку самого мода':
     'The folder "{}" takes {} GB, and one VPK holds less than 2 GB. Pick the folder of the mod itself',
@@ -888,7 +923,7 @@ export const EN = {
   'Отмечено: {}': 'Marked: {}',
   'Выше - главнее': 'Higher wins',
   'Ниже': 'Move down',
-  '{} файлов': '{} files',
+  'Файлов: {}': 'Files: {}',
   'Пересечений нет - войдёт всё': 'No overlaps - everything goes in',
   'Моды меняют одно и то же': 'The mods change the same thing',
   '{}: останется из {}': '{}: kept from {}',
@@ -909,11 +944,15 @@ export const EN = {
   'Гирлянда: {}': 'Lights: {}',
   'Сначала включите праздничную версию': 'Turn on the festive version first',
   'Гирлянда не показана': 'The lights are not shown',
+  'Брелок не показан': 'The charm is not shown',
   'Маску красят целиком': 'A mask is painted as a whole',
   'Части красят основное состояние модели - верните переключатель':
     'Parts paint the main state of the model - switch it back',
   'после взрыва': 'after the explosion',
   'разбитая': 'broken',
+  'целиком': 'whole',
+  'надкушено': 'bitten',
+  'шланг': 'hose',
   'без части': 'without the part',
   'Снаряд в оружии': 'Projectile in the weapon',
   'Свой снаряд в оружии': 'Custom projectile in the weapon',
@@ -939,10 +978,16 @@ export const EN = {
   'основной': 'main',
   'Базовый': 'Default',
   'Перекодирую звук…': 'Converting the sound…',
-  'Не разобрать этот звук: {}': 'Cannot decode this sound: {}',
+  'Это не звук, или файл повреждён': 'This is not a sound, or the file is damaged',
   'Игра ждёт здесь MP3, а перекодировать в MP3 браузер не умеет':
     'The game expects MP3 here, and the browser cannot encode MP3',
-  'Готово: {} файлов в {}': 'Done: {} files in {}',
+  'Собрано: {} · {}': 'Built: {} · {}',
+  'файл': 'file',
+  'файла': 'files',
+  'файлов': 'files',
+  'Убрать все свои звуки?': 'Remove all your sounds?',
+  'Вернутся звуки игры, а выбранные файлы придётся подбирать заново.':
+    'The game sounds come back, and you will have to pick your files again.',
   'Такой записи в игре нет': 'There is no such entry in the game',
   'Такого файла у этой записи нет': 'This entry has no such file',
   'Не выбран звук': 'No sound selected',
@@ -1281,6 +1326,7 @@ export const EN = {
     'The {} map of {} was not added: {}',
   'Карты материала {} не добавлены: у него нет VMT':
     'The maps of {} were not added: the material has no VMT',
+  'Материал {} останется одним на обе команды': 'Material {} stays the same for both teams',
   '«Сделать командным» не сработало: синие увидят предмет как красные':
     '“Make team-coloured” did not work: BLU will see the item as RED does',
   'Рукава не отделены в {}: {}':
@@ -1324,7 +1370,7 @@ export const EN = {
   'Развернуть окно': 'Maximize',
   'Свернуть в окно': 'Restore down',
   '{} · дочерних: {}': '{} · children: {}',
-  ' систем, корней ': ' systems, roots ',
+  ', корней ': ', roots ',
   'В этом файле систем нет.': 'This file has no systems.',
   'Ничего не найдено.': 'Nothing found.',
   'Источник': 'Source',
@@ -1513,6 +1559,7 @@ export const EN = {
   'Собрано, но файл эффектов больше оригинала на {} КБ: в казуале он не загрузится':
     'Built, but the particle file is {} KB larger than the original: casual will not load it',
   'Изменено систем: {}': 'Systems changed: {}',
+  'Своих текстур: {}': 'Own textures: {}',
   'Больше оригинала на {} КБ': '{} KB larger than the original',
   '{} из {} КБ': '{} of {} KB',
   'В казуале файл эффектов больше оригинала не загрузится':
@@ -1552,6 +1599,7 @@ export const EN = {
     'The VMT editor is not available for this mode',
   'У этой текстуры в моде нет VMT': 'This texture has no VMT in the mod',
   'У картинки на экране часов нет материала, её VMT не правится': 'The picture on the watch screen has no material, so its VMT cannot be edited',
+  'У картинки на экране часов нет материала, карты к ней не подключить': 'The picture on the watch screen has no material, so maps cannot be added to it',
   'SMD не сконвертировался': 'The SMD did not convert',
   'QC правится только у своей готовой модели':
     'QC can be edited only for a finished custom model',
@@ -1582,7 +1630,8 @@ export const EN = {
   'В папке игры не найден tf2_misc_dir.vpk':
     'tf2_misc_dir.vpk was not found in the game folder',
   'не открыть VPK текстур: {}': 'could not open the textures VPK: {}',
-  'PCF не загружен': 'No PCF is loaded',
+  'Сначала выберите эффект': 'Pick an effect first',
+  'Файл эффектов не читается: он повреждён или это не PCF': 'The effect file is unreadable: it is damaged or not a PCF',
   'PCF {} не разобран: {}': 'PCF {} was not parsed: {}',
   'неизвестный параметр: {}': 'unknown parameter: {}',
   'неизвестная правка: {}': 'unknown edit: {}',
@@ -1613,7 +1662,6 @@ export const EN = {
     'could not rename - the name may be taken',
   'не удалось переименовать - возможно, путь занят':
     'could not rename - the path may be taken',
-  'вставить не удалось': 'pasting failed',
   'у этой модели нет reference-SMD': 'this model has no reference SMD',
   'не удалось собрать меш модели': 'could not build the model mesh',
   'меш модели для точек не построен: {}':
@@ -1694,6 +1742,8 @@ export const EN = {
   'Закрыть и потерять их?': 'Close and lose them?',
   '← Назад': '← Back',
   'Изменений нет': 'No changes',
+  'Вы ничего не поменяли. Соберётся копия открытого мода.':
+    'Nothing has changed. The build will be a copy of the opened mod.',
   'Ни своих текстур, ни правок материала или модели. Мод соберётся с игровыми текстурами и материалами - в игре предмет будет выглядеть как обычно.':
     'No custom textures and no material or model edits. The mod will be built with the game textures and materials, so the item will look as usual in game.',
   'Всё равно собрать': 'Build anyway',
@@ -1724,6 +1774,17 @@ export const EN = {
   'Цвет ляжет только туда, где его кладёт игра у оригинала': 'Color goes only where the game puts it on the original',
   'Покрасится весь предмет': 'The whole item gets painted',
   'Собрать': 'Build',
+
+  // Гифка, которую игра не прочитает
+  'Гифка слишком длинная для игры': 'The GIF is too long for the game',
+  'Игра не прочитает такую текстуру. Приложение уменьшит её размер или число кадров, скорость анимации останется прежней.': 'The game will not read this texture. The app will reduce its size or its number of frames, and the animation will keep its speed.',
+  'Сейчас: {}x{}, кадров {}': 'Now: {}x{}, frames: {}',
+  'Станет: {}x{}, кадров {}': 'After: {}x{}, frames: {}',
+  'Исправить и собрать': 'Fix and build',
+  'VTF слишком длинный для игры': 'The VTF is too long for the game',
+  'Игра не прочитает такую текстуру. Готовый VTF приложение не меняет: уменьшите размер или число кадров в программе, где его делали.': 'The game will not read this texture. The app does not change a ready VTF: reduce its size or its number of frames in the program it was made with.',
+  'Предел при таком размере, кадров: {}': 'Frame limit at this size: {}',
+  'Исправить и заменить': 'Fix and replace',
 
   // Шапка на модели
   'Основное': 'Primary',
@@ -2174,6 +2235,10 @@ export const EN = {
   // Предупреждения сборки: строками под «Внимание:» в итоге сборки
   'Не найдена игровая текстура \'{}\' - в игре материал может быть фиолетовым. Загрузите свою текстуру в главный слот.':
     "Game texture '{}' not found - the material may be purple in game. Load your own texture into the main slot.",
+  'Картинки материала {} в игре не будет: его VMT направлен на другую текстуру':
+    "The picture of {} won't show in game: its VMT points to another texture",
+  'У материала {} нет картинки: в игре он будет фиолетовым':
+    'The material {} has no picture: it will be purple in the game',
   'Не найдена оригинальная текстура плеч \'{}\' - плечи вьюмодели могут быть фиолетовыми.':
     "Original shoulder texture '{}' not found - the viewmodel shoulders may be purple.",
   'Стили шапки делят материал \'{}\': в игре они не могут выглядеть по-разному, в мод попадёт одна текстура.':
@@ -2470,6 +2535,9 @@ export const EN = {
   'картинка {} не читается: {}': 'image {} cannot be read: {}',
   '{} · все материалы ({})': '{} · all materials ({})',
   '{} · как красная': '{} · like RED',
+  '{} · как у оружия': '{} · like the weapon',
+  'Брелок: {}': 'Charm: {}',
+  'Брелок {}: {}': 'Charm {}: {}',
   'Сохранено, ещё в {} мат.': 'Saved, also to {} more materials',
   'не перенесено: ': 'not carried over: ',
   'правки в Proxies': 'Proxies edits',

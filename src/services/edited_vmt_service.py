@@ -160,7 +160,7 @@ class EditedVMTService:
 
     @classmethod
     def read_original_backup(cls, edit_key: str) -> Optional[str]:
-        return cls._edits().origs.get(cls._orig_key(edit_key))
+        return cls._edits().origs.get(cls._orig_key(cls._key(edit_key) or edit_key))
 
     # Переезд старых общих правок
 

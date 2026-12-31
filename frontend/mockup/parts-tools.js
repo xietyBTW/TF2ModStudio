@@ -219,7 +219,7 @@ export function showSample(hex, x, y) {
     const box = e.target.closest('.frame__img');
     // Не `img` вообще: поверх текстуры лежит подсветка части (`.frame__uv`), и
     // цвет надо брать из самой текстуры, а не из разметки над ней
-    img = box && box.querySelector('img:not(.frame__uv)');
+    img = box && (box.querySelector('canvas') || box.querySelector('img:not(.frame__uv)'));
     if (!img) return;
     e.preventDefault();     // иначе кадр уезжает перетаскиванием картинки
     album.setPointerCapture(e.pointerId);

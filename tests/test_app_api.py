@@ -8,6 +8,7 @@ settings_panel.apply_mode_restrictions и preview_panel._update_*_visibility,
 """
 
 import unittest
+from unittest.mock import patch
 
 from src.app import api
 
@@ -31,6 +32,13 @@ class CatalogueTests(unittest.TestCase):
         """Фильтр по типу должен работать сам по себе, не требуя сперва класс"""
         keys = [t['key'] for t in api.weapon_types()]
         self.assertEqual(keys, ['Primary', 'Secondary', 'Melee', 'Watch', 'PDA'])
+
+    def test_every_offered_type_has_items(self):
+        """Праздничный дробовик скрыт как гирлянда, и слот остался бы пустым"""
+        with patch('src.app.api.catalog._garland_keys', return_value={'c_shotgun_xmas'}):
+            for cls in [c['key'] for c in api.classes()]:
+                for kind in api.weapon_types(cls):
+                    self.assertTrue(api.items('weapon', cls, kind['key']), (cls, kind))
 
     def test_type_filter_works_across_classes(self):
         melee = api.items('weapon', None, 'Melee')
@@ -307,6 +315,7 @@ class ControlsTests(unittest.TestCase):
         self.assertTrue(api.controls_for('c_scattergun')['extract_model'])
         self.assertFalse(api.controls_for('critHIT')['extract_model'])
         self.assertFalse(api.controls_for('skybox')['extract_texture'])
+        self.assertFalse(api.controls_for('custom')['extract_model'])
 
     def test_vmt_editor_only_where_the_model_has_a_material(self):
         """Кнопка VMT висела под пустым альбомом до выбора предмета"""

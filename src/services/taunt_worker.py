@@ -189,6 +189,8 @@ class TauntPreviewWorker(BaseWorker):
     animated_ready = Signal(object)
     #: {имя материала: PNG} - и персонаж, и реквизит
     multi_material = Signal(object)
+    #: Синие картинки персонажа и его оружия (scene_textures.blue)
+    blue_materials = Signal(object)
     #: Материалы РЕКВИЗИТА: только их человек вправе перекрашивать
     editable_materials = Signal(object)
     #: Как рисовать материалы (прозрачность, блик) - см. vmt_render
@@ -616,8 +618,9 @@ class TauntPreviewWorker(BaseWorker):
             player_names = kinds.get('arms', [])
         else:
             prop_names, player_names = kinds.get('arms', []), []
+        resolver = MaterialResolver(reader, self._preview_dir, eyes=True)
         textures, hints = scene_textures.resolve(
-            MaterialResolver(reader, self._preview_dir, eyes=True),
+            resolver,
             [(names, _cdmaterials(d)) for names, d in ((prop_names, prop_dir),
                                                        (weapon_names, weapon_dir),
                                                        (player_names, player_dir))
@@ -631,6 +634,8 @@ class TauntPreviewWorker(BaseWorker):
             list(scene.get('weaponMaterials') or prop_names))
         if textures:
             self.multi_material.emit(textures)
+        self.blue_materials.emit(scene_textures.blue(
+            resolver, [*weapon_names, *player_names], (weapon_dir, player_dir)))
         missing = [n for n in (*prop_names, *weapon_names, *player_names)
                    if n not in textures]
         if missing:

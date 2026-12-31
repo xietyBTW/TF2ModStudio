@@ -15,8 +15,8 @@ import numpy as np
 from src.services.arm_bare import arm
 from src.services.arm_bare.mesh import Mesh, normals
 from src.services.arm_wear import ink
-from src.services.arm_wear.arms import Body, dense, sparse
-from src.services.arm_wear.surface import along, islands, nearest, samples, unit
+from src.services.arm_wear.arms import Body, dense, numbered, sparse
+from src.services.arm_wear.surface import along, corners, eased, islands, nearest, samples, unit, wrapped
 
 _FINE, _LONG = 0.8, 2.5     # длиннее рёбра у перчатки и на остальном предплечье делятся
 _BAND, _FINGER = 1.2, 0.5   # на столько от перчатки родная кожа подвинется, чтобы стык был гладким
@@ -32,6 +32,7 @@ _CLOSE, _BUNCH = 0.2, 256     # почти все точки картинки л
 _ANGLES = np.linspace(-np.pi, np.pi, 65)[:-1]
 _NEAR = 0.12                # радианы: соседи точки сечения
 _painting = threading.Lock()  # обычный вид и вид от первого лица просят одну картинку разом
+_TABLE = 64                 # строк таблицы каждого с каждым в куске
 _MARGIN = 12                # пикселей кожи за краем развёртки: дальше в уменьшенной картинке край не виден
 
 
@@ -61,14 +62,15 @@ class Print:
         size = own.shape[1::-1]
         layout = ink.Layout(self.uv, self.uv)
         worn = layout.worn(size)
-        point, facing, gain = (layout.spread(v, size, 0.0)[worn] for v in (self.position, self.normal, self._gain(own, donor)))
-        share = layout.spread(self.share[..., None], size, 0.0)[worn].clip(0, 1)
+        point, facing, gain = (layout.on(v, size) for v in (self.position, self.normal, self._gain(own, donor)))
+        share = layout.on(self.share[..., None], size).clip(0, 1)
         fresh = ink.smooth(donor, self._places(point, unit(facing)))
         # Маска блеска у рук своя, у образца другая
         fresh = np.concatenate([fresh[:, :3] * np.exp(gain[:, :3]), gain[:, 3:]], 1)
         out = own.copy()
         out[worn] = own[worn] * (1 - share) + fresh * share
-        return _bled(out, worn)
+        # Рядом в картинке рук осталась перчатка
+        return ink.bled(out, worn, _MARGIN)
 
     def _places(self, point: np.ndarray, facing: np.ndarray) -> np.ndarray:
         """Места точек руки на картинке образца"""
@@ -126,7 +128,7 @@ def peel(body: Body, mine: Callable[[Body], np.ndarray], native: Callable[[Body]
          fitted: Callable[[Mesh], Mesh], material: str) -> Print:
     """Правит `body` на месте. `mine` - какие треугольники этой руки, `native` - какие
     из всех кожа, `fitted` - голая кисть под форму перчатки, `material` - имя её кожи"""
-    _refine(body, mine, native)
+    refine(body, mine, native)
     rows = np.flatnonzero(mine(body))
     skin = _welded(body, rows, native(body))
     place = axis.place(skin.spot)
@@ -137,14 +139,14 @@ def peel(body: Body, mine: Callable[[Body], np.ndarray], native: Callable[[Body]
     where, free = _settled(skin, axis, pattern, (cuff.min() + _NECK[0], cuff.max() + _NECK[1]))
     facing = np.where(free[:, None], normals(where, skin.tri), 0.0)
     soft = skin.inner & (place > _PALM)
-    number = {j.name.lower(): b for b, j in body.joints.items()}
+    number = numbered(body.joints)
     links = sparse(blurred(whole.weight, where, skin.tri), [number[b] for b in whole.bones])
-    corner = (3 * rows[:, None] + [0, 1, 2]).ravel()
+    corner = corners(rows).ravel()
     for c, v in zip(corner, skin.tri.ravel()):
         if free[v]:
             body.normal[c] = facing[v]
             body.move(int(c), where[v], links[v] if soft[v] else body.links[c])
-    share = 1 - _smooth(_shaded(skin, axis, place) / _SHADE)
+    share = 1 - eased(_shaded(skin, axis, place) / _SHADE)
     fresh = share[skin.tri].max(1) > 0
     hand = body.material[rows[skin.glove][0]]
     for t in rows[fresh]:
@@ -163,7 +165,7 @@ def _shaded(skin: _Skin, axis: arm.Line, place: np.ndarray) -> np.ndarray:
 
 def cloth(body: Body, rows: np.ndarray, native: np.ndarray) -> np.ndarray:
     """Какие из треугольников `rows` перчатка, а не кожа. `native` - где у модели кожа"""
-    corner = (3 * rows[:, None] + [0, 1, 2]).ravel()
+    corner = corners(rows).ravel()
     chart = islands(np.column_stack([body.position[corner], body.uv[corner]]))[::3]
     order = list(body.joints)
     palm = [body.joints[b].name.lower().startswith("bip_hand") for b in order]
@@ -176,11 +178,11 @@ def cloth(body: Body, rows: np.ndarray, native: np.ndarray) -> np.ndarray:
     return out
 
 
-def _refine(body: Body, mine: Callable[[Body], np.ndarray], native: Callable[[Body], np.ndarray]) -> None:
+def refine(body: Body, mine: Callable[[Body], np.ndarray], native: Callable[[Body], np.ndarray]) -> None:
     """Предплечье у разведчика - одна полоса треугольников от запястья до локтя: на ней
-    не было бы ни гладкого стыка, ни скрутки"""
+    не было бы ни гладкого стыка, ни скрутки, ни ровной наколки"""
     rows = np.flatnonzero(mine(body))
-    corner = (3 * rows[:, None] + [0, 1, 2]).reshape(-1, 3)
+    corner = corners(rows)
     glove = cloth(body, rows, native(body))
     inside = np.unique(body.position[corner[glove].ravel()].round(3), axis=0)
     own = np.unique(body.position[corner.ravel()].round(3), axis=0)
@@ -200,13 +202,13 @@ def _refine(body: Body, mine: Callable[[Body], np.ndarray], native: Callable[[Bo
 
 
 def _welded(body: Body, rows: np.ndarray, native: np.ndarray) -> _Skin:
-    corner = (3 * rows[:, None] + [0, 1, 2]).ravel()
+    corner = corners(rows).ravel()
     spot, back = np.unique(body.position[corner].round(3), axis=0, return_inverse=True)
     return _Skin(spot, back.reshape(-1, 3), cloth(body, rows, native))
 
 
 def _weights(body: Body, rows: np.ndarray, skin: _Skin) -> Tuple[Tuple[str, ...], np.ndarray]:
-    corner = (3 * rows[:, None] + [0, 1, 2]).ravel()
+    corner = corners(rows).ravel()
     order = list(body.joints)
     first = np.unique(skin.tri.ravel(), return_index=True)[1]
     weight = dense([body.links[c] for c in corner[first]], order)
@@ -229,11 +231,13 @@ def _settled(skin: _Skin, axis: arm.Line, pattern: Mesh, neck: Tuple[float, floa
     where = _unfolded(skin, axis, face, facing, lap, neck)
     f, h = np.flatnonzero(free), np.flatnonzero(~free)
     stiff = _STIFF * lap.T @ lap
+    rest, stiff = stiff[np.ix_(f, h)] @ spot[h], stiff[np.ix_(f, f)]
+    edge = np.nonzero(near)
     # Рядов у манжеты втрое больше, чем места под них: вдоль руки они остаются, как легли,
     # иначе гладкая поверхность снова пошла бы складкой
     place, angle = axis.place(where), axis.around(where)
     middle = axis.frame(place)[0]
-    share = _smooth((place - neck[0]) / (neck[1] - neck[0]))
+    share = eased((place - neck[0]) / (neck[1] - neck[0]))
     round_ = middle + unit(where - middle) * (ends[0](angle) * (1 - share) + ends[1](angle) * share)[:, None]
     wrist = np.interp(place, (neck[0] - 0.05, neck[0] + 0.05), (0.0, 1.0)) * (place < neck[1] + 0.05)
     shell, outward = spot[tri], normals(spot, tri)[tri]
@@ -242,7 +246,7 @@ def _settled(skin: _Skin, axis: arm.Line, pattern: Mesh, neck: Tuple[float, floa
         hit = along(where, way, face, facing, _REACH, _REACH, nearest_layer=True)
         found = np.isfinite(hit.height) & inner
         target = np.where(inner[:, None], where + way * np.where(found, hit.height, 0.0)[:, None], spot)
-        hold = np.interp(_walk(where, near, ~inner), _LOOSE, (0.0, 1.0)) * found + own
+        hold = np.interp(_walk(where, edge, ~inner), _LOOSE, (0.0, 1.0)) * found + own
         target += (round_ - target) * wrist[:, None]
         hold += (_PINNED - hold) * wrist
         # Рука не толще того, во что была одета: иначе она торчала бы из перчаток, что надеты поверх
@@ -255,9 +259,10 @@ def _settled(skin: _Skin, axis: arm.Line, pattern: Mesh, neck: Tuple[float, floa
         over += (soft - over) * wrist
         target -= way * over[:, None]
         hold = np.where(over > 0, np.maximum(hold, _PINNED), hold)
-        whole = stiff + np.diag(hold)
+        whole = stiff.copy()
+        whole[np.diag_indices(len(f))] += hold[f]
         where = spot.copy()
-        where[f] = np.linalg.solve(whole[np.ix_(f, f)], hold[f, None] * target[f] - whole[np.ix_(f, h)] @ spot[h])
+        where[f] = np.linalg.solve(whole, hold[f, None] * target[f] - rest)
     return where, free
 
 
@@ -286,7 +291,7 @@ def _section(axis: arm.Line, at: float, tris: np.ndarray) -> Callable[[np.ndarra
     place = axis.place(point)
     point = point[np.abs(place - at) < 0.03]
     radius = np.linalg.norm(point - axis.frame(axis.place(point))[0], axis=1)
-    turn = (axis.around(point) - _ANGLES[:, None] + np.pi) % (2 * np.pi) - np.pi
+    turn = wrapped(axis.around(point) - _ANGLES[:, None])
     close = np.exp(-(turn / _NEAR) ** 2) + 1e-9
     mean = close @ radius / close.sum(1)
     return lambda angle: np.interp(angle, _ANGLES, mean, period=2 * np.pi)
@@ -298,8 +303,9 @@ def blurred(weight: np.ndarray, spot: np.ndarray, tri: np.ndarray) -> np.ndarray
     way = normals(spot, tri)
     flat = np.linalg.norm(np.cross(spot[tri[:, 1]] - spot[tri[:, 0]], spot[tri[:, 2]] - spot[tri[:, 0]]), axis=1)
     size = np.bincount(tri.ravel(), np.repeat(flat, 3), len(spot))
-    away = ((spot[:, None] - spot[None]) ** 2).sum(-1)
-    near = np.exp(-away / _BLUR ** 2) * (way @ way.T).clip(0) * size + np.eye(len(spot)) * 1e-6
+    near = ink.pieces(lambda at, facing: np.exp(-((at[:, None] - spot) ** 2).sum(-1) / _BLUR ** 2) * facing.clip(0) * size,
+                      spot, way @ way.T, size=_TABLE)
+    near[np.diag_indices(len(spot))] += 1e-6
     return near @ weight / near.sum(1, keepdims=True)
 
 
@@ -310,9 +316,9 @@ def _links(tri: np.ndarray, count: int) -> np.ndarray:
     return out
 
 
-def _walk(spot: np.ndarray, near: np.ndarray, start: np.ndarray) -> np.ndarray:
+def _walk(spot: np.ndarray, edge: Tuple[np.ndarray, np.ndarray], start: np.ndarray) -> np.ndarray:
     """Расстояние до вершин `start` по рёбрам, дальше _LOOSE точность ни к чему"""
-    a, b = np.nonzero(near)
+    a, b = edge
     long = np.linalg.norm(spot[a] - spot[b], axis=1)
     out = np.where(start, 0.0, _LOOSE[1])
     for _ in range(40):
@@ -331,19 +337,3 @@ def _filled(value: np.ndarray, held: np.ndarray, tri: np.ndarray) -> np.ndarray:
     out = value.copy()
     out[~held] = np.linalg.solve(lap[np.ix_(~held, ~held)], -lap[np.ix_(~held, held)] @ value[held])
     return out
-
-
-def _bled(picture: np.ndarray, known: np.ndarray) -> np.ndarray:
-    """Цвет развёртки за её краем: рядом в картинке рук осталась перчатка"""
-    out = picture.copy()
-    for _ in range(_MARGIN):
-        for step in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-            fresh = np.roll(known, step, (0, 1)) & ~known
-            out[fresh] = np.roll(out, step, (0, 1))[fresh]
-            known = known | fresh
-    return out
-
-
-def _smooth(share: np.ndarray) -> np.ndarray:
-    share = share.clip(0, 1)
-    return share * share * (3 - 2 * share)

@@ -29,6 +29,13 @@ class EffectFiltersTest(unittest.TestCase):
         self.assertEqual(len(res['items']), 903)
         self.assertIn('gun_hot', [it['system'] for it in res['items']])
 
+    def test_catalog_counts_the_whole_game(self):
+        """Без запроса в списке только названные, а число - по всей игре"""
+        res = self.ed.particle_effects('', '')
+        self.assertEqual((len(res['items']), res['total']), (902, 904))
+        picked = self.ed.particle_effects('', '', category='taunt')
+        self.assertEqual(picked['total'], 1)
+
     def test_categories_count_before_the_pick(self):
         res = self.ed.particle_effects('', 'unusual', category='taunt')
         self.assertEqual([it['system'] for it in res['items']], ['dance'])

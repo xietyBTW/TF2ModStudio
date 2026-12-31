@@ -13,7 +13,7 @@ The catalog of this section works in two modes, switched by the **Show** list at
 - **All game effects** lists every effect in the game by name. This is where you start.
 - A file name (for example `class_fx.pcf`) opens that file and shows the tree of its systems.
 
-**Search** finds effects by their in-game names and by system names. Unusual effects carry the names players know: searching `Burning Flames` finds the system `superrare_burning1`. While the app is still indexing the effects after launch, the search covers only names from the game, and a note says so.
+**Search** finds effects by their in-game names, system names and file names. Unusual effects carry the names players know: searching `Burning Flames` finds the system `superrare_burning1`. While the app is still indexing the effects after launch, the search covers only names from the game, and a note says so.
 
 **Source** narrows the list by what triggers an effect: **Weapons**, **Buildings**, **Player**, **Impacts and explosions**, **Unusuals**, **Taunts**, **Halloween**, **MvM**, **Modes and rules**, **Maps and ambience**. Each button shows how many effects it covers.
 
@@ -119,10 +119,10 @@ The album shows the textures of the selected effect. Drop an image on a card to 
 | **Custom image…** | Picks a file for this texture. |
 | **Game texture from the list…** | Uses another texture that already exists in the game's effects. Such a mod works in casual (see [below](#particle-mods-and-casual)). |
 | **Custom image resolution: N** | The size your image is scaled to: up to 1024, 512 by default. Bigger looks sharper up close but makes the mod heavier. |
-| **Rename the material…** | Gives the material a new path. |
+| **Rename the material…** | Gives the material a new path, in Latin letters. |
 | **Bring back the game texture** | Drops your replacement. |
 
-Some textures are animated sheets with several frames, and a card says so. A custom image replaces such a texture with a single frame, and the app asks before doing it.
+Some textures are animated sheets with several frames, and a card says so. A still custom image replaces such a texture with a single frame, and the app asks before doing it.
 
 ## Tools menu
 
@@ -131,14 +131,14 @@ In this section **Tools** has its own items:
 | Item | What it does |
 |---|---|
 | **Open PCF from disk…** | Opens a PCF file that isn't part of the game, for example from another mod. |
-| **Save PCF…** | Saves the open file with your changes into the export folder. Available when a file is open. |
+| **Save PCF…** | Saves the open file with your changes into the export folder. If another file with this name is already there, the app asks before replacing it. Available when a file is open. |
 | **Parameter reference (JSON)…** | Saves a reference of module parameters as `particle_params.json` in the export folder, including the materials of the open file. |
 | **Reference for AI (with a task)…** | The same reference with a task description inside, ready to give to a language model. The parameter set it returns can be pasted with **Paste parameters**. |
 | **Open export folder** | Opens the export folder. |
 
 ## Building a particle mod
 
-**Build VPK** in this section builds the effect, not a texture. Before building, the app checks the effect for problems that make a mod silently fail in game: systems that end up invisible, an effect hidden from the camera, references to systems that don't exist, and files in `tf/custom` that would conflict with this one. If something is found, the **Check before building** window lists it. **Fix (N) and build** repairs what can be repaired automatically, **Build as is** builds anyway.
+**Build VPK** in this section builds the effect, not a texture. Before building, the app checks the effect for problems that make a mod silently fail in game: systems that end up invisible, an effect hidden from the camera, references to systems that don't exist, materials without a texture, and files in `tf/custom` that would conflict with this one. If something is found, the **Check before building** window lists it. **Fix (N) and build** repairs what can be repaired automatically, **Build as is** builds anyway.
 
 Then the app asks for the file name. The result lands in the export folder:
 

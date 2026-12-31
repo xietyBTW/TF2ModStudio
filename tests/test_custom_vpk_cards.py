@@ -9,6 +9,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 from src.services.custom_vpk_service import CustomVPKService
 
@@ -51,6 +52,23 @@ class DiscoverTexturesTests(unittest.TestCase):
         textures = CustomVPKService.discover_textures(self.extract)
         self.assertEqual(len(textures), 2)
         self.assertEqual(len({t['name'] for t in textures}), 2)  # ключи уникальны
+
+    def test_build_and_preview_name_the_cards_alike(self):
+        """По имени карточки сборка находит правку. Расходились при трёх
+        одноимённых текстурах, а `tf2sg_charm_` прятало картинку карточки"""
+        from src.services import vpk_mod_cards
+
+        rels = ["materials/console/1/models/c_w/c_w.vtf", "materials/models/c_w/c_w.vtf",
+                "materials/models/x/c_w/c_w.vtf", "materials/models/tf2sg_charm_1_cube.vtf"]
+        for rel in rels:
+            _touch(os.path.join(self.extract, rel))
+        built = {os.path.relpath(t['vtf_path'], self.extract).replace(os.sep, '/'): t['name']
+                 for t in CustomVPKService.discover_textures(self.extract)}
+        with patch.object(vpk_mod_cards, 'card_png', return_value=None):
+            shown = vpk_mod_cards.build(MagicMock(), rels, [], {}, None, self.tmp, lambda _: None)
+        self.assertEqual({c['vtf_path']: c['name'] for c in shown}, built)
+        self.assertEqual(len(set(built.values())), 4)
+        self.assertEqual(built[rels[3]], 'charm_1_cube')
 
     def test_service_vtf_excluded(self):
         _touch(os.path.join(self.mat, "c_w.vtf"))

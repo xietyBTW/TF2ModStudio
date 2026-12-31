@@ -261,13 +261,23 @@ def smd_triangle_count(path: str) -> int:
     return n
 
 
-def _qc_studios(qc_text: str) -> List[str]:
+def qc_studios(qc_text: str) -> List[str]:
     """Файлы `$model`/`$body`/`studio` в порядке частей тела; `blank` - пусто"""
     out: List[str] = []
     for m in re.finditer(r'^\s*(?:\$model\s+"[^"]*"\s+"([^"]+)"|\$body\s+"[^"]*"\s+"([^"]+)"'
                          r'|studio\s+"([^"]+)"|(blank))', qc_text, re.M | re.I):
         out.append(m.group(1) or m.group(2) or m.group(3) or '')
     return out
+
+
+def qc_materials(qc_path: str) -> List[str]:
+    """Материалы всех мешей декомпилированной модели, без повторов"""
+    from src.services.smd_service import SMDService
+
+    folder = os.path.dirname(qc_path)
+    with open(qc_path, encoding='utf-8', errors='ignore') as f:
+        meshes = [os.path.join(folder, name.replace('\\', os.sep)) for name in qc_studios(f.read()) if name]
+    return list(dict.fromkeys(m for mesh in meshes for m in SMDService.ordered_unique_materials(mesh)))
 
 
 def repair_smd(qc_path: str, mdl: bytes, vvd: bytes, vtx: bytes) -> Dict[str, int]:
@@ -284,7 +294,7 @@ def repair_smd(qc_path: str, mdl: bytes, vvd: bytes, vtx: bytes) -> Dict[str, in
     """
     try:
         with open(qc_path, encoding='utf-8', errors='ignore') as f:
-            studios = _qc_studios(f.read())
+            studios = qc_studios(f.read())
         models = read_meshes(mdl, vvd, vtx)
     except Exception as exc:                          # noqa: BLE001
         logger.warning(f"[mdl] геометрия не прочитана: {exc}")

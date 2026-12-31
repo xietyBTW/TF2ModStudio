@@ -160,10 +160,11 @@ def copy_particle_params(system: str, group=None, index=None,
 
 
 @endpoint
-def paste_particle_params(system: str, payload: dict,
-                          mode: str = 'overwrite') -> Dict[str, object]:
+def paste_particle_params(system: str, payload: dict, mode: str = 'overwrite',
+                          lang: str = '') -> Dict[str, object]:
     from src.app.session import session
-    return session().particles.paste_particle_params(system, payload, mode)
+    return session().particles.paste_particle_params(system, payload, mode,
+                                                     lang=_lang(lang))
 
 
 @endpoint
@@ -292,10 +293,10 @@ def particle_materials(system: str = '') -> List[dict]:
 
 
 @endpoint
-def set_particle_texture(material: str, path: str,
-                         max_size: int = 512) -> Dict[str, object]:
+def set_particle_texture(material: str, path: str, max_size: int = 512,
+                         fit_gifs: bool = False) -> Dict[str, object]:
     from src.app.session import session
-    return session().particles.set_particle_texture(material, path, max_size)
+    return session().particles.set_particle_texture(material, path, max_size, fit_gifs)
 
 
 @endpoint
@@ -362,18 +363,18 @@ def particle_size() -> Dict[str, object]:
 
 
 @endpoint
-def save_particles(path: str) -> Dict[str, object]:
+def save_particles(path: str, overwrite: bool = False) -> Dict[str, object]:
     from src.app.session import session
-    return session().particles.save_particles(path)
+    return session().particles.save_particles(path, overwrite)
 
 
 @endpoint
-def export_particles_vpk(name: str = 'particles_mod.vpk',
-                         lang: str = '') -> Dict[str, object]:
+def export_particles_vpk(name: str = 'particles_mod.vpk', lang: str = '',
+                         overwrite: bool = False) -> Dict[str, object]:
     from src.app.session import session
 
     lang = _lang(lang)
-    return session().particles.export_particles_vpk(name, lang)
+    return session().particles.export_particles_vpk(name, lang, overwrite)
 
 
 @endpoint

@@ -8,6 +8,7 @@
  */
 
 import * as api from './api.js';
+import { t } from './i18n.js';
 import { applyView } from './preview.js';
 import { still, staggerIn } from './motion.js';
 import { loadPaints, paintCans, paintsNow } from './paint-cans.js';
@@ -21,7 +22,10 @@ const byKey = (key) => paintsNow().find((p) => p.key === key) || null;
 /** Точка цвета на кнопке: видно, что превью покрашено, не открывая список */
 export function syncPaint(st) {
   const was = chosen;
-  chosen = st.paint || '';
+  // У трети косметики материал краску не берёт: банка ничего бы не изменила
+  button.disabled = !st.paintable;
+  button.title = t(st.paintable ? 'Как выглядит с краской из игры' : 'Этот предмет в игре не красится');
+  chosen = st.paintable ? st.paint || '' : '';
   const dot = button.querySelector('.paint__dot');
   // Краска выбрана до того, как список спросили (Python помнит её между
   // перезагрузками страницы): цвет точки узнаём и возвращаемся

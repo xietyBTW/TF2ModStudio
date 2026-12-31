@@ -11,9 +11,9 @@ from typing import List, Mapping, Sequence, Tuple
 
 import numpy as np
 
-from src.services.arm_wear.arms import Body, Joint, Links, dense, sparse
+from src.services.arm_wear.arms import Body, Joint, Links, dense, main_bones, numbered, sparse
 from src.services.arm_wear.fit import Piece
-from src.services.arm_wear.surface import BELL, Hits, along, around, below, from_axis, islands, nearest, sections, skinned, unit
+from src.services.arm_wear.surface import BELL, Hits, along, around, below, corners, distinct, from_axis, islands, nearest, sections, skinned, unit
 from src.services.arm_wear.twist import ROLL
 from src.services.arm_wear.watch import SLIDES
 
@@ -68,10 +68,8 @@ def tuck(body: Body, piece: Piece, bare: str = "") -> np.ndarray:
     """Прячет руку под ткань. Возвращает треугольники, которые остались видны. `bare` -
     материал голой кожи"""
     piece = _open(piece)
-    owner = np.array([max(own, key=lambda p: p[1])[0] for own in body.links])
-    _points, first, back = np.unique(np.column_stack([body.position, body.normal, owner]).round(4),
-                                     axis=0, return_index=True, return_inverse=True)
-    back = back.reshape(-1)
+    owner = main_bones(body.links)
+    _points, first, back = distinct(np.column_stack([body.position, body.normal, owner]).round(4))
     point = body.position[first]
     cloth = piece.position.reshape(-1, 3, 3), piece.normal.reshape(-1, 3, 3)
     # У манжеты есть кромка и изнанка: их нормаль смотрит мимо ткани, поэтому
@@ -181,7 +179,7 @@ def _near_shoulder(point: np.ndarray, owner: np.ndarray, joints: Mapping[int, Jo
     """На какой руке точка от локтя до плеча, "" у остальных: до соседних пальцев и
     манжет оттуда далеко"""
     out = np.full(len(point), "", "U1")
-    by_name = {j.name.lower(): b for b, j in joints.items()}
+    by_name = numbered(joints)
     section = sections(joints)
     for side in "lr":
         elbow, hand = (by_name.get(f"bip_{part}_{side}") for part in ("lowerarm", "hand"))
@@ -242,7 +240,7 @@ def _gaps(point: np.ndarray, tri: np.ndarray, under: np.ndarray, ways,
           cloth, reach: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """Щели в ткани уже треугольника руки: концы ребра закрыты, а середина нет.
     Без них между ремнями браслета рука пропадала. Точки и вершины рядом"""
-    edge = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1), axis=0)
+    edge = distinct(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1))[0]
     edge = edge[under[edge[:, 0]] != under[edge[:, 1]]]      # под одним куском щели нет
     if not len(edge):
         return np.zeros((0, 3)), np.zeros(0, int)
@@ -293,7 +291,7 @@ def _comes_out(point: np.ndarray, links: Sequence[Links], above: Hits, piece: Pi
     тканью: треугольники ткани крупные, и гнётся она не так плавно"""
     out = np.zeros(len(point))
     index = {b: i for i, b in enumerate(joints)}
-    corner = 3 * above.triangle[:, None] + np.arange(3)
+    corner = corners(above.triangle)
     used, at = np.unique(corner, return_inverse=True)
     at = at.reshape(corner.shape)
     cloth = piece.position[used], piece.normal[used], *_table([piece.links[c] for c in used], index)
@@ -320,7 +318,7 @@ def _table(links: Sequence[Links], index: Mapping[int, int]) -> Tuple[np.ndarray
 def _bends(joints: Mapping[int, Joint], index: Mapping[int, int]) -> List[np.ndarray]:
     """Кисти согнуты в запястье и скручены вдоль руки: матрица на каждую кость"""
     out = [np.tile(np.eye(4), (len(joints), 1, 1)) for _ in range(6)]
-    by_name = {j.name.lower(): b for b, j in joints.items()}
+    by_name = numbered(joints)
     for side in "lr":
         hand, arm = (by_name.get(f"bip_{part}_{side}") for part in ("hand", "lowerarm"))
         if hand is None or arm is None:

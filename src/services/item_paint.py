@@ -9,8 +9,11 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Tuple
 
+from src.services import vmt_parse
+
 _BASE = re.compile(r'("?\$colortint_base"?\s+)("[^"\n]*"|\{[^}\n]*\}|\[[^\]\n]*\])', re.I)
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
+_WHITE = {"$color": '"[1 1 1]"', "$color2": '"[1 1 1]"', "$colortint_base": '"{ 255 255 255 }"'}
 
 
 def colors(raw: Any) -> Tuple[str, ...]:
@@ -34,7 +37,28 @@ def painted(vmt: str, color: str) -> str:
 
     rgb = " ".join(str(int(color[i:i + 2], 16)) for i in (1, 3, 5))
     out = _BASE.sub(lambda m: f'{m.group(1)}"{{ {rgb} }}"', vmt, count=1)
-    return VMTService._remove_named_vmt_block(out, "ItemTintColor")
+    return VMTService._remove_vmt_blocks(out, "ItemTintColor", lambda body: True)
+
+
+def unpainted(vmt: str) -> str:
+    """VMT под свою картинку: её человек видит как есть, а краска игры легла бы на
+    неё целиком"""
+    from src.services import vmt_tint
+    from src.services.vmt_service import VMTService
+
+    return white(VMTService.without_paint(vmt) if vmt_tint.parse_tint(vmt) else vmt)
+
+
+def white(vmt: str) -> str:
+    """Цвет, вписанный в материал, - белым"""
+    from src.services.vmt_spread import set_key
+
+    had = vmt_parse.parse(vmt).root.params
+    # У призрака (самосвет с френелем) чёрный $color2 и есть его вид
+    for key in _WHITE if "selfillumfresnel" not in had else ():
+        if key[1:] in had:
+            vmt = set_key(vmt, key, _WHITE[key])
+    return vmt
 
 
 class Reader:

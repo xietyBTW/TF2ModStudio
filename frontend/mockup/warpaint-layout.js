@@ -16,6 +16,7 @@ import * as api from './api.js';
 import { t } from './i18n.js';
 import { viewer } from './stage.js';
 import { closeParts } from './parts.js';
+import { typing } from './util.js';
 
 const panel = document.getElementById('warpaintpanel');
 const q = (sel) => panel.querySelector(sel);
@@ -628,7 +629,7 @@ function isHistoryKey(e) {
 /** Клавиши раскладки; true - нажатие её */
 function layoutKey(e) {
   if (pane.hidden || !data || document.querySelector('dialog[open]')) return false;
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return false;
+  if (typing(document.activeElement)) return false;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.code === 'KeyZ' && !e.shiftKey) {
     e.preventDefault();

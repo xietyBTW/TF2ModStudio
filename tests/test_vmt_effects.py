@@ -257,6 +257,9 @@ def run_proxies(text: str, game: dict, curtime: float = 0.0) -> dict:
             put(res, min(hi, max(lo, get(args['srcvar1']))))
         elif name in ('Add', 'Subtract', 'Multiply', 'Divide'):
             a, b = get(args['srcvar1']), get(args['srcvar2'])
+            if isinstance(a, list) and isinstance(b, list) and name == 'Multiply':
+                put(res, [x * y for x, y in zip(a, b)])
+                continue
             put(res, a + b if name == 'Add' else a - b if name == 'Subtract'
                 else a * b if name == 'Multiply' else a / b)
         elif name == 'LinearRamp':

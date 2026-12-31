@@ -32,10 +32,13 @@ def test_broken_work_gives_only_what_can_be_drawn():
     wear = from_dict({"model": SLEEVE, "shuffle": -3, "layers": {"hair": 400, "veins": "x", "../x": 5, "dirt": 0}, "tattoos": [
         {"sketch": "rose", "left": False, "along": 1e9, "turn": "nan", "size": -1, "color": "red", "power": None},
         {"sketch": "../../x"}, "x", None, *[{"sketch": "web"}] * 40]})
-    assert wear.look.layers == (("hair", 100),) and wear.shuffle == 0 and len(wear.tattoos) == MOST
+    assert wear.look.layers == (("hair", 100),) and wear.shuffle == () and len(wear.tattoos) == MOST
     assert wear.tattoos[0] == Tattoo("rose", False, 20, 0, 0.3, 0, "", 100)
     assert from_dict(wear.to_dict()) == wear
     assert from_dict({"model": SLEEVE, "layers": [1], "tattoos": 7}).look == _PLAIN
+    assert from_dict({"model": SLEEVE, "shuffle": {"hair": 3, "x": 1}}).shuffle == (("hair", 3),)
+    # В старых работах расстановка одна на все слои
+    assert from_dict({"model": SLEEVE, "shuffle": 2}).shuffle == tuple((name, 2) for name in LAYERS)
 
 
 @pytest.mark.parametrize("name", sketches.SKETCHES)
@@ -140,9 +143,12 @@ def test_layer_grows_with_its_slider_and_can_be_rearranged(laid, skin, name):
     assert set(DRAWN) == set(LAYERS)
     plain = laid.picture(skin, style=_PLAIN)
     half, full, other = (laid.picture(skin, style=_PLAIN._replace(layers=((name, power),), shuffle=shuffle)).astype(np.float32)
-                         for power, shuffle in ((50, 0), (100, 0), (100, 1)))
+                         for power, shuffle in ((50, ()), (100, ()), (100, ((name, 1),))))
     assert np.abs(full - plain).sum() > 1.4 * np.abs(half - plain).sum() > 0
     assert not np.allclose(full, other) and (laid.picture(skin, style=_PLAIN) == plain).all()
+    # Чужая расстановка слой не двигает
+    beside = tuple((o, 1) for o in LAYERS if o != name)
+    assert (laid.picture(skin, style=_PLAIN._replace(layers=((name, 100),), shuffle=beside)) == full).all()
 
 
 def test_tattoo_of_no_power_and_ink_colour(laid, skin):
@@ -152,7 +158,7 @@ def test_tattoo_of_no_power_and_ink_colour(laid, skin):
     assert (red[moved][:, 0] > red[moved][:, 1]).all() and 0 < np.abs(faint - plain).sum() < 0.4 * np.abs(red - plain).sum()
 
 
-def test_panel_gets_the_sketches_and_the_skin_is_one_for_both_marks(library):
+def test_panel_gets_the_sketches_with_own_ones_first(library):
     from src.app.session import AppSession
 
     session = AppSession()
@@ -168,7 +174,3 @@ def test_panel_gets_the_sketches_and_the_skin_is_one_for_both_marks(library):
     (library / "broken.png").write_bytes(b"no")
     assert "error" in session.arms.add_sketch(str(library / "broken.png")) and "error" in session.arms.add_sketch("")
     assert "error" in session.arms.skin_kit(0, "") and session.arms.skin_layer("hair", 0) == session.arms.skin_sprite("web") == ""
-    session.arms.add({"model": SLEEVE}, "ru")
-    session.arms.update(0, {"layers": {"hair": 30}, "tattoos": [{"sketch": "web"}]}, "ru")
-    items = session.arms.add({"model": "bare:glove"}, "ru")["items"]
-    assert items[0]["tattoos"] == items[1]["tattoos"] and items[1]["layers"] == {"hair": 30}

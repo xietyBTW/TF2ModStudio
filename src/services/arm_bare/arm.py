@@ -14,7 +14,7 @@ import numpy as np
 
 from src.services.arm_bare.hand import Rest
 from src.services.arm_bare.mesh import Mesh, loops, normals
-from src.services.arm_wear.surface import unit
+from src.services.arm_wear.surface import eased, unit, wrapped
 
 _STEP = 0.03                # шаг колец в длинах предплечья
 _JOIN, _CLOSE = 0.26, (0.12, 0.4)  # размах, на котором стык сглажен, и какие соседи считаются (места, радианы)
@@ -122,7 +122,7 @@ def line(at: Rest) -> Line:
 
 
 def _bump(place, angle, at: float, wide: float, way: float, spread: float) -> np.ndarray:
-    turn = (angle - np.radians(way) + np.pi) % (2 * np.pi) - np.pi
+    turn = wrapped(angle - np.radians(way))
     return np.exp(-((place - at) / wide) ** 2 - (turn / np.radians(spread)) ** 2)
 
 
@@ -245,14 +245,13 @@ def _eased(position: np.ndarray, axis: Line, first: float, native: int) -> np.nd
     near = np.flatnonzero(np.abs(past) < 3 * _JOIN)
     off = position[near] - axis.frame(past[near] + first)[0]
     radius, angle = np.linalg.norm(off, axis=1), axis.around(position[near])
-    way, turn = past[near] - past[near, None], angle - angle[:, None]
-    turn = (turn + np.pi) % (2 * np.pi) - np.pi
+    way, turn = past[near] - past[near, None], wrapped(angle - angle[:, None])
     share = np.exp(-(way / _CLOSE[0]) ** 2 - (turn / _CLOSE[1]) ** 2)
     # Ряды у кисти реже, чем у руки: без наклона среднее съезжало бы к густым
     plane = np.stack([np.ones_like(way), way, turn], -1)
     held = plane * share[..., None]
     flat = np.linalg.solve(np.swapaxes(held, 1, 2) @ plane, np.einsum("nkc,k->nc", held, radius)[..., None])[:, 0, 0]
-    soft = np.exp(-(past[near] / _JOIN) ** 2) * (_smooth(past[near] / _CLOSE[0]) if native else 1.0)
+    soft = np.exp(-(past[near] / _JOIN) ** 2) * (eased(past[near] / _CLOSE[0]) if native else 1.0)
     soft[near < native] = 0
     out = position.copy()
     out[near] += off * (soft * (flat / radius - 1))[:, None]
@@ -271,7 +270,7 @@ def _rings(rim: np.ndarray, first: float, axis: Line, place: np.ndarray, build: 
     turn = np.unwrap(angle)
     even = np.linspace(0, np.sign(turn[-1] - turn[0]) * 2 * np.pi, len(rim), endpoint=False)
     even += (turn - even).mean()
-    fade, slow = (_smooth((place - first) / length) for length in (_FADE, _OVAL))
+    fade, slow = (eased((place - first) / length) for length in (_FADE, _OVAL))
     # Овал уходит медленнее неровностей: сойди он сразу, рука за запястьем сужалась бы
     rough = radius / own / size - 1
     oval = np.linalg.lstsq(_twice(angle), rough, rcond=None)[0]
@@ -283,11 +282,6 @@ def _rings(rim: np.ndarray, first: float, axis: Line, place: np.ndarray, build: 
     at, _along, front = (v.reshape(*shape, 3) for v in axis.frame(place.reshape(-1)))
     return (at + (1 - fade)[..., None] * (centre - middle - ((centre - middle) @ _along[0, 0]) * _along[0, 0])
             + radius[..., None] * (np.cos(angle)[..., None] * front + np.sin(angle)[..., None] * axis.side)).reshape(-1, 3)
-
-
-def _smooth(share: np.ndarray) -> np.ndarray:
-    share = share.clip(0, 1)
-    return share * share * (3 - 2 * share)
 
 
 def _twice(angle: np.ndarray) -> np.ndarray:

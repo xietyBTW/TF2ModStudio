@@ -117,14 +117,14 @@ class SheenView:
 
     def _cards(self) -> Iterator[Tuple[str, List[str]]]:
         """(карточка, её меши в сцене) без гирлянды и одежды на руках"""
-        from src.domain.preview.side_cards import is_garland, is_wear
+        from src.domain.preview.side_cards import is_decor
         from src.domain.preview.texture_state import SINGLE_TEX_KEY
 
         p, t = self._host.preview, self._host.preview.textures
         shape = set(self._points())
         # Золото висит на главном меше вместо главной карточки
         for card in dict.fromkeys([*t.material_names, *t.part_cards]):
-            if is_garland(card) or is_wear(card) or t.is_variant_material(card):
+            if is_decor(card) or t.is_variant_material(card):
                 continue
             meshes = p.scene_names(card)
             # Служебный ключ одноматериальной модели - «все меши предмета»

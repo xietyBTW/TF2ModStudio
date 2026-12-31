@@ -88,6 +88,9 @@ class PreviewSession:
     # Кастомная (загруженная пользователем) модель
     #: Путь к SMD, который пользователь подставил вместо игровой геометрии
     custom_smd_path: Optional[str] = None
+    #: Модель класса, на которой сделаны правки: своя модель стоит по ней, и
+    #: номера треугольников частей - её (мультиклассовая шапка)
+    edits_model: str = ''
     #: OBJ подменённой модели - к нему возвращаются из вида от первого лица
     custom_obj_path: Optional[str] = None
     #: True - модель «готова», её материалы сохраняются как есть (многотекстурная);
@@ -130,6 +133,8 @@ class PreviewSession:
     charms: List[dict] = field(default_factory=list)
     #: Косметика на руках от первого лица: словари arm_wear.model.Wear
     arm_wear: List[dict] = field(default_factory=list)
+    #: То же сверх правок: своя кожа в кадре, пока открыто её меню и рисовать ещё нечего
+    arm_extra: List[dict] = field(default_factory=list)
     #: Карточки показанной гирлянды или одежды на руках (side_cards). Пусто -
     #: она снята: её правки остаются в работе, но в альбоме их не видно
     decor_cards: List[str] = field(default_factory=list)
@@ -262,6 +267,8 @@ class PreviewSession:
     scene_extra_textures: Dict[str, str] = field(default_factory=dict)
     #: Синие картинки тех же мешей, если за BLU они другие (ткань на руках)
     scene_extra_blu: Dict[str, str] = field(default_factory=dict)
+    #: То же у персонажа сцены. Отдельно: командным предмет он не делает
+    scene_actor_blu: Dict[str, str] = field(default_factory=dict)
     #: Материалы ТОГО ЖЕ кадра, которые предмету всё-таки принадлежат - их
     #: называет воркер сцены (editable_materials). Нужны, чтобы положить
     #: текстуру предмета на настоящие имена мешей: у одноматериальной модели
@@ -331,6 +338,8 @@ class PreviewSession:
         карта BLU или маппинг имён
         """
         t = self.textures
+        if self.own_styles:         # своей модели команду даёт «Сделать командным»
+            return False
         if is_hands:
             return bool(t.blu_name_map) and any(
                 str(blu).lower() != str(red).lower()
@@ -593,7 +602,8 @@ class PreviewSession:
 
     def _extra_textures(self) -> Dict[str, str]:
         blue = self.textures.active_team == Team.BLU
-        return {**self.scene_extra_textures, **(self.scene_extra_blu if blue else {})}
+        return {**self.scene_extra_textures,
+                **({**self.scene_extra_blu, **self.scene_actor_blu} if blue else {})}
 
     def shape_only_meshes(self, textures: Dict[str, str]) -> Dict[str, str]:
         """Меши «только формы» - картинкой главной карточки: имена у них свои,
@@ -750,15 +760,17 @@ class PreviewSession:
         # каждой пары скинов, золото (8/9) остаётся. Мешает стиль во второй
         # строке (кровь тесака) - правило то же, что у сборки
         # (qc_skin_parser.team_pairs_free, признак кладёт extract_skin_info)
-        if not (t.skin_info or {}).get('team_pairs_free', True):
+        info = t.skin_info or {}
+        if not (info.get('team_pairs_free', True) or self.own_styles and info.get('is_team')):
             return False
         # is_hands=False: руки отсеяны выше, до сюда они не доходят
         return not (t.force_team or self.has_team_variant(False))
 
-    def enable_force_team(self) -> None:
-        """Включает «сделать командным» (src/domain/preview/team_colors.py)"""
-        from src.domain.preview import team_colors
-        team_colors.apply(self.textures)
+    def set_force_team(self, on: bool = True) -> None:
+        """«Сделать командным» или обратно (src/domain/preview/team_colors.py)"""
+        from src.domain.preview import side_cards, team_colors
+        (team_colors.apply if on else team_colors.remove)(self.textures)
+        side_cards.force_team(self, on)
 
     # Правки человека (то, что нельзя восстановить пересчётом)
     #
@@ -770,6 +782,11 @@ class PreviewSession:
     #
     # Поэтому это НЕ snapshot(): тот смешивает и то и другое и годится только
     # для мгновенного возврата внутри сеанса
+
+    def tied_to_model(self) -> bool:
+        """Есть ли правки, привязанные к показанной модели, а не к предмету"""
+        return bool(self.custom_smd_path or self.part_colors or self.part_textures
+                    or self.part_materials)
 
     def user_edits(self) -> Dict[str, object]:
         """Всё, что сделал человек, - в простых значениях (готово к записи)"""
@@ -821,6 +838,7 @@ class PreviewSession:
             'part_edge': float(self.part_edge),
             'part_edge_color': str(self.part_edge_color),
             'custom_smd_path': self.custom_smd_path,
+            'edits_model': (self.weapon_key or '') if self.tied_to_model() else '',
             'custom_keep_materials': bool(self.custom_keep_materials),
             'custom_displaced': {m: dict(v) for m, v in self.custom_displaced.items()},
             'custom_qc_text': self.custom_qc_text,
@@ -866,6 +884,11 @@ class PreviewSession:
         self.textures.part_cards = {e['name']: e.get('card') or base
                                     for base, entries in self.part_materials.items()
                                     for e in entries if not e.get('existing')}
+
+    @property
+    def arm_shown(self) -> List[dict]:
+        """Что на руках в кадре"""
+        return [*self.arm_wear, *self.arm_extra]
 
     def has_user_edits(self) -> bool:
         """Есть ли что сохранять. Пустую работу на диск не пишем"""
@@ -952,6 +975,7 @@ class PreviewSession:
         self.part_edge_color = str(edits.get('part_edge_color')
                                    or PreviewSession.part_edge_color)
         self.custom_smd_path = edits.get('custom_smd_path') or None
+        self.edits_model = str(edits.get('edits_model') or '')
         self.custom_keep_materials = bool(edits.get('custom_keep_materials'))
         self.custom_displaced = {str(m): dict(v) for m, v
                                  in (edits.get('custom_displaced') or {}).items()}
@@ -978,6 +1002,7 @@ class PreviewSession:
         правок, забытое здесь, переехало бы на следующий предмет
         (tests/test_edits_reset.py)"""
         self.edits_epoch += 1
+        self.edits_model = ''
         self.textures.textures = {Team.RED: {}, Team.BLU: {}}
         self.textures.skin_overrides = {}
         self.textures.australium_user_tex = None
@@ -1043,15 +1068,6 @@ class PreviewSession:
                 del store[key]
         self.decor_bends.pop(kind, None)
         self.decor_wrapped.pop(kind, None)
-
-    def forget_wear_cards(self, kept: tuple) -> None:
-        """Правки снятых вещей. `kept` - начала имён карточек тех, что остались"""
-        stores = [*self.textures.textures.values(), self.texture_maps, self.texture_overrides,
-                  self.part_textures, self.part_colors, self.part_bases, self.part_regions, self.part_cuts,
-                  self.vmt.texts, self.vmt.origs]
-        for store in stores:
-            for key in [k for k in store if is_wear(k) and not k.startswith(kept)]:
-                del store[key]
 
     def reset_custom_model(self) -> None:
         """Забывает подставленную пользователем геометрию"""
@@ -1124,12 +1140,14 @@ class PreviewSession:
         t.reset_skybox()
         self.reset_skins()
         self.decor_cards = []
+        self.arm_extra = []
         self.textures.decor_stock = {}
         self.per_mesh_active = False
         self.per_mesh_base_image = None
         self.current_object = None
         self.scene_extra_textures = {}
         self.scene_extra_blu = {}
+        self.scene_actor_blu = {}
         self.scene_item_materials = []
         return True
 

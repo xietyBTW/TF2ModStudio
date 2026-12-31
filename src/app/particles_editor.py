@@ -16,12 +16,16 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from src.app import export_names, gif_question
 from src.app.edit_history import EditHistory
 from src.app.particle_effects_catalog import EffectCatalog
 from src.app.particle_simple_panel import SimplePanel
 from src.data.translations import tr
+from src.services import picture_check
+from src.services.particle_editor.pcf_format import norm_mat
 from src.shared.logging_config import get_logger
 from src.shared.paths import export_dir
+from src.shared.validators import validate_vpk_filename, vpk_file_name
 
 if TYPE_CHECKING:
     from src.app.session import AppSession
@@ -98,6 +102,10 @@ def obj_shift(obj_text: str, delta) -> str:
     return '\n'.join(out) + '\n'
 
 
+#: Атрибут находки, которую не починить: материалов без текстуры хватает и у Valve
+_ABOUT = {'material_missing': (None, 0, 'material')}
+
+
 def _touched(entry: Optional[dict], fix: Optional[tuple]) -> bool:
     """
     Задела ли правка человека то, о чём находка
@@ -141,6 +149,7 @@ class ParticlesEditor:
         #: Разобранный PCF. Живёт между вызовами: правка параметров и сборка
         #: VPK работают с тем же деревом, что показано на экране
         self.pcf = None
+        self._opened = ''          # откуда открыт показанный файл
         #: История правок эффекта: тот же стек снимков, что у предмета
         self.history = EditHistory(limit=self.HISTORY_LIMIT)
         #: Во время отката новые снимки не пишем - иначе он сам стал бы правкой
@@ -208,7 +217,8 @@ class ParticlesEditor:
                     particle_files.load_textures(svc, source)
         except Exception as exc:                     # noqa: BLE001 - граница
             logger.warning(f"PCF {source} не разобран: {exc}")
-            return {'error': str(exc)}
+            return {'error': str(exc) if game else
+                    'Файл эффектов не читается: он повреждён или это не PCF'}
 
         systems = svc.systems_json()
         tree = tree_nodes(system_hierarchy(systems, order=svc.system_names()))
@@ -229,6 +239,7 @@ class ParticlesEditor:
             if mine != self._load_seq:
                 return {'cancelled': True}
             self.pcf = svc
+            self._opened = str(source)
         self._history_reset()
         self._shown = root
         return {
@@ -538,7 +549,7 @@ class ParticlesEditor:
         return out
 
     def _need_pcf(self) -> Optional[Dict[str, Any]]:
-        return None if self.pcf is not None else {'error': 'PCF не загружен'}
+        return None if self.pcf is not None else {'error': 'Сначала выберите эффект'}
 
     def particle_module_catalog(self, group: str) -> List[str]:
         """Что можно добавить в эту группу: ходовое сверху, дальше всё из игры"""
@@ -695,17 +706,19 @@ class ParticlesEditor:
         return {'payload': payload}
 
     def paste_particle_params(self, system: str, payload: dict,
-                              mode: str = 'overwrite') -> Dict[str, Any]:
+                              mode: str = 'overwrite',
+                              lang: str = 'ru') -> Dict[str, Any]:
         """Вставляет скопированный набор. mode: overwrite | keep | replace"""
         if (err := self._need_pcf()):
             return err
         report: list = []
         ok = self.pcf.paste_params(system, payload or {}, mode=mode,
                                          report=report)
+        reasons = [tr(lang, key, **values) for key, values in report]
         if not ok:
-            return {'error': '; '.join(str(r) for r in report[:3])
-                             or 'вставить не удалось'}
-        return self._particles_state(report=[str(r) for r in report])
+            return {'error': ' '.join(reasons[:3])
+                             or tr(lang, 'particles_paste_nothing_applied')}
+        return self._particles_state(report=reasons)
 
     # Системы: копии, имена, дети
 
@@ -1155,16 +1168,25 @@ class ParticlesEditor:
         self._history_commit()
         paths = self._host.tf2_paths()
         root = '' if 'error' in paths else paths['root']
+        systems = self.pcf.systems_json()
         return {
-            'systems': self.pcf.systems_json(),
+            'systems': systems,
             'materials': self._shown_materials(root),
+            'diff': self._particle_diff_all(systems),
         }
 
     def set_particle_texture(self, material: str, path: str,
-                             max_size: int = 512) -> Dict[str, Any]:
-        """Заменяет текстуру материала своей картинкой"""
+                             max_size: int = 512, fit_gifs: bool = False) -> Dict[str, Any]:
+        """Заменяет текстуру материала своей картинкой. Гифку, которую игра не
+        прочитает, - после согласия (`fit_gifs`)"""
         if (err := self._need_pcf()):
             return err
+        if (trouble := picture_check.trouble(path)):
+            return {'error': trouble}
+        from src.services.particle_editor import texture_replace
+        size = None if fit_gifs else texture_replace.animation_size(path, max_size)
+        if size and (long_gif := gif_question.item(path, size)):
+            return {'confirm_gifs': [long_gif]}
         paths = self._host.tf2_paths()
         if 'error' in paths:
             return paths
@@ -1215,7 +1237,17 @@ class ParticlesEditor:
         """
         if (err := self._need_pcf()):
             return err
-        if not self.pcf.rename_material(material, new_material):
+        new_material = (new_material or '').strip()
+        # Путь станет файлом мода: `..` увёл бы его мимо папки сборки, а
+        # кириллицу vpk.exe портит
+        if (not re.fullmatch(r'[\w\-. \\/]+', new_material, re.ASCII)
+                or '..' in new_material):
+            return {'error': 'Путь материала - латиницей, цифрами, _ и /'}
+        if not new_material.lower().endswith('.vmt'):
+            new_material += '.vmt'
+        taken = {norm_mat(m) for m in self.pcf.material_names()}
+        if ((self.pcf.is_custom_material(material) and norm_mat(new_material) in taken)
+                or not self.pcf.rename_material(material, new_material)):
             return {'error': 'не удалось переименовать - возможно, путь занят'}
         return self._materials_result()
 
@@ -1267,14 +1299,20 @@ class ParticlesEditor:
         """
         from src.services import particle_lint
 
-        systems = self.pcf.systems_json()
-        found = particle_lint.check_systems(systems, system or '')
-        stock = self._stock_systems()
-        if stock is None:
-            return found
         from src.services.particle_editor_service import diff_systems
-        diff = diff_systems(systems, stock)
-        return [f for f in found if _touched(diff.get(f.system), f.fix)]
+
+        systems = self.pcf.systems_json()
+        stock = self._stock_systems()
+        diff = {} if stock is None else diff_systems(systems, stock)
+        paths = self._host.tf2_paths()
+        materials = None if 'error' in paths else self.pcf.materials_json(
+            paths['root'], names=[
+                s['attrs']['material']['v'] for name, s in systems.items()
+                if 'material' in s['attrs']
+                and (diff.get(name) or {}).get('status') != 'same'])
+        found = particle_lint.check_systems(systems, system or '', materials)
+        return [f for f in found
+                if _touched(diff.get(f.system), f.fix or _ABOUT.get(f.rule))]
 
     def fix_particle_lint(self, system: str = '') -> Dict[str, Any]:
         """Чинит всё, что чинится автоматически, и говорит сколько"""
@@ -1285,13 +1323,19 @@ class ParticlesEditor:
         fixed = particle_lint.apply_fixes(self.pcf, self._lint_own(system))
         return self._particles_state(fixed=fixed)
 
-    def save_particles(self, path: str) -> Dict[str, Any]:
+    def save_particles(self, path: str, overwrite: bool = False) -> Dict[str, Any]:
         """Сохраняет правленый PCF отдельным файлом"""
         if (err := self._need_pcf()):
             return err
         from src.services import particle_files
 
         dest = _in_export(path)
+        owner = f'particles:{self._opened}'
+        # Свой файл правят на месте, про остальные спрашиваем, как про моды
+        taken = export_names.question(str(dest.parent), dest.name, owner,
+                                      overwrite or particle_files.is_own(str(dest)))
+        if taken:
+            return taken
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
             self.pcf.save(str(dest))
@@ -1299,11 +1343,12 @@ class ParticlesEditor:
                 particle_files.save_textures(self.pcf, str(dest))
         except Exception as exc:                     # noqa: BLE001 - граница
             return {'error': str(exc)}
+        export_names.remember(str(dest.parent), dest.name, owner)
         self.history.mark_saved()
         return {'path': str(dest), 'size': self.pcf.serialized_size()}
 
-    def export_particles_vpk(self, name: str = 'particles_mod.vpk',
-                             lang: str = 'ru') -> Dict[str, Any]:
+    def export_particles_vpk(self, name: str = 'particles_mod.vpk', lang: str = 'ru',
+                             overwrite: bool = False) -> Dict[str, Any]:
         """
         Собирает VPK-мод: правленый PCF и заменённые текстуры
 
@@ -1311,14 +1356,17 @@ class ParticlesEditor:
         обход sv_pure не грузит PCF больше оригинального, и файл, выросший
         на пару килобайт, просто не заработает - молчать об этом нельзя
         """
-        from pathlib import Path
-
         if (err := self._need_pcf()):
             return err
-        safe = Path(str(name)).name or 'particles_mod.vpk'
-        if not safe.lower().endswith('.vpk'):
-            safe += '.vpk'
+        safe = vpk_file_name(name, 'particles_mod.vpk')
+        valid, trouble = validate_vpk_filename(safe)
+        if not valid:
+            return {'error': trouble}
         dest = export_dir() / safe
+        owner = f'particles:{self._opened}'
+        taken = export_names.question(str(dest.parent), safe, owner, overwrite)
+        if taken:
+            return taken
         dest.parent.mkdir(parents=True, exist_ok=True)
         from src.services.particle_editor.export import manifest_files
 
@@ -1329,6 +1377,7 @@ class ParticlesEditor:
         except Exception as exc:                     # noqa: BLE001 - граница
             logger.warning(f"сборка VPK частиц не удалась: {exc}")
             return {'error': str(exc)}
+        export_names.remember(str(dest.parent), safe, owner)
         self.history.mark_saved()
         return {
             'manifest': bool(extra),

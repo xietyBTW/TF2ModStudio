@@ -71,7 +71,7 @@ class AnimatedNormalMapTests(unittest.TestCase):
             )
 
             self.assertTrue(is_normal)
-            self.assertEqual(fps, 8)                       # 125 мс -> 8 fps
+            self.assertEqual(fps, 8.33)                    # GIF хранит 125 мс как 120
             self.assertTrue((out_dir / "c_test.vtf").exists())
             self.assertTrue((out_dir / "c_test_normal.vtf").exists())
         except OSError as e:
@@ -97,7 +97,8 @@ class AnimationFpsTests(unittest.TestCase):
         self.assertEqual(TextureService._fps_from_durations([0, 0]), 10)
         self.assertEqual(TextureService._fps_from_durations([]), 10)
 
-    def test_animation_info_detects_opacity_and_count(self):
+    def test_opacity_and_frames_come_from_the_file(self):
+        from src.services import gif_fit
         from src.services.texture_service import TextureService
 
         tmp_dir = tempfile.mkdtemp(prefix="vtf_anim_info_")
@@ -106,16 +107,13 @@ class AnimationFpsTests(unittest.TestCase):
             frames = [Image.new("RGB", (8, 8), c) for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255))]
             frames[0].save(gif_path, save_all=True, append_images=frames[1:], duration=[100, 300, 200], loop=0)
 
-            count, has_alpha = TextureService._animation_info(gif_path)
-            self.assertEqual(count, 3)
-            self.assertFalse(has_alpha)          # непрозрачная гифка -> DXT1, не DXT5
+            self.assertFalse(TextureService._animation_has_alpha(gif_path))  # непрозрачная гифка -> DXT1, не DXT5
 
-            # Кадры отдаются потоком, задержки собираются по ходу
-            durations = []
-            got = list(TextureService._iter_animation_frames_rgba(gif_path, (8, 8), count, durations))
+            durations = gif_fit.read(gif_path)[0]
+            got = list(TextureService._iter_animation_frames_rgba(gif_path, (8, 8), range(3)))
             self.assertEqual(len(got), 3)
             self.assertEqual([len(b) for b in got], [8 * 8 * 4] * 3)
-            self.assertEqual(durations, [100, 300, 200])
+            self.assertEqual(durations, (100, 300, 200))
             self.assertEqual(TextureService._fps_from_durations(durations), 5)
         finally:
             for name in os.listdir(tmp_dir):

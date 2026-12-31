@@ -23,6 +23,13 @@ def test_cut_picture_is_refused_and_whole_one_is_not(tmp_path):
     assert picture_check.trouble(str(cut))
 
 
+def test_picture_named_vtf_is_refused(tmp_path):
+    """Сборка кладёт .vtf в мод как есть, и в игре он был бы фиолетовым"""
+    path = tmp_path / 'a.vtf'
+    Image.new('RGB', (8, 8)).save(path, 'PNG')
+    assert picture_check.trouble(str(path))
+
+
 def test_missing_picture_is_refused(tmp_path):
     assert picture_check.trouble(str(tmp_path))
     assert picture_check.trouble(str(tmp_path / 'no.png'))

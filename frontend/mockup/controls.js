@@ -17,14 +17,15 @@ import { say, sayError } from './stage.js';
 import { notifyApp } from './app-note.js';
 import { SINGLE_TEX, frameOf } from './album.js';
 import { sel, applyToolsMenu } from './catalog.js';
-import { buildParams, checkName } from './build.js';
+import { buildParams, checkName, updateDockSummary } from './build.js';
 import { openMaterialMaps } from './maps.js';
 import { openVmtEditor } from './vmt.js';
 import { refreshVmtMark } from './vmt-mark.js';
-import { applyView, markEditedStyles, cardTitle } from './preview.js';
+import { applyView, cardTitle, reloadSceneIfFp } from './preview.js';
 import { openWork } from './catalog-library.js';
 import { syncParts } from './parts.js';
 import { syncNormal } from './normals.js';
+import { t } from './i18n.js';
 import { shootCover, layFlat } from './cover-shot.js';
 
 
@@ -122,8 +123,13 @@ export function applyControls(c, hasItem = true) {
 
   // Имя VPK предлагает Python по предмету (scattergun_mod.vpk). Своё имя
   // не трогаем: набранное руками важнее подсказки, поэтому смотрим на
-  // признак правки, а не на совпадение с прошлой подсказкой
+  // признак правки, а не на совпадение с прошлой подсказкой. У другого
+  // предмета имя снова своё, иначе его мод лёг бы поверх прошлого
   const out = document.getElementById('out');
+  if (c.vpk_name && c.vpk_name !== out.dataset.hint) {
+    delete out.dataset.mine;
+    out.dataset.hint = c.vpk_name;
+  }
   if (c.vpk_name && !out.dataset.mine) out.value = c.vpk_name;
 
   showFlagChecks(c);
@@ -218,12 +224,17 @@ const editbar = document.getElementById('editbar');
 //: сборки: собирать во время правки надо ИМИ, а не тем, что на экране
 export let texEdit = null;
 
+//: Поля всего мода, а не материала: в снимок не входят, иначе выход из правки
+//: возвращал бы имя VPK, набранное до неё
+const MOD_WIDE = new Set(['out', 'shoulders', 'hat-paints']);
+
 function buildInputs() {
-  return [...document.querySelectorAll('.build__grid input')];
+  return [...document.querySelectorAll('.build__grid input, .build__grid select')]
+    .filter((i) => !MOD_WIDE.has(i.id));
 }
 
 //: У этих полей значение, а не галка
-const VALUE_INPUT = new Set(['text', 'range']);
+const VALUE_INPUT = new Set(['text', 'range', 'select-one']);
 
 function readInputs() {
   return buildInputs().map((i) => (VALUE_INPUT.has(i.type) ? i.value : i.checked));
@@ -296,6 +307,7 @@ async function enterTextureEdit(material) {
   // перевести на другой материал: чужие настройки на общих контролах тихо
   // испортили бы следующую сборку
   if (texEdit !== null && texEdit.key === key) applySettings(res.settings);
+  updateDockSummary();
 }
 
 function exitTextureEdit() {
@@ -304,6 +316,7 @@ function exitTextureEdit() {
   texEdit = null;
   editbar.hidden = true;
   markGear();
+  updateDockSummary();
 }
 
 /** Шестерёнка материала в правке горит - видно, что и где открыто */
@@ -342,8 +355,8 @@ export function markBadge(material, badge) {
 
 // Любое изменение контрола в режиме правки - это запись настроек материала.
 // Вне режима контролы остаются общими и в Python не уходят
-document.querySelector('.build__grid').addEventListener('change', async () => {
-  if (texEdit === null) return;
+document.querySelector('.build__grid').addEventListener('change', async (e) => {
+  if (texEdit === null || MOD_WIDE.has(e.target.id)) return;
   const params = buildParams({ live: true });
   const res = await api.setTextureSettings(texEdit.key, {
     size: [params.size, params.size],
@@ -352,6 +365,7 @@ document.querySelector('.build__grid').addEventListener('change', async () => {
     options: params.options,
   });
   markBadge(res.material, res.badge);
+  syncWork();
 });
 
 document.getElementById('editdone').addEventListener('click', exitTextureEdit);
@@ -360,6 +374,7 @@ document.getElementById('editreset').addEventListener('click', async () => {
   if (texEdit === null) return;
   const res = await api.setTextureSettings(texEdit.key, null);
   markBadge(res.material, '');
+  syncWork();
   exitTextureEdit();
 });
 
@@ -399,9 +414,9 @@ async function restoreWork() {
   if (res.error) { sayError(res.error); return; }
   // applyView сам пересобирает альбом и через restoreBadges обновляет кнопки
   applyView(res);
-  markEditedStyles(res.edited_styles);
   await syncParts();
   say('Отложенные правки вернулись');
+  await reloadSceneIfFp();
 }
 
 //: Работа предмета лежит в библиотеке: кнопка удаляет её, а не черновик
@@ -420,9 +435,12 @@ async function forgetWork() {
   if (!go) return;
   const res = await api.forgetWork();
   if (res.error) { sayError(res.error); return; }
+  const meta = document.querySelector('.title__meta');
+  if (meta.textContent === t('сохранённая работа')) meta.textContent = 'игровой предмет';
   applyView(res);
   await syncParts();
   say('Правки удалены');
+  await reloadSceneIfFp();
 }
 
 /** Раскладывает кнопки по состоянию работы */
@@ -465,6 +483,8 @@ document.querySelector('.half--flat .acts').addEventListener('click', (e) => {
  *  `hasItem` - режим пришёл вместе с предметом, а не от выбора категории:
  *  у категории есть форматы и флаги, но нет модели, которую можно подменить */
 export async function setMode(mode, key = '', hasItem = true) {
+  // До настроек нового предмета: снимок общих значений лёг бы поверх них
+  exitTextureEdit();
   sel.mode = mode;
   // Ключ предмета - только ради имени VPK: у косметики режим один на всю
   // категорию, и по нему предмет не назвать

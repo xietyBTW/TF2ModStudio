@@ -9,9 +9,8 @@
 
 import { t } from './i18n.js';
 import { el } from './sheen-ui.js';
+import { typing } from './util.js';
 
-//: Поле, где свои Ctrl+Z, пробел и буквы
-const typing = (node) => node.tagName === 'INPUT' && /^(text|number|search)$/.test(node.type);
 //: Клавиши, которыми двигают ползунок в фокусе
 const SLIDER = /^(Arrow|Home|End|Page)/;
 

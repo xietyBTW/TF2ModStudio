@@ -36,6 +36,7 @@ export function pickFaces(uv, faces) {
   return out;
 }
 
+/** Числа, как их пишут sheen_view.py и skin_kit.py */
 export function floatsOf(base64) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   return new Float32Array(bytes.buffer);

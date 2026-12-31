@@ -96,10 +96,10 @@ class CustomVPKService:
                           VMT с тем же стеблем (или None)
             vmt_dir     - папка, куда класть заменённый VTF
             is_blue     - VTF-стебель оканчивается на _blue
-            rel_dir     - папка VTF относительно extract_dir (для дизамбигуации)
         """
         from src.services import vmt_parse
-        from src.services.mod_textures import is_base_vtf, texture_key, vmt_references, without_icons
+        from src.services.mod_textures import (card_names, is_base_vtf, texture_key,
+                                               vmt_references, without_icons)
 
         extract_path = Path(extract_dir)
         all_files = [f for f in extract_path.rglob('*') if f.is_file()]
@@ -126,59 +126,26 @@ class CustomVPKService:
 
         entries: List[Dict] = []
         textures = set(without_icons([rel(f) for f in vtf_files]))
+        names = card_names([v for v in textures if is_base_vtf(v, refs)])
         for vtf in sorted(vtf_files):
-            if rel(vtf) not in textures or not is_base_vtf(rel(vtf), refs):
+            if rel(vtf) not in names:
                 continue
             stem = vtf.stem
-            try:
-                rel_dir = os.path.relpath(str(vtf.parent), str(extract_path)).replace('\\', '/')
-            except Exception:
-                rel_dir = ''
             entries.append({
-                'name': stem,
+                'name': names[rel(vtf)],
                 'vtf_name': stem,
                 'vtf_path': str(vtf),
                 'vmt_path': (vmt_by_base.get(texture_key(rel(vtf)))
                              or vmt_by_stem.get(stem.lower())),
                 'vmt_dir': str(vtf.parent),
                 'is_blue': is_blue(stem),
-                'rel_dir': rel_dir,
             })
 
         if not entries:
             logger.info(f"discover_textures: VTF не найдены в {extract_dir}")
         else:
             logger.info(f"discover_textures: {len(entries)} основных VTF в {extract_dir}")
-        cls._disambiguate_names(entries)
         return entries
-
-    @staticmethod
-    def _disambiguate_names(textures: List[Dict]) -> None:
-        """Делает поле 'name' уникальным в пределах списка (in-place)
-
-        Имена не конфликтуют -> не трогаем (обратная совместимость). При коллизии
-        к имени добавляется последний сегмент папки, затем - индекс, пока не
-        станет уникальным
-        """
-        counts: Dict[str, int] = {}
-        for t in textures:
-            counts[t['vtf_name']] = counts.get(t['vtf_name'], 0) + 1
-
-        used: set = set()
-        for t in textures:
-            base = t['vtf_name']
-            if counts.get(base, 0) <= 1:
-                t['name'] = base
-                used.add(base)
-                continue
-            seg = (t.get('rel_dir') or '').split('/')[-1]
-            candidate = f"{base} [{seg}]" if seg else base
-            i = 2
-            while candidate in used:
-                candidate = f"{base} [{seg}{i}]" if seg else f"{base} ({i})"
-                i += 1
-            t['name'] = candidate
-            used.add(candidate)
 
     # Основной пайплайн сборки
 
@@ -223,7 +190,6 @@ class CustomVPKService:
         дописывает
         """
         from src.services.texture_service import TextureService
-        from src.shared.file_utils import copy_file_safe
         from src.data.translations import TRANSLATIONS
 
         t = TRANSLATIONS.get(language, TRANSLATIONS['en'])
@@ -310,14 +276,11 @@ class CustomVPKService:
                 tex_size, tex_format, tex_flags, tex_opts = _settings(tex)
 
                 if custom_vtf_path and tex is all_textures[0]:
-                    # Первая текстура + пользователь загрузил готовый VTF - копируем напрямую
-                    copy_file_safe(custom_vtf_path, str(vtf_dest))
-                    fps, is_normal = None, False
-                else:
-                    fps, is_normal = TextureService.render_image_to_vtf(
-                        src_img, vtf_dest.parent, vtf_dest,
-                        vtf_dest.parent / f"{tex_name}.png", tex_name,
-                        tex_size, tex_format, tex_flags, tex_opts, stock)
+                    src_img = custom_vtf_path
+                fps, is_normal = TextureService.render_image_to_vtf(
+                    src_img, vtf_dest.parent, vtf_dest,
+                    vtf_dest.parent / f"{tex_name}.png", tex_name,
+                    tex_size, tex_format, tex_flags, tex_opts, stock)
                 replaced[tex['name']] = (src_img, fps, is_normal)
                 written.append(vtf_dest)
                 logger.info(f"Текстура заменена: {vtf_dest}")
@@ -347,17 +310,23 @@ class CustomVPKService:
                     todo.append((user_img, tex, _stock(tex)))
                 # Если пользователь не выбрал - оригинальный VTF остаётся без изменений
 
-            # Австралий, которого у мода нет: VMT золота и VTF - только со
-            # своей картинкой, без неё игра берёт своё золото
+            # Австралий, которого у мода нет: в мод он идёт только со своей
+            # картинкой, картами или VMT, без них игра берёт своё золото
             from src.services import mod_variant as variant
-            for side in (mod_variant, (mod_variant or {}).get('blue')):
-                gold = variant.missing_texture(vpkroot_dir, side, all_textures) if side else None
+            for gold in variant.missing(vpkroot_dir, mod_variant, all_textures):
                 gold_img = (extra_texture_callback(gold['name'], "custom")
-                            if gold and extra_texture_callback else None)
-                if gold and gold_img and os.path.isfile(gold_img):
-                    variant.write_vmt(gold)
-                    all_textures.append(gold)
+                            if extra_texture_callback else None)
+                gold_img = gold_img if gold_img and os.path.isfile(gold_img) else None
+                edited = variant.edited_text(
+                    gold, lambda name: CustomVPKService._vmt_edit(custom_vpk_source_path, name))
+                if not (gold_img or edited or variant.has_maps(gold, material_maps)):
+                    continue
+                variant.write_vmt(gold, edited, bool(gold_img))
+                all_textures.append(gold)
+                if gold_img:
                     todo.append((gold_img, gold, None))
+                else:
+                    replaced[gold['name']] = (gold['png'], None, False)
 
             # Текстуры независимы, а сжатие отпускает GIL: жмём одновременно
             if todo:
@@ -383,6 +352,9 @@ class CustomVPKService:
                     decor_builds, temp_root, vpkroot_dir, tf2_root_dir, size,
                     format_type, flags or [], vtf_options or {}, bypass_method,
                     emit, language, filename)
+
+            from src.services.texture_build import ready_frames
+            ready_frames.animate(vpkroot_dir / 'materials', only=written)
 
             if strip_game_tint and written:
                 from src.services.tint_strip import strip_unmasked
@@ -411,15 +383,28 @@ class CustomVPKService:
 
     @staticmethod
     def _apply_vmt_edits(mod_path: str, textures: List[Dict]) -> None:
-        """Правленые VMT материалов мода (ключ - мод + карточка) - вместо его"""
-        from src.services.edited_vmt_service import EditedVMTService
+        """Правленые VMT материалов мода (ключ - мод + карточка) - вместо его.
+        Синий без своей правки берёт правку красного, как у игрового предмета"""
+        from src.services.part_materials import overlay_vmt
+        texts = {t['name']: CustomVPKService._vmt_text(t) for t in textures}
         for tex in textures:
-            vmt = tex.get('vmt_path')
-            edited = vmt and EditedVMTService.get_edited_vmt(
-                EditedVMTService.mod_key(mod_path, tex['name']))
+            name, vmt = tex['name'], tex.get('vmt_path')
+            if not texts[name]:
+                continue
+            edited = CustomVPKService._vmt_edit(mod_path, name)
+            red = next((r for r in texts if texts[r] and is_blue_of(r, name)), None)
+            if edited is None and red:
+                leader = CustomVPKService._vmt_edit(mod_path, red)
+                edited = leader and overlay_vmt(texts[name], texts[red], leader)
             if edited:
-                shutil.copyfile(edited, vmt)
-                logger.info(f"Правленый VMT мода: {tex['name']} -> {vmt}")
+                Path(vmt).write_text(edited, encoding='utf-8')
+                logger.info(f"Правленый VMT мода: {name} -> {vmt}")
+
+    @staticmethod
+    def _vmt_edit(mod_path: str, name: str) -> Optional[str]:
+        """Правка VMT карточки этого мода из редактора или None"""
+        from src.services.edited_vmt_service import EditedVMTService
+        return EditedVMTService.get_text(EditedVMTService.mod_key(mod_path, name))
 
     @staticmethod
     def _materials_dir(vtf_dir: Path, vpkroot_dir: Path) -> Optional[str]:

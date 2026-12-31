@@ -8,12 +8,13 @@ from pathlib import Path
 
 from src.data.player_characters import SPY_DISGUISE_MASKS
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
-from src.shared.file_utils import ensure_directory_exists, copy_file_safe
+from src.shared.file_utils import ensure_directory_exists
 from src.shared.logging_config import get_logger
 from .packaging_service import PackagingService
 from .texture_build.game_source import extract_original_vmt, put_edited_vmt, write_material_vmt
 from .texture_service import TextureService
 from .tf2_paths import TF2Paths
+from .vmt_service import VMTService
 
 logger = get_logger(__name__)
 
@@ -66,6 +67,7 @@ def build_spy_masks_vpk(
 
             # Спрашиваем пользователя через стандартный callback
             mask_img = extra_texture_callback(vtf_name, "spy") if extra_texture_callback else None
+            fps = None
             # Свои настройки карточки маски (шестерёнка) поверх общих
             m_size, m_fmt, m_flags, m_opts = (vtf_for(vtf_name) if vtf_for
                                               else (size, format_type, flags, vtf_options))
@@ -74,20 +76,11 @@ def build_spy_masks_vpk(
                 # Мод пишет маски по игровому пути: без файла игра и так
                 # берёт свою, копия была бы тем же файлом под тем же именем
                 logger.info(f"Маска из игры, в мод не кладём: {vtf_name}")
-            elif mask_img and str(mask_img).lower().endswith('.vtf'):
-                # В карточку маски загрузили готовый VTF - копируем как есть
-                copy_file_safe(mask_img, mask_vtf_path)
-                logger.info(f"Маска: готовый VTF скопирован → {vtf_name}.vtf")
             elif mask_img and os.path.isfile(mask_img):
-                # Конвертируем изображение пользователя.
-                # ВАЖНО: имя PNG должно совпадать с именем VTF (без _tmp),
-                # иначе create_vtf создаст файл с неправильным именем
-                tmp_png = masks_dir / f"{vtf_name}.png"
-                TextureService.process_image(mask_img, tmp_png, m_size)
-                vtf_flags, merged = TextureService.resolve_vtf_flags_and_options(m_flags, m_opts, drop_normal=True)
-                TextureService.create_vtf(str(tmp_png), str(masks_dir), m_fmt, vtf_flags, merged)
-                if tmp_png.exists():
-                    tmp_png.unlink()
+                opts = {k: v for k, v in (m_opts or {}).items() if k != 'normal'}
+                fps, _ = TextureService.render_image_to_vtf(
+                    mask_img, masks_dir, mask_vtf_path, masks_dir / f"{vtf_name}.png",
+                    vtf_name, m_size, m_fmt, m_flags, opts)
                 logger.info(f"Создан VTF маски: {vtf_name}.vtf")
             else:
                 # Пользователь пропустил - не включаем
@@ -97,6 +90,8 @@ def build_spy_masks_vpk(
             edited = put_edited_vmt(vtf_name, mask_vmt_path, game_vmt, spy_cdmat)
             if mask_vtf_path.exists() and not edited:
                 write_material_vmt(mask_vmt_path, game_vmt, spy_cdmat, vtf_name)
+            if fps:
+                VMTService.enable_animated_basetexture(str(mask_vmt_path), fps)
             any_created = any_created or mask_vmt_path.exists()
 
         if not any_created:

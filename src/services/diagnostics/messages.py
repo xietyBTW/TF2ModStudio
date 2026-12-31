@@ -99,11 +99,11 @@ MESSAGES: Dict[str, Dict[str, Dict[str, str]]] = {
                "fix": "Add a VMT for \"{mat}\" into one of the $cdmaterials folders."},
     },
     "conflict.overlap": {
-        "ru": {"title": "Конфликт с другим модом ({n} путей)",
+        "ru": {"title": "Конфликт с другим модом (файлов: {n})",
                "detail": "Также присутствуют в другом моде:\n• {sample}{more}",
                "fix": "Уберите старый мод из tf/custom - иначе результат зависит от "
                       "порядка загрузки VPK."},
-        "en": {"title": "Conflict with another mod ({n} paths)",
+        "en": {"title": "Conflict with another mod (files: {n})",
                "detail": "Also present in another mod:\n• {sample}{more}",
                "fix": "Remove the old mod from tf/custom - otherwise the result depends "
                       "on VPK load order."},

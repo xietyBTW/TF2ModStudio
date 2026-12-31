@@ -35,6 +35,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from src.services.texture_service import resize_straight
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -186,7 +187,7 @@ def _textures(units: Sequence['Unit'], values: Sequence[int], base_rgba: np.ndar
     groups[..., 0] = _rasterize([(values[i], u.uv) for i, u in enumerate(units)], size)
     groups[..., 3] = 255
     labels = _rasterize([(min(i + 1, 255), u.uv) for i, u in enumerate(units)], size)
-    base = np.asarray(Image.fromarray(base_rgba, 'RGBA').resize((size, size), Image.LANCZOS))
+    base = np.asarray(resize_straight(Image.fromarray(base_rgba, 'RGBA'), (size, size), Image.LANCZOS))
     wear = (_edge_wear(labels, size) * 255).astype(np.uint8)
     ao = (_soft_ao(base, size) * 255).astype(np.uint8)
     gray = lambda a: np.dstack([a, a, a, np.full_like(a, 255)])  # noqa: E731

@@ -52,7 +52,7 @@ _CASES = [
 def test_composite_messages_translate() -> None:
     script = f"""
 globalThis.Node = {{ TEXT_NODE: 3, ELEMENT_NODE: 1 }};
-globalThis.document = {{ body: {{ nodeType: 9 }} }};
+globalThis.document = {{ body: {{ nodeType: 9 }}, documentElement: {{}} }};
 globalThis.MutationObserver = class {{ observe() {{}} }};
 const {{ useDict, t }} = await import({I18N_JS.as_uri()!r});
 useDict({json.dumps(_DICT, ensure_ascii=False)});

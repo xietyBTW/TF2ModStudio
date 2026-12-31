@@ -13,8 +13,8 @@
 
 import * as api from './api.js';
 import { t } from './i18n.js';
-import { say, sayError, stage, viewer, withViewer } from './stage.js';
-import { work } from './layout.js';
+import { hush, say, sayError, stage, viewer, withViewer } from './stage.js';
+import { freshStatus, work } from './layout.js';
 import { SINGLE_TEX } from './album.js';
 import { modeControls, restoreBadges } from './controls.js';
 import { syncPaint } from './paint.js';
@@ -22,15 +22,16 @@ import { hideWarpaint, warpaintPreview } from './warpaint.js';
 import { closeParts, bindParts, syncParts } from './parts.js';
 import { updateDockSummary } from './build.js';
 import { refreshNormal } from './normals.js';
-import { refreshSheen } from './sheen-model.js';
+import { dropSheen, refreshSheen } from './sheen-model.js';
 import { bindCharmsViewer, charmsHaveTeams, showCharmsButton } from './charms.js';
 import { bindSkinViewer, dropTattoo } from './arm-skin.js';
 import { offerHat, showArmsButton } from './arms.js';
 import { showFit, showStateFit, showDecorFit, showDecorBends, dropFitSave, bindFitViewer, isFitOn }
   from './custom-model.js';
 import { syncInspect } from './inspect.js';
-import { forgetHatClass, hatModels, showHatClasses, showHatStyles, markEditedStyles } from './preview-hats.js';
-import { showMaterials, setCardTitles } from './preview-frames.js';
+import { forgetHatClass, hatModels, showHatClasses, showHatStyles, markEditedStyles,
+         syncHatClass } from './preview-hats.js';
+import { playOnCards, showMaterials, setCardTitles } from './preview-frames.js';
 import { showBodygroups, decorFittable, showFestive, forgetDecor, showSkins, showStyleBar }
   from './preview-variants.js';
 import { resetView, takeFrame, forgetSpecialScene, applySpecialTexture, showModSky, showSkybox }
@@ -39,7 +40,7 @@ import { resetView, takeFrame, forgetSpecialScene, applySpecialTexture, showModS
 // Области превью - свои модули: шапки (preview-hats), карточки альбома
 // (preview-frames), ряды вариантов модели (preview-variants), сцены кадра
 // (preview-scenes). Остальные модули берут всё отсюда
-export { hatModels, showHatClasses, hatClasses, showHatStyles, markEditedStyles }
+export { hatModels, showHatClasses, hatClasses, showHatStyles }
   from './preview-hats.js';
 export { frameNode, cardTitles, setCardTitles, cardTitle, showMaterials }
   from './preview-frames.js';
@@ -83,6 +84,7 @@ export function refreshView() {
 export function clearPreview() {
   clearTimeout(viewTimer);
   viewTimer = null;
+  freshStatus();
   forgetDecor();          // гирлянда прошлого предмета, если ещё качается, не нужна
   setCardTitles({});      // подписи прошлого мода к новому предмету не относятся
   forgetSpecialScene();   // и спец-сцена: у обычной модели её нет
@@ -104,6 +106,7 @@ export function clearPreview() {
   showHatClasses(null);
   // Части считаны по ПРОШЛОЙ модели: у новой под тем же номером другой кусок
   closeParts();
+  dropSheen();
   hideWarpaint();         // War Paint - про прошлое оружие, у нового свой список
   dropFitSave();          // и подгонка: её отложенная запись - про прошлую
   showMaterials([]);
@@ -178,7 +181,6 @@ export async function startHatWork(work) {
   const res = await api.loadPreview('hat', null, first, models || null,
                                     index, true, item.key, item.hat_id);
   if (res.error) sayError(res.error);
-  else markEditedStyles(res.edited_styles);
 }
 
 /**
@@ -193,10 +195,17 @@ export async function startHatWork(work) {
 //: в _restore_plain_model)
 export let lastModel = null;
 
+/** Руки одевают на месте: прежние остаются в кадре, пока новые не раскрашены */
+export function keepHands(w, skinned) {
+  hush(false);
+  if (modeControls.arm_wear) w.keepFrame?.(skinned);
+}
+
 /** Кладёт модель события в окно вьювера. false - пока грузилась, её сменили */
 async function loadInto(w, ev, isCurrent) {
   const obj = await (await fetch(api.fileUrl(ev.obj))).text();
   if (!isCurrent()) return false;
+  keepHands(w, false);
   const b = ev.bounds || { cx: 0, cy: 0, cz: 0, scale: 1 };
   w.loadModelFromContent(obj, ev.texture ? api.texUrl(ev.texture, ev.stamps) : '',
                          b.cx, b.cy, b.cz, b.scale, 0, ev.pose || null);
@@ -281,14 +290,15 @@ function wornCard() {
 
 //: Последняя анимация частей от Python: {mesh, still, frames, fps}. Нужна
 //: после каждой раздачи текстур - вьювер при ней анимацию гасит
-let partsAnim = null;
+export let partsAnim = null;
 
-/** Гифка на части крутится в 3D: кадры посчитал Python (parts_animated) */
+/** Гифка на части крутится в 3D и на карточке: кадры посчитал Python (parts_animated) */
 export function showPartsAnimation(ev) {
   partsAnim = ev.frames && ev.frames.length > 1 ? ev : null;
   if (!partsAnim) return;
   withViewer((w) => w.loadAnimatedTexture(
     partsAnim.frames.map(api.fileUrl), partsAnim.fps, partsAnim.mesh));
+  playOnCards(partsAnim);
 }
 
 /** Настройку выключили: кадры забываем и перекрашиваем сцену неподвижной
@@ -349,6 +359,8 @@ export function applyView(st) {
   // первую карточку, а та сразу надевается на меш (wearCard из album.js)
   cardMesh = st.card_mesh || [];
   cardTex = st.textures || {};
+  syncHatClass(st.hat_model);
+  markEditedStyles(st.edited_styles);
 
   showMaterials(st.materials.length ? st.materials : Object.keys(st.textures),
                 st.textures, Boolean(st.style) && st.skins?.base !== null);

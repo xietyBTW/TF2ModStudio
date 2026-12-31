@@ -3,27 +3,33 @@
  *
  * Пока её правят, картинку материала заменяет сложенная здесь: Python рисует такую
  * больше секунды. Порядок и числа те же, что у Sheet._dressed (arm_bare/sheet.py):
- * кожа, свой вид класса, слои, наколки, волосы и грязь. Наколка ложится по месту
+ * кожа, свой вид класса, слои, наколки, волосы, грязь и кровь. Нарисованное кистью
+ * (viewer_skin_brush.js) лежит вместе со своим слоем. Наколка ложится по месту
  * каждого пикселя на руке, а не по развёртке, поэтому на швах не рвётся
  */
 
 import { patchShader } from './viewer_layers.js';
+import { floatsOf } from './viewer_sheen.js';
+import { COLORS, createSkinBrush } from './viewer_skin_brush.js';
+import { createPainter } from './viewer_skin_gpu.js';
 
 export const SPAN = 2.2;      // от середины до края эскиза, sketches.SPAN
 export const GIRTH = 2.5;     // spot.GIRTH
 const FINE = 60;              // stamp._FINE
 const FRESH = 0.92;           // stamp._FRESH
 const MARGIN = 3;             // ink._MARGIN: на столько рисунок выходит за край развёртки
-const KEPT = 12;              // картинок в памяти видеокарты
+const KEPT = 14;              // картинок в памяти видеокарты
 const LATE = 6000;            // дольше картинку от Python не ждём
+//: Слои до наколок и после, снизу вверх
+const UNDER = ['alive', 'veins', 'bruises', 'scars'];
+const OVER = ['hair', 'dirt', 'blood'];
 
-const VERTEX = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const PLACE_VERTEX = `
-attribute vec3 around; attribute vec2 far; attribute vec2 shift;
+attribute vec3 around, face; attribute vec2 far, shift;
 uniform vec2 size;
-varying vec3 vAround; varying vec2 vFar, vShift;
+varying vec3 vAround, vFace; varying vec2 vFar, vShift;
 void main() {
-  vAround = around; vFar = far; vShift = shift;
+  vAround = around; vFace = face; vFar = far; vShift = shift;
   gl_Position = vec4((position.xy + shift / size) * 2.0 - 1.0, 0.0, 1.0);
 }`;
 const PLACE_FRAGMENT = `
@@ -33,25 +39,57 @@ void main() {
   vec3 on = vAround + dFdx(vAround) * vShift.x + dFdy(vAround) * vShift.y;
   gl_FragColor = vec4(on.x, atan(on.z, on.y), vFar.x, vFar.y > 0.5 ? 2.0 : 1.0);
 }`;
-const SKIN_FRAGMENT = `
-uniform highp sampler2D plain, drawn, layer0, layer1, layer2, layer3;
-uniform float power, whole; uniform vec4 much;
+const FACING_FRAGMENT = `
+varying vec3 vFace;
+void main() { gl_FragColor = vec4(vFace * 0.5 + 0.5, 1.0); }`;
+const LAYER_HEAD = `${COLORS}
+uniform float whole; uniform vec2 size;
+ivec2 at;
+// Слой картинкой: во сколько раз он меняет кожу. Ластик её убирает
+vec3 laid(vec3 skin, highp sampler2D layer, float much) {
+  return much > 0.0 ? skin * (1.0 + (texelFetch(layer, at, 0).rgb * whole - 1.0) * much) : skin;
+}
+void begin() {
+  at = ivec2(gl_FragCoord.xy);
+  noise0 = texelFetch(grain0, at, 0).rgb;
+  noise1 = texelFetch(grain1, at, 0).rgb;
+}`;
+const SKIN_FRAGMENT = `${LAYER_HEAD}
+uniform highp sampler2D plain, drawn, alive, veins, bruises, scars, veinsState, bruisesState, scarsState;
+uniform float power; uniform vec4 much;
 void main() {
-  ivec2 at = ivec2(gl_FragCoord.xy);
+  begin();
+  vec2 on = gl_FragCoord.xy / size;
   vec3 skin = texelFetch(plain, at, 0).rgb;
   if (power > 0.0) skin = mix(skin, texelFetch(drawn, at, 0).rgb, power);
-  if (much.x > 0.0) skin *= 1.0 + (texelFetch(layer0, at, 0).rgb * whole - 1.0) * much.x;
-  if (much.y > 0.0) skin *= 1.0 + (texelFetch(layer1, at, 0).rgb * whole - 1.0) * much.y;
-  if (much.z > 0.0) skin *= 1.0 + (texelFetch(layer2, at, 0).rgb * whole - 1.0) * much.z;
-  if (much.w > 0.0) skin *= 1.0 + (texelFetch(layer3, at, 0).rgb * whole - 1.0) * much.w;
+  skin = laid(skin, alive, much.x);
+  vec4 state = texture2D(veinsState, on);
+  skin = veined(laid(skin, veins, much.y * state.a), state);
+  state = texture2D(bruisesState, on);
+  skin = bruised(laid(skin, bruises, much.z * state.a), state);
+  state = texture2D(scarsState, on);
+  skin = scarred(laid(skin, scars, much.w * state.a), state);
   gl_FragColor = vec4(skin, 1.0);
+}`;
+const OVER_FRAGMENT = `${LAYER_HEAD}
+uniform highp sampler2D skin, hair, dirt, blood, hairState, dirtState, bloodState;
+uniform vec4 much;
+void main() {
+  begin();
+  vec2 on = gl_FragCoord.xy / size;
+  vec3 color = texelFetch(skin, at, 0).rgb;
+  vec4 state = texture2D(hairState, on);
+  color = haired(laid(color, hair, much.x * state.a), state);
+  state = texture2D(dirtState, on);
+  color = dirty(laid(color, dirt, much.y * state.a), state);
+  // У крови в слое, сколько её: ложится она цветом
+  state = texture2D(bloodState, on);
+  if (much.z > 0.0) state.r += texelFetch(blood, at, 0).r * whole * much.z * state.a;
+  gl_FragColor = vec4(bloody(color, state), 1.0);
 }`;
 const COPY_FRAGMENT = `
 uniform highp sampler2D skin;
 void main() { gl_FragColor = texelFetch(skin, ivec2(gl_FragCoord.xy), 0); }`;
-const OVER_FRAGMENT = `
-uniform highp sampler2D layer; uniform float whole, much;
-void main() { gl_FragColor = vec4(1.0 + (texelFetch(layer, ivec2(gl_FragCoord.xy), 0).rgb * whole - 1.0) * much, 1.0); }`;
 const TATTOO_FRAGMENT = `
 uniform highp sampler2D place, skin; uniform sampler2D sketch, faded;
 uniform vec4 at;        // вдоль руки, обход, наклон, размер
@@ -88,11 +126,6 @@ const WORN = `
     sampledDiffuseColor.rgb * 0.0773993808, vec3(lessThanEqual(sampledDiffuseColor.rgb, vec3(0.04045))));
   diffuseColor.rgb *= sampledDiffuseColor.rgb;`;
 
-/** Числа из base64, как их пишет skin_kit._packed */
-export function floats(packed) {
-  return new Float32Array(Uint8Array.from(atob(packed), (c) => c.charCodeAt(0)).buffer);
-}
-
 /** Узор вокруг руки сходится сам с собой: сколько повторов и какой они величины */
 export function bandOf(tattoo) {
   if (!tattoo.period) return { count: 0, size: tattoo.size };
@@ -103,7 +136,9 @@ export function bandOf(tattoo) {
 // env: { renderer, model(), requestRender, material - имя материала кожи }
 export function createSkinLive(THREE, env) {
   const { renderer } = env;
-  let kit = null;           // { key, size, whole, uv, place }
+  const { material, quad, target, draw, clear } = createPainter(THREE, renderer);
+  const brush = createSkinBrush(THREE, renderer);
+  let kit = null;           // { key, size, whole, uv, place, facing }
   let look = null;          // что показать, см. set
   let stale = false;        // сложенное отстало от look
   let dirty = false;        // меши или материалы новые
@@ -135,58 +170,43 @@ export function createSkinLive(THREE, env) {
   }
 
   const wanted = () => [look.plain, look.power > 0 && look.drawn, look.faded,
-    ...[...look.under, ...look.over].map((l) => l.url)].filter(Boolean);
+    ...look.layers.map((l) => l.url), ...(look.pens?.grain || [])].filter(Boolean);
 
-  function material(fragmentShader, uniforms, more = {}) {
-    return new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, depthTest: false, depthWrite: false,
-      uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), ...more });
-  }
-
-  function quad(mat, order = 0) {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = order;
-    return mesh;
-  }
-
-  function target(options) {
-    return new THREE.WebGLRenderTarget(...kit.size, { depthBuffer: false, generateMipmaps: false,
-      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, ...options });
-  }
-
-  function draw(scene, into) {
-    const was = renderer.getRenderTarget(), clear = renderer.autoClear;
-    renderer.setRenderTarget(into);
-    renderer.autoClear = false;
-    renderer.render(scene, gpu.camera);
-    renderer.setRenderTarget(was);
-    renderer.autoClear = clear;
+  /** Проход со слоями `names`: у каждого своя картинка и нарисованное */
+  function layered(fragment, names, uniforms) {
+    const own = Object.fromEntries(names.flatMap((name) => [[name, null], [`${name}State`, null]]));
+    return material(fragment, { ...own, ...uniforms, whole: 255 / kit.whole, size: new THREE.Vector2(...kit.size),
+      much: new THREE.Vector4(), grain0: null, grain1: null, ages: new Array(72).fill(1), stops: [0, 1, 2, 3, 4, 5], reds: new Array(12).fill(0) });
   }
 
   function build() {
-    const whole = 255 / kit.whole;
+    const { size } = kit;
     gpu = {
-      camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), skin: target(),
-      out: target({ generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+      skin: target(size), inked: target(size),
+      out: target(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
         anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) }),
-      place: target({ type: THREE.FloatType }), under: new THREE.Scene(), over: new THREE.Scene(), tattoos: [], layers: [], base: '',
+      place: target(size, { type: THREE.FloatType }), facing: target(size), ink: new THREE.Scene(), tattoos: [], base: '',
     };
     drawPlaces();
-    gpu.under.add(quad(gpu.mix = material(SKIN_FRAGMENT, { plain: null, drawn: null, layer0: null, layer1: null, layer2: null,
-      layer3: null, power: 0, whole, much: new THREE.Vector4() })));
-    gpu.over.add(quad(material(COPY_FRAGMENT, { skin: gpu.skin.texture }, { transparent: true, blending: THREE.NoBlending }), -1));
+    brush.kit(kit, gpu.place.texture, gpu.facing.texture);
+    gpu.under = quad(layered(SKIN_FRAGMENT, UNDER, { plain: null, drawn: null, power: 0 }));
+    gpu.ink.add(quad(material(COPY_FRAGMENT, { skin: gpu.skin.texture }, { transparent: true, blending: THREE.NoBlending }), -1));
+    gpu.over = quad(layered(OVER_FRAGMENT, OVER, { skin: gpu.inked.texture }));
     shown.skinLive.value = gpu.out.texture;
     dirty = true;
   }
 
-  /** Место каждого пикселя. За край развёртки оно выходит сдвинутыми копиями, своё ложится последним */
+  /** Место каждого пикселя и куда он смотрит. За край развёртки оно выходит сдвинутыми копиями, своё ложится последним */
   function drawPlaces() {
     const geometry = new THREE.InstancedBufferGeometry();
-    const count = kit.uv.length / 2, at = new Float32Array(count * 3), around = new Float32Array(count * 3), far = new Float32Array(count * 2);
+    const count = kit.uv.length / 2, at = new Float32Array(count * 3), around = new Float32Array(count * 3),
+      far = new Float32Array(count * 2), face = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       at.set([kit.uv[2 * i], kit.uv[2 * i + 1], 0], 3 * i);
       around.set(kit.place.subarray(5 * i, 5 * i + 3), 3 * i);
       far.set(kit.place.subarray(5 * i + 3, 5 * i + 5), 2 * i);
+      const own = 3 * Math.floor(i / 3);
+      face.set(kit.facing.subarray(own, own + 3), 3 * i);
     }
     const shift = [];
     for (let r = MARGIN; r > 0; r--) for (let a = 0; a < 8; a++) shift.push(r * Math.cos(a * Math.PI / 4), r * Math.sin(a * Math.PI / 4));
@@ -194,22 +214,18 @@ export function createSkinLive(THREE, env) {
     geometry.setAttribute('position', new THREE.BufferAttribute(at, 3));
     geometry.setAttribute('around', new THREE.BufferAttribute(around, 3));
     geometry.setAttribute('far', new THREE.BufferAttribute(far, 2));
+    geometry.setAttribute('face', new THREE.BufferAttribute(face, 3));
     geometry.setAttribute('shift', new THREE.InstancedBufferAttribute(new Float32Array(shift), 2));
     geometry.instanceCount = shift.length / 2;
-    const mesh = new THREE.Mesh(geometry, material(PLACE_FRAGMENT, { size: new THREE.Vector2(...kit.size) },
-      { vertexShader: PLACE_VERTEX, side: THREE.DoubleSide, blending: THREE.NoBlending }));
-    mesh.frustumCulled = false;
-    const scene = new THREE.Scene();
-    scene.add(mesh);
-    renderer.setRenderTarget(gpu.place);
-    const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
-    renderer.setClearColor(0, 0);
-    renderer.clear();
-    renderer.setClearColor(color, alpha);
-    renderer.setRenderTarget(null);
-    draw(scene, gpu.place);
+    for (const [fragment, into] of [[PLACE_FRAGMENT, gpu.place], [FACING_FRAGMENT, gpu.facing]]) {
+      const mesh = new THREE.Mesh(geometry, material(fragment, { size: new THREE.Vector2(...kit.size) },
+        { vertexShader: PLACE_VERTEX, side: THREE.DoubleSide, blending: THREE.NoBlending }));
+      mesh.frustumCulled = false;
+      clear(into);
+      draw(mesh, into);
+      mesh.material.dispose();
+    }
     geometry.dispose();
-    mesh.material.dispose();
   }
 
   /** Полоса картинки, где наколка может лежать: по всей рисовать дорого */
@@ -237,7 +253,7 @@ export function createSkinLive(THREE, env) {
         size: new THREE.Vector2(...kit.size), much: 0, usual: 1 },
       { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
         blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), i);
-      gpu.over.add(mesh);
+      gpu.ink.add(mesh);
     }
     mesh.visible = Boolean(tattoo);
     if (!tattoo) return;
@@ -257,42 +273,44 @@ export function createSkinLive(THREE, env) {
     at.needsUpdate = true;
   }
 
-  function showOver(i, layer) {
-    let mesh = gpu.layers[i];
-    if (!mesh) {
-      if (!layer) return;
-      mesh = gpu.layers[i] = quad(material(OVER_FRAGMENT, { layer: null, whole: 255 / kit.whole, much: 0 },
-        { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor }), 100 + i);
-      gpu.over.add(mesh);
-    }
-    mesh.visible = Boolean(layer);
-    if (!layer) return;
-    mesh.material.uniforms.layer.value = picture(layer.url).tex;
-    mesh.material.uniforms.much.value = layer.power;
+  /** Картинки, силы и нарисованное слоёв `names` */
+  function lay(mat, names) {
+    const u = mat.uniforms, { pens } = look;
+    names.forEach((name, i) => {
+      const layer = look.layers.find((l) => l.name === name);
+      u[name].value = layer ? picture(layer.url).tex : null;
+      u.much.value.setComponent(i, layer?.power || 0);
+      if (u[`${name}State`]) u[`${name}State`].value = brush.state(name);
+    });
+    if (!pens) return;
+    [u.grain0.value, u.grain1.value] = pens.grain.map((url) => picture(url).tex);
+    [u.ages.value, u.stops.value, u.reds.value] = [pens.ages.flat(2), pens.much, pens.reds.flat().map((v) => v / 255)];
   }
 
   function compose() {
     stale = false;
     if (!gpu) build();
-    const u = gpu.mix.uniforms;
+    if (look.pens) {
+      brush.pens(look.pens.pens, look.pens.grain.map((url) => picture(url).tex));
+      if (brush.sync(look.strokes)) gpu.base = '';
+    }
     // Наколку водят по той же коже: заново она не складывается
-    const base = JSON.stringify([look.plain, look.drawn, look.power, look.under]);
+    const base = JSON.stringify([look.plain, look.drawn, look.power, look.layers.filter((l) => UNDER.includes(l.name))]);
     if (base !== gpu.base) {
       gpu.base = base;
+      const u = gpu.under.material.uniforms;
       u.plain.value = picture(look.plain).tex;
       u.drawn.value = look.power > 0 ? picture(look.drawn).tex : u.plain.value;
       u.power.value = look.power;
-      for (let i = 0; i < 4; i++) {
-        u[`layer${i}`].value = look.under[i] ? picture(look.under[i].url).tex : u.plain.value;
-        u.much.value.setComponent(i, look.under[i]?.power || 0);
-      }
+      lay(gpu.under.material, UNDER);
       draw(gpu.under, gpu.skin);
     }
     for (let i = 0; i < Math.max(look.tattoos.length, gpu.tattoos.length); i++) {
       const tattoo = look.tattoos[i];
       showTattoo(i, tattoo, tattoo && picture(tattoo.url, true).tex);
     }
-    for (let i = 0; i < Math.max(look.over.length, gpu.layers.length); i++) showOver(i, look.over[i]);
+    draw(gpu.ink, gpu.inked);
+    lay(gpu.over.material, OVER);
     draw(gpu.over, gpu.out);
     const used = new Set([...wanted(), ...look.tattoos.map((t) => t.url)]);
     for (const [url, { tex }] of pictures) {
@@ -317,11 +335,13 @@ export function createSkinLive(THREE, env) {
     pictures.forEach(({ tex }) => tex.dispose());
     pictures.clear();
     if (!gpu) return;
-    for (const scene of [gpu.under, gpu.over]) scene.children.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
-    [gpu.skin, gpu.out, gpu.place].forEach((t) => t.dispose());
+    brush.drop();
+    [gpu.under, gpu.over, ...gpu.ink.children].forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
+    [gpu.skin, gpu.inked, gpu.out, gpu.place, gpu.facing].forEach((t) => t.dispose());
     gpu = null;
   }
 
+  const ready = () => [...wanted().map((url) => picture(url)), ...look.tattoos.map((t) => picture(t.url, true))].every((p) => p.ready);
   const painted = ({ paths, since }) => performance.now() - since > LATE || [...worn].every(
     (m) => paths.some((path) => String(m.map?.userData.url).includes(encodeURIComponent(path))));
 
@@ -330,10 +350,11 @@ export function createSkinLive(THREE, env) {
     kit(next) {
       if (kit?.key === next.key) return kit;
       off();
-      return (kit = { ...next, uv: floats(next.uv), place: floats(next.place) });
+      return (kit = { ...next, uv: floatsOf(next.uv), place: floatsOf(next.place), facing: floatsOf(next.facing) });
     },
-    /** `next`: { plain, drawn, power, usual, faded, under, over, tattoos }, картинки адресами,
-     *  силы от 0 до 1, кроме наколок. Кадр сменится, когда загрузится всё */
+    /** `next`: { plain, drawn, power, usual, faded, layers, tattoos, strokes, pens }, картинки адресами,
+     *  силы от 0 до 1, кроме наколок и мазков. `pens` - см. skin_kit.pens, без кисти их нет.
+     *  Кадр сменится, когда загрузится всё */
     set(next) { look = next; leaving = null; stale = true; },
     /** Сложенное уходит, когда на модели картинка из `paths`. Пусто - сразу */
     drop(paths) { if (!look) return; if (paths.length) leaving = { paths, since: performance.now() }; else off(); },
@@ -345,12 +366,21 @@ export function createSkinLive(THREE, env) {
     step() {
       if (!look || !kit) return false;
       if (leaving && painted(leaving)) { off(); return true; }
-      const ready = [...wanted().map((url) => picture(url)), ...look.tattoos.map((t) => picture(t.url, true))].every((p) => p.ready);
-      const fresh = stale && ready;
+      const fresh = stale && ready();
       if (fresh) compose();
       if (gpu && (dirty || env.model() !== seen)) { dress(); return true; }
       return fresh;
     },
+    /** Мазок ведут, см. viewer_skin_brush.js. false - кожа ещё не сложена */
+    begin(stroke) {
+      if (!look?.pens || !kit) return false;
+      if (stale && ready()) compose();
+      if (stale) return false;
+      brush.begin(stroke);
+      return true;
+    },
+    move(layer, dots) { brush.move(dots); if (UNDER.includes(layer)) gpu.base = ''; stale = true; },
+    end(stroke) { brush.end(stroke); gpu.base = ''; stale = true; },
     debug: () => ({ worn: worn.size, pictures: pictures.size, stale, leaving }),
     /** Сложенная картинка, строки снизу вверх: сверить с той, что рисует Python */
     pixels() {

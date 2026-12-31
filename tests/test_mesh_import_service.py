@@ -193,6 +193,13 @@ def _grid(n: int, material="a") -> mis.Mesh:
 
 @pytest.mark.skipif(not os.path.isfile("tools/meshoptimizer/meshoptimizer.dll"),
                     reason="нет собранной DLL")
+def test_model_away_from_the_original_is_brought_to_it():
+    head = np.array([[-5.0, 70, -5], [5, 90, 5]])
+    assert mis.bring_to(np.array([[-1.0, -1, -1], [1, 3, 1]]), head).offset == (0, 79, 0)
+    # Уже на месте - автор ставил её сам
+    assert mis.bring_to(np.array([[-1.0, 72, -1], [1, 75, 1]]), head) == mis.Fit()
+
+
 def test_simplify_keeps_uv_and_material_groups():
     mesh = _grid(60)                                   # 6962 треугольника
     out = mis.simplify(mesh, target_triangles=400)

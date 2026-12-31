@@ -7,6 +7,7 @@
 
 import * as api from './api.js';
 import { ask } from './ask.js';
+import { askOverwrite } from './overwrite.js';
 import { chooseFile } from './util.js';
 import { particles, say, sayError } from './stage.js';
 import { notifyApp } from './app-note.js';
@@ -20,6 +21,7 @@ import { floating, panel, closeCat } from './layout.js';
 document.getElementById('tools').addEventListener('click', async (e) => {
   const item = e.target.closest('.menu__item');
   if (!item) return;
+  tools.hidden = true;
 
   if (item.dataset.tool === 'folder') {
     const res = await api.exportFolder();
@@ -57,7 +59,8 @@ document.getElementById('tools').addEventListener('click', async (e) => {
     const path = own ? currentFile() : await ask({ title: 'Куда сохранить PCF',
                                                    value: (pSystem || 'effect') + '.pcf' });
     if (!path) return;
-    const res = await api.saveParticles(path);
+    const res = await askOverwrite((overwrite) => api.saveParticles(path, overwrite));
+    if (!res) return;
     if (res.error) notifyApp(res.error, 'error');
     else notifyApp(`Сохранено: ${res.path} (${res.size} Б)`);
     return;

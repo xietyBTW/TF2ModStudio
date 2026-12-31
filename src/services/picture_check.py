@@ -29,7 +29,10 @@ def _read(path: str, _changed: int, _size: int) -> str:
     try:
         with Image.open(path) as img:
             img.load()
-        return ''
+            # Файл .vtf сборка кладёт в мод как есть, не перерисовывая
+            if img.format == 'VTF' or not path.lower().endswith('.vtf'):
+                return ''
+            logger.warning(f'картинка {path}: внутри {img.format}, а не VTF')
     # Pillow на битом файле бросает что угодно: OSError, ValueError, SyntaxError
     except Exception as exc:                                 # noqa: BLE001
         logger.warning(f'картинка {path}: {exc}')

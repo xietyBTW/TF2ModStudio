@@ -67,6 +67,22 @@ def test_gif_frames_arrive_after_the_background_export(tmp_path):
         assert frame.convert('RGB').getpixel((0, 0))[0] > 100
 
 
+def test_a_long_gif_keeps_its_frames_and_gets_smaller(tmp_path):
+    """63 кадра из 300 шли на модели по пять в секунду, рывками"""
+    host = _Host(tmp_path / 'work')
+    anims = TextureAnimations(host)
+    images = [Image.new('RGB', (1040, 16), (i * 3, 0, 0)) for i in range(80)]
+    gif = str(tmp_path / 'long.gif')
+    images[0].save(gif, save_all=True, append_images=images[1:], duration=40, loop=0)
+
+    anims.for_scene({'c_gun': gif})
+    assert host.sent.wait(20)
+    got = anims.for_scene({'c_gun': gif})['c_gun']
+    assert (len(got['frames']), got['fps']) == (80, 25)
+    with Image.open(got['frames'][0]) as frame:
+        assert max(frame.size) == 512
+
+
 def test_setting_off_gives_no_frames_and_starts_nothing(tmp_path, monkeypatch):
     host = _Host(tmp_path / 'work')
     anims = TextureAnimations(host)
@@ -165,6 +181,7 @@ def test_frames_are_shrunk_for_the_viewer(tmp_path):
 
 
 @pytest.mark.parametrize('delays, fps', [([100, 100], 10), ([50, 50, 50], 20),
-                                         ([10, 10], 10), ([], 10), ([5000], 1)])
+                                         ([10, 10], 10), ([], 10), ([5000], 1),
+                                         ([47, 47], 21.28)])
 def test_fps_of(delays, fps):
     assert compose.fps_of(delays) == fps

@@ -58,7 +58,7 @@ def build_main_material(
                 slots.put_game_vtf(Path(vtf_filename).stem, _orig_red)
                 slots.game_copies.add(texture_filename.lower())
                 logger.info(f"Оригинальная RED VTF из игры: {vtf_filename}")
-            else:
+            elif not game_source.texture_chosen(texture_filename, None):
                 ctx.warn(
                     f"Не найдена игровая текстура '{texture_filename}' - "
                     f"в игре материал может быть фиолетовым. Загрузите свою "
@@ -72,12 +72,6 @@ def build_main_material(
         ensure_directory_exists(slots.vtf_output_path)
         copy_file_safe(tex.custom_vtf_path, vtf_file_path)
         logger.info(f"Использован пользовательский VTF файл: {tex.custom_vtf_path} -> {vtf_file_path}")
-    elif image_path and str(image_path).lower().endswith('.vtf'):
-        # В карточку главного материала загрузили готовый VTF -
-        # копируем как есть, без PIL-конвертации (иначе «cannot identify image»)
-        ensure_directory_exists(slots.vtf_output_path)
-        copy_file_safe(image_path, slots.vtf_output_path / vtf_filename)
-        logger.info(f"Главная текстура: готовый VTF скопирован → {vtf_filename}")
     # Оригинальный VMT по пути из QC (до патчинга), по ИГРОВОМУ имени
     # (c_sd_cleaver.vmt) - чтобы сохранить родной код материала
     # (phong/прокси); _write_main_vmt переставит $basetexture на
@@ -93,8 +87,7 @@ def build_main_material(
         if vmt_file and renamed:
             game_source.drop_uv_maps(vmt_file)
 
-    if image_path and not tex.custom_vtf_path \
-            and not str(image_path).lower().endswith('.vtf'):
+    if image_path and not tex.custom_vtf_path:
         _ms, _mf, _mfl, _mo = _eff(texture_filename)
         animated_fps, _ = TextureService.render_image_to_vtf(
             image_path,

@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import numpy as np
 
+from src.services.texture_service import resize_straight
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -79,7 +80,7 @@ def apply(painted: str, under: str, polys: List, out_dir: str) -> str:
         with Image.open(under) as u:
             base = u.convert('RGBA')
         if base.size != top.size:
-            base = base.resize(top.size, Image.LANCZOS)
+            base = resize_straight(base, top.size, Image.LANCZOS)
         keep = Image.fromarray(mask(polys, top.size), 'L')
         Image.composite(base, top, keep).save(out, compress_level=1)
         return out

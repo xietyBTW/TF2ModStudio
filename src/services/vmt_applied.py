@@ -33,6 +33,7 @@ _FX_MARKS = {
     fx.CRIT: (fx._CRIT_MARK, (fx.MARK + "crit",)),
     fx.SHEEN: (fx._SHEEN_MARK, (fx.MARK + "sheen",)),
 }
+_GHOST_KEYS = set(top_keys(fx.apply(fx.GHOST, {}, '')['text']))
 _ROOT = re.compile(r'^\s*(?://[^\n]*\n\s*)*"?([\w]+)"?', re.IGNORECASE)
 _ENTRY = re.compile(r'^[ \t]*"?([\w]+)"?(?:\s|//[^\n]*)*+\{', re.MULTILINE)
 
@@ -108,7 +109,7 @@ def effects(text: str, game: str) -> List[str]:
     for key in fx.EFFECTS:
         if stands(key, text, game):
             found.append(key)
-            owned[key] = set(top_keys(text)) if key == fx.GHOST else set(_FX_KEYS[key])
+            owned[key] = _GHOST_KEYS if key == fx.GHOST else set(_FX_KEYS[key])
     for key, snippet in _snippets().items():
         if stands(key, text, game):
             found.append(key)
@@ -151,7 +152,7 @@ def changes(text: str, game: str) -> List[dict]:
     covered: Set[str] = set()
     snippets = _snippets()
     for key in on:
-        covered |= (set(top_keys(text)) | set(top_keys(game)) if key == fx.GHOST
+        covered |= (_GHOST_KEYS | set(top_keys(game)) if key == fx.GHOST
                     else set(_FX_KEYS.get(key, ())) if key in _FX_KEYS
                     else set(_split(snippets[key])[0]) | set(VMT_MERGE_REMOVES.get(key, ())))
     ours, native = top_keys(text), top_keys(game)
@@ -171,7 +172,7 @@ def put(key: str, text: str) -> str:
     """Материал со сниппетом. Повторное нажатие ничего не добавляет: ключи
     встают на место своих одноимённых, прокси - если такого ещё нет
 
-    В VMT действует последний одноимённый ключ, и вставка вторым ничего не
+    В VMT действует первый одноимённый ключ, и вставка вторым ничего не
     меняла бы. Прокси идут в конец блока: в оружии там Equals в $color2, и
     краска, встав раньше, была бы им затёрта
     """

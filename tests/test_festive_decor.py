@@ -625,7 +625,7 @@ class OwnGarlandTests(unittest.TestCase):
         self.assertEqual(ed.geometry("xmas"), "wrapped.smd")
         self.assertEqual(ed.geometry("festivizer"), "own2.smd")
         self.assertEqual(ed.geometry("other"), "")
-        self.assertEqual(ed.shapes(), {"xmas": "wrapped.smd", "festivizer": "own2.smd"})
+        self.assertEqual(ed.shapes(), {"baked": "", "xmas": "wrapped.smd", "festivizer": "own2.smd"})
 
 
 if __name__ == "__main__":

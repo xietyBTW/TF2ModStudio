@@ -112,7 +112,7 @@ class SimplePanel:
 
         pcf = self._ed.pcf
         if pcf is None:
-            return {'error': 'PCF не загружен'}
+            return {'error': 'Сначала выберите эффект'}
         param = next((p for p in sp.SIMPLE_PARAMS if p.key == key), None)
         if param is None:
             return {'error': f'неизвестный параметр: {key}'}
@@ -206,7 +206,7 @@ class SimplePanel:
 
         pcf = self._ed.pcf
         if pcf is None:
-            return {'error': 'PCF не загружен'}
+            return {'error': 'Сначала выберите эффект'}
         if kind not in QUICK:
             return {'error': f'неизвестная правка: {kind}'}
         # Только системы эффекта, а не весь файл: у item_fx их 378

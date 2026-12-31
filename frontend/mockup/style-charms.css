@@ -88,7 +88,7 @@
 .cpanel__line input[type="range"]:active::-webkit-slider-thumb { transform: scaleY(1.4); background: var(--accent); }
 .cpanel__seg { display: flex; flex-wrap: wrap; row-gap: 4px; grid-column: span 2; }
 .cpanel__seg .tag { flex: 1; padding-left: 0; padding-right: 0; margin-left: -1px; }
-.cpanel__seg .tag:first-child { margin-left: 0; }
+.cpanel__seg .tag:is(:first-child, [hidden] + *) { margin-left: 0; }
 .cpanel__color {
   width: 22px; height: 18px; padding: 0;
   border: 1px solid var(--hairline-strong); background: none; cursor: pointer;

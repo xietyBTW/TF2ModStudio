@@ -14,7 +14,6 @@ const LEAST = 0.3, MOST = 3;  // размер, границы skin_art._tattoo
 const NARROW = 14;            // пикселей до ручки: у мелкой наколки они слиплись бы
 const KNOB = 24;
 const THIN = 0.3;             // под острым углом рамка сжимается не сильнее
-const CELLS = 64;
 const DEG = Math.PI / 180;
 
 const wrap = (degrees) => ((degrees + 180) % 360 + 360) % 360 - 180;
@@ -77,13 +76,12 @@ const MARKUP = `<style>
   + '<g data-do="angle"><circle class="grip" r="13"/><circle class="dot" r="5"/></g>'
   + '<g data-do="size"><circle class="grip" r="12"/><rect class="dot" x="-4" y="-4" width="8" height="8"/></g>'.repeat(4);
 
-// env: { canvas, hits(событие), win, camera, orbit, fly, firstPerson(), model(), material,
+// env: { canvas, hits(событие), win, camera, orbit, fly, firstPerson(), model(), places,
 //        image(адрес), hold(остановить ли анимацию) }
 // Страница получает win.onSkinEdit(поля, отпустили ли), win.onSkinSelect(номер), win.onSkinKey(клавиша)
 export function createSkinFrame(THREE, env) {
-  const { canvas, win } = env;
-  let kit = null, look = null, cells = null;
-  let places = new WeakMap();       // геометрия -> место каждой её вершины
+  const { canvas, win, places } = env;
+  let look = null;
   let near = null;                  // точки руки под наколкой, пока она на том же месте
   let shape = null;                 // рамка в кадре: { c, axes }
   let drag = null;
@@ -100,55 +98,9 @@ export function createSkinFrame(THREE, env) {
   const [edge, line, box] = svg.querySelectorAll('path');
 
   const chosen = () => look?.tattoos[look.chosen];
-
-  function meshes() {
-    const out = [];
-    env.model()?.traverse((o) => { if (o.isMesh && o.visible && o.material.name === env.material) out.push(o); });
-    return out;
-  }
-
-  /** Место вершин меша: у той же точки картинки оно то же, что в наборе */
-  function placesOf(geometry) {
-    let out = places.get(geometry);
-    if (out) return out;
-    const uv = geometry.attributes.uv, cell = (v) => Math.min(Math.max(Math.floor(v * CELLS), 0), CELLS - 1);
-    if (!cells) {
-      cells = Array.from({ length: CELLS * CELLS }, () => []);
-      for (let i = 0; i < kit.uv.length / 2; i++) cells[cell(kit.uv[2 * i + 1]) * CELLS + cell(kit.uv[2 * i])].push(i);
-    }
-    out = new Int32Array(uv.count);
-    for (let i = 0; i < uv.count; i++) {
-      const u = uv.getX(i) - Math.floor(uv.getX(i)), v = uv.getY(i) - Math.floor(uv.getY(i));
-      let best = 0, least = Infinity;
-      for (let y = Math.max(cell(v) - 1, 0); y <= Math.min(cell(v) + 1, CELLS - 1); y++) {
-        for (let x = Math.max(cell(u) - 1, 0); x <= Math.min(cell(u) + 1, CELLS - 1); x++) {
-          for (const k of cells[y * CELLS + x]) {
-            const away = (kit.uv[2 * k] - u) ** 2 + (kit.uv[2 * k + 1] - v) ** 2;
-            if (away < least) { least = away; best = k; }
-          }
-        }
-      }
-      out[i] = best;
-    }
-    places.set(geometry, out);
-    return out;
-  }
-
-  /** [вдоль, обход в градусах, от оси, левая ли] из углов набора с их долями */
-  function placeOf(ids, shares) {
-    const sum = [0, 0, 0, 0];
-    ids.forEach((id, n) => sum.forEach((_, k) => { sum[k] += kit.place[5 * id + k] * shares[n]; }));
-    return [sum[0], Math.atan2(sum[2], sum[1]) / DEG, sum[3], kit.place[5 * ids[0] + 4] > 0.5];
-  }
-
-  function placeAt(hit) {
-    const { a, b, c } = hit.face, mesh = hit.object, ids = placesOf(mesh.geometry);
-    const at = [a, b, c].map((i) => mesh.getVertexPosition(i, new THREE.Vector3()));
-    const share = THREE.Triangle.getBarycoord(mesh.worldToLocal(hit.point.clone()), ...at, new THREE.Vector3());
-    return share && placeOf([ids[a], ids[b], ids[c]], share.toArray());
-  }
-
-  const onSkin = (hit) => hit?.face && hit.object.material?.name === env.material;
+  /** [вдоль, обход в градусах, от оси, левая ли] */
+  const placeOf = ({ along, turn, far, left }) => [along, turn / DEG, far, left];
+  const placeAt = (hit) => { const found = places.at(hit); return found && placeOf(found); };
 
   /** Половины рисунка в эскизе: поля вокруг него в рамку не входят */
   function halfOf(tattoo) {
@@ -175,11 +127,11 @@ export function createSkinFrame(THREE, env) {
    *  Берутся с треугольников: одних вершин на грубой руке рядом не хватает */
   function around(tattoo) {
     const out = [], reach = Math.min(Math.max(tattoo.size, 0.7), 1.6);
-    for (const mesh of meshes()) {
-      const { index } = mesh.geometry, ids = placesOf(mesh.geometry), count = index ? index.count : ids.length;
+    for (const mesh of places.meshes()) {
+      const { index } = mesh.geometry, ids = places.of(mesh.geometry), count = index ? index.count : ids.length;
       for (let i = 0; i < count; i += 3) {
         const corners = [i, i + 1, i + 2].map((n) => (index ? index.getX(n) : n));
-        const at = corners.map((n) => placeOf([ids[n]], [1]));
+        const at = corners.map((n) => placeOf(places.mix([ids[n]], [1])));
         if (at[0][3] !== tattoo.left) continue;
         const [xs, ys] = [0, 1].map((k) => at.map((place) => offset(tattoo, place)[k]));
         const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -254,8 +206,8 @@ export function createSkinFrame(THREE, env) {
   }
 
   function draw() {
-    const tattoo = look?.pick && kit && chosen();
-    if (tattoo && turnTo && meshes().length) { turnTo = false; face(tattoo); }
+    const tattoo = look?.pick && chosen();
+    if (tattoo && turnTo && places.meshes().length) { turnTo = false; face(tattoo); }
     // Пока крутят и тянут, рамка меняется от одной и той же основы
     if (tattoo && !(drag && drag.kind !== 'move')) shape = shapeOf(tattoo) || (drag ? shape : null);
     const on = Boolean(tattoo && shape);
@@ -299,7 +251,7 @@ export function createSkinFrame(THREE, env) {
 
   /** Место руки под мышью, даже если её закрыло оружие */
   function placeUnder(e) {
-    const hit = env.hits(e).find(onSkin);
+    const hit = env.hits(e).find(places.onSkin);
     return hit ? placeAt(hit) : null;
   }
 
@@ -341,7 +293,7 @@ export function createSkinFrame(THREE, env) {
   svg.addEventListener('wheel', (e) => { e.preventDefault(); canvas.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
 
   canvas.addEventListener('pointerdown', (e) => {
-    from = look?.pick && kit && e.button === 0 ? [e.clientX, e.clientY] : null;
+    from = look?.pick && e.button === 0 ? [e.clientX, e.clientY] : null;
   }, { capture: true });
   canvas.addEventListener('pointerup', (e) => {
     const start = from;
@@ -349,19 +301,15 @@ export function createSkinFrame(THREE, env) {
     if (!start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) > STILL) return;
     // Оружие и вещь поверх руки закрывают её и от щелчка
     const hit = env.hits(e)[0];
-    const place = onSkin(hit) && placeAt(hit);
+    const place = places.onSkin(hit) && placeAt(hit);
     if (!place) return;
     const under = look.tattoos.findLastIndex((t) => covers(t, place, halfOf(t)));
     if (under >= 0) win.onSkinSelect?.(under);
     else if (chosen()) tell({ left: place[3], along: place[0], turn: place[1] }, true);
   }, { capture: true });
-  // После щелчка по кадру клавиши приходят сюда, а не странице
-  win.addEventListener('keydown', (e) => {
-    if (look?.pick && !e.ctrlKey && !e.metaKey && !e.altKey && win.onSkinKey?.(e.key)) e.preventDefault();
-  });
-
   return {
-    kit(next) { if (next !== kit) { kit = next; cells = near = null; places = new WeakMap(); } },
+    /** Места на руках другие */
+    renew() { near = null; },
     /** То же, что у viewer_skin_live, и ещё `chosen` - выбранная наколка, `pick` - открыты ли наколки */
     set(next) {
       const [was, now] = [look, next].map((l) => l?.pick && l.tattoos[l.chosen]);

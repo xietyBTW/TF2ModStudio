@@ -28,7 +28,7 @@ from src.domain.preview import variant_card
 from src.domain.preview.side_cards import is_decor, is_garland
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN, Team
 from src.shared.skin_rows import SkinTable, name_in
-from src.shared.team_names import BLUE_SUFFIXES, team_form
+from src.shared.team_names import BLUE_SUFFIXES, is_blue_of, team_form
 
 # Sentinel-ключ главной текстуры, когда у модели нет именованных материалов
 # (одноматериальный случай). НЕ имя материала и НЕ должен попадать в сборку
@@ -40,13 +40,6 @@ def blue_image(own_blue: Optional[str], red: Optional[str], like_red: bool) -> O
     красная», иначе None - игровая синяя. Одно правило для слотов превью
     (PreviewTextureState.inherited) и неактивных стилей шапки при сборке"""
     return own_blue or (red if like_red else None)
-
-
-def team_priority(active_team: str) -> List[str]:
-    """Порядок проверки команд: активная первой (сборка может начаться с BLU)"""
-    if active_team == Team.BLU:
-        return [Team.BLU, Team.RED]
-    return [Team.RED, Team.BLU]
 
 
 _existing = existing_file
@@ -294,7 +287,7 @@ class PreviewTextureState:
             return self.is_team_material(mat)
         return self.pair_styles() and self.table.team_differs(red, self.col_of(mat))
 
-    def _blue_card(self, mat: str, red: int) -> bool:
+    def blue_card(self, mat: str, red: int) -> bool:
         """
         Есть ли у карточки своя синяя сторона с выбором «Игровая / Как
         красная / своя»
@@ -320,12 +313,16 @@ class PreviewTextureState:
         """Своя картинка человека в слоте, без разрешения"""
         if row and not is_decor(mat):
             return _existing(self.skin_overrides.get(row, {}).get(mat))
-        own = _existing(self.textures.get(team, {}).get(mat))
+        own = self.laid(mat, team)
         # Общая карточка - один слот на обе команды, лежит копией в каждой
         if not own and not self.force_team and not self.is_team_material(mat):
             other = Team.BLU if team == Team.RED else Team.RED
-            own = _existing(self.textures.get(other, {}).get(mat))
+            own = self.laid(mat, other)
         return own
+
+    def laid(self, mat: str, team: str) -> Optional[str]:
+        """Своя картинка базы ровно у этой команды"""
+        return _existing(self.textures.get(team, {}).get(mat))
 
     def underlay(self, mat: str, row: int, team: str) -> Optional[str]:
         """Что слот показывает без своей картинки: взятое у красной
@@ -349,10 +346,18 @@ class PreviewTextureState:
         if team != Team.BLU or is_decor(mat):
             return None
         red = self.red_row(row)
-        if self._blue_card(mat, red):
-            like = self._like_key(mat, red) in self.blu_like_red
+        if self.blue_card(mat, red):
+            like = self._like_red(mat, red)
             return blue_image(None, like and self.shown_at(mat, red, Team.RED), like)
         return None
+
+    def _like_red(self, mat: str, red: int) -> bool:
+        return self._like_key(mat, red) in self.blu_like_red or self._not_in_game(mat)
+
+    def _not_in_game(self, mat: str) -> bool:
+        """Свой материал своей модели, которого в игре нет: «Игровой» синей ему
+        взять неоткуда, без своей она как красная"""
+        return not self.pair_styles() and not self.game_base(mat, Team.BLU)
 
     def shown_at(self, mat: str, row: int, team: str) -> Optional[str]:
         """Что показывает карточка в слоте"""
@@ -408,13 +413,13 @@ class PreviewTextureState:
     def blu_choices(self) -> Dict[str, str]:
         """{карточка: 'game' | 'red' | 'own'} у карточек со своей синей в
         открытом слоте, пока показана синяя команда - и у игровой командной,
-        и у сделанной командной (_blue_card), и у материалов частей"""
+        и у сделанной командной (blue_card), и у материалов частей"""
         if self.active_team != Team.BLU:
             return {}
         red, blue = self.row_for(Team.RED), self.row_for(Team.BLU)
         out: Dict[str, str] = {}
         for mat in [*self.material_names, *self.part_cards]:
-            if not self._blue_card(mat, red):
+            if not self.blue_card(mat, red) or self._not_in_game(mat):
                 continue
             own = self.own_at(mat, blue, Team.BLU)
             out[mat] = ('own' if own and own != self.own_at(mat, red, Team.RED)  # копия красной - как красная
@@ -429,7 +434,7 @@ class PreviewTextureState:
         """«Игровая» или «Как красная» у синей карточки открытого слота. Своя
         синяя при этом снимается: выбор и есть отказ от неё"""
         red, blue = self.row_for(Team.RED), self.row_for(Team.BLU)
-        if not self._blue_card(mat, red):
+        if not self.blue_card(mat, red):
             return
         if blue:
             self.skin_overrides.get(blue, {}).pop(mat, None)
@@ -474,13 +479,15 @@ class PreviewTextureState:
         if col == 0 or (col > 0 and not single):
             return self._card_at(col), 0, Team.RED
         base, blue = team_form(material)
+        # Точку в имени своей модели (`Material.001`) сборка меняет на `_`
+        names = {m.lower().replace('.', '_'): m for m in self.material_names}
         # Синее имя, которое синтезирует «сделать командным», - синяя сторона
         # карточки: без слота сборка не знала выбора и спрашивала человека
         if blue and (self.blu_frames or self.force_team):
-            card = next((m for m in self.material_names if m.lower() == base), None)
+            card = names.get(base) or next((m for n, m in names.items() if is_blue_of(n, low)), None)
             if card or single:
                 return self._card_of(card or base), 0, Team.BLU
-        return None
+        return (names[low], 0, Team.RED) if low in names else None
 
     def build_answer(self, material: str) -> Optional[str]:
         """Ответ сборке на текстуру материала без вопроса человеку: своя
@@ -496,7 +503,7 @@ class PreviewTextureState:
         if team == Team.BLU:
             if row and self.inherited(card, row, team):
                 return self.inherited(card, row, team)
-            like = self._like_key(card, self.red_row(row)) in self.blu_like_red
+            like = self._like_red(card, self.red_row(row))
             return EXTRA_TEX_USE_MAIN if like and not row else EXTRA_TEX_USE_GAME_ORIGINAL
         # Синий двойник красного без правки: карточки у него нет, а игровой
         # выглядит как красный
@@ -681,9 +688,9 @@ class PreviewTextureState:
         if p:
             return p
         for mat, candidate in blu.items():
-            # Огоньки гирлянды и материалы частей - свои карточки: синим
-            # скином всего оружия они не станут
-            if is_decor(mat) or mat in self.part_cards:
+            # Огоньки гирлянды, материалы частей и общие (золото, линза) -
+            # свои карточки: синим скином всего оружия они не станут
+            if is_decor(mat) or mat in self.part_cards or self.shared_by_teams(mat):
                 continue
             p = _existing(candidate)
             if p:
@@ -705,6 +712,9 @@ class PreviewTextureState:
             # Зомби-скин тела стоит в строке стиля, а карточка у него своя
             misc = slot[1] and name_in(self.material_names, mat) not in self.material_names
             return self.own_at(*slot) or (self.own_at(mat, 0, Team.RED) if misc else None)
+        if slot and self.force_team:
+            like = slot[2] == Team.BLU and self._like_red(slot[0], 0)
+            return self.own_at(*slot) or (self.own_at(slot[0], 0, Team.RED) if like else None)
         # Своя картинка под самим именем. То же одностороннее правило, что и
         # в показе (own_at): синяя на красный скин не уходит
         own = self.own_at(mat, 0, Team.RED)
@@ -713,11 +723,6 @@ class PreviewTextureState:
             return own
         own = _existing(_lookup_ci(self.textures.get(Team.BLU, {}), base))
         plain = mat.lower().endswith(BLUE_SUFFIXES)
-        # force_team без своей синей: красная - только если выбрано «Как
-        # красная», иначе синяя игровая (build_answer) - как у игровой команды
-        if (not own and self.force_team
-                and self._like_key(self._card_of(base), 0) in self.blu_like_red):
-            own = _existing(_lookup_ci(self.textures.get(Team.RED, {}), base))
         # Главная синяя - только самому синему скину, не праздничному `_blue_xmas`
         return own or (self.blu_main() if plain else None)
 
@@ -727,18 +732,18 @@ class PreviewTextureState:
         return SINGLE_TEX_KEY if self.material_names == [SINGLE_TEX_KEY] else mat
 
     def uploaded_slot_paths(self) -> Dict[str, str]:
-        """{mat: path} всех заполненных слотов, активная команда приоритетнее.
+        """{mat: path} своих картинок базы у красной команды. Синюю сборка
+        спрашивает по синему имени: под именем красной она перекрасила бы и её.
         SINGLE_TEX_KEY пропускается (главная идёт в сборку отдельно)"""
         result: Dict[str, str] = {}
-        for team in team_priority(self.active_team):
-            for mat, path in self.textures.get(team, {}).items():
-                # Золото собирается своим путём (variant_build_images): у него
-                # картинка бывает и не своя (как обычная), и у команд разная
-                if (mat == SINGLE_TEX_KEY or mat in result or is_decor(mat)
-                        or self.is_variant_material(mat)):
-                    continue
-                if _existing(path):
-                    result[mat] = path
+        for mat in [*self.textures.get(Team.RED, {}), *self.textures.get(Team.BLU, {})]:
+            # Золото собирается своим путём (variant_build_images): у него
+            # картинка бывает и не своя (как обычная), и у команд разная
+            if mat == SINGLE_TEX_KEY or is_decor(mat) or self.is_variant_material(mat):
+                continue
+            own = self.own_at(mat, 0, Team.RED)
+            if own:
+                result[mat] = own
         return result
 
     def blu_uploaded_paths(self) -> Dict[str, str]:

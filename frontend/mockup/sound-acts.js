@@ -68,8 +68,23 @@ function markSaved(btn) {
 const TOAST_KEEP = 6000;
 let toastTimer = null;
 
+export const sayError = (text) => showToast(text, '', true);
+
+/**
+ * Почему звук не заиграл
+ *
+ * AbortError - это смена `src` на ходу, а не поломка. Полторы сотни записей
+ * называют файлы, которых в игре нет, а ADPCM не берёт сам браузер
+ */
+export async function cannotPlay(err) {
+  if (err?.name === 'AbortError') return;
+  const { src } = document.getElementById('snd-audio');
+  const there = await fetch(src).then((r) => r.ok, () => true);
+  sayError(there ? 'Этот файл браузер проиграть не может' : 'Файла этого звука в игре нет');
+}
+
 /** Уведомление над пультом. path - что показать в проводнике */
-function showToast(text, path = '', error = false) {
+export function showToast(text, path = '', error = false) {
   toastText.textContent = text;
   toast.classList.toggle('is-error', error);
   toastOpen.hidden = !path;

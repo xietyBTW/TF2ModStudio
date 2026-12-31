@@ -29,7 +29,13 @@ from src.config.app_config import AppConfig  # noqa: E402
 
 AppConfig.CONFIG_DIR = Path(_RUN_TMP) / 'config'
 AppConfig.CONFIG_FILE = AppConfig.CONFIG_DIR / AppConfig.CONFIG_FILE.name
+# Собранное тестами - тоже: справочник частиц ложился в настоящий export/
+AppConfig.DEFAULT_CONFIG['export_folder'] = str(Path(_RUN_TMP) / 'export')
 AppConfig.invalidate_cache()
+
+from src.services import mod_library_service  # noqa: E402
+
+mod_library_service.LIBRARY_DIR = Path(_RUN_TMP) / 'mods'
 
 # Запас превью на диске выключен: тесты подменяют декодер VTF и пишут разные
 # модели в один путь, а запись прошлого прогона ответила бы вместо них. Свои

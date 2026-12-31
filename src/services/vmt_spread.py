@@ -155,14 +155,15 @@ def _code(line: str, braces: bool = False) -> str:
 
 @functools.lru_cache(maxsize=64)
 def top_keys(text: str) -> Dict[str, Tuple[str, str]]:
-    """{ключ: (как написан, значение)} корня материала, последний выигрывает,
-    как в игре. Ключи вложенных блоков (Proxies, >=DX90) не в счёт. Словарь общий
-    на всех, кто спросил тот же текст, - не менять на месте"""
+    """{ключ: (как написан, значение)} корня материала. Из повторов в счёт
+    первый: остальные движок пропускает («multiply defined» в materialsystem).
+    Ключи вложенных блоков (Proxies, >=DX90) не в счёт. Словарь общий на всех,
+    кто спросил тот же текст, - не менять на месте"""
     found = {}
     for line, depth, key in _lines(text):
         if depth == 1 and key:
             m = _KEY_RE.match(_code(line, braces=True))
-            found[key] = (m.group(1), m.group(2).strip())
+            found.setdefault(key, (m.group(1), m.group(2).strip()))
     return found
 
 

@@ -39,11 +39,12 @@ let cell = null;
  * Цвет картинки под курсором. Пустая строка - мимо или прочитать не дали
  *
  * Читаем `naturalWidth`, а не размер на экране: цвет берётся из исходных
- * пикселей, и масштаб показа на него влиять не должен.
+ * пикселей, и масштаб показа на него влиять не должен. У холста идущей
+ * анимации свой размер и есть исходный
  */
 export function colorAt(img, clientX, clientY) {
-  const w = img.naturalWidth;
-  const h = img.naturalHeight;
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
   if (!w || !h) return '';
   const box = img.getBoundingClientRect();
   const at = containPixel({ w: box.width, h: box.height }, { w, h },

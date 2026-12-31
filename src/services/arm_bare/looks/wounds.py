@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from src.services.arm_bare.looks.flash import AROUND, Flash, turned
+from src.services.arm_bare.looks.flash import AROUND, Flash
 from src.services.arm_bare.looks.spot import Bent, Spot, step
+from src.services.arm_bare.looks.strokes import turned
 
 _RAGGED = Bent(0.70, 1, 0.44)
 

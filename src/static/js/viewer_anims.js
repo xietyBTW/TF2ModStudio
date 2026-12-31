@@ -6,13 +6,16 @@
  * именными не живёт
  *
  * Здесь нет ни сцены, ни three.js: кадр на меши кладёт `apply`, текстуры
- * отпускает `retire`, таймер приходит снаружи, поэтому проверяется через Node
+ * отпускает `retire`, поэтому проверяется через Node
  */
 
-export function createAnims({ apply, retire,
-                              every = (fn, ms) => setInterval(fn, ms),
-                              cancel = (id) => clearInterval(id) }) {
-  //: имя меша или материала -> {key, frames, timer}
+/** Номер кадра по часам, а не по счёту тиков: карточка альбома берёт его здесь
+ *  же (preview-frames.js) и показывает тот же кадр, что и модель */
+export const frameAt = (fps, count, now = Date.now()) =>
+  Math.floor((now * Math.max(0.1, fps)) / 1000) % count;
+
+export function createAnims({ apply, retire }) {
+  //: имя меша или материала -> {key, frames, fps, at}. Пока fps пуст, кадры грузятся
   const live = new Map();
 
   function stop(name) {
@@ -21,7 +24,6 @@ export function createAnims({ apply, retire,
     // Сначала из списка: кадры остальных анимаций retire трогать не должен,
     // а свои - уже может
     live.delete(name);
-    if (anim.timer !== null) cancel(anim.timer);
     retire(anim.frames);
   }
 
@@ -38,7 +40,7 @@ export function createAnims({ apply, retire,
     if (was && was.key === key) return null;
     if (name === '') stopAll();
     else { stop(''); stop(name); }
-    const anim = { key, frames, timer: null };
+    const anim = { key, frames, fps: null, at: -1 };
     live.set(name, anim);
     return anim;
   }
@@ -47,17 +49,22 @@ export function createAnims({ apply, retire,
 
   /** Кадры загружены: крутим. Имя уже отдано другой анимации - молчим */
   function start(name, anim, fps) {
-    if (!owns(name, anim) || anim.timer !== null) return;
-    let frame = 0;
-    const ms = Math.max(16, Math.round(1000 / Math.max(0.1, fps)));
-    anim.timer = every(() => {
-      apply(name, anim.frames[frame % anim.frames.length]);
-      frame++;
-    }, ms);
+    if (owns(name, anim)) anim.fps = fps;
+  }
+
+  /** Зовётся каждым кадром сцены: на меши ложатся только сменившиеся кадры */
+  function step(now) {
+    for (const [name, anim] of live) {
+      if (anim.fps === null) continue;
+      const at = frameAt(anim.fps, anim.frames.length, now);
+      if (at === anim.at) continue;
+      anim.at = at;
+      apply(name, anim.frames[at]);
+    }
   }
 
   return {
-    claim, start, stop, stopAll, owns,
+    claim, start, step, stop, stopAll, owns,
     /** Крутится ли что-то на этом имени - своя анимация или общая */
     covers: (name) => live.has('') || live.has(name),
     /** Кадры всех анимаций: их нельзя отпускать, пока они в работе */

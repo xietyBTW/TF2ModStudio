@@ -15,6 +15,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from src.app import export_names
+from src.services import work_store
 from src.shared.file_utils import write_json_atomic
 from src.shared.logging_config import get_logger
 from src.shared.text_search import TypoIndex, plain as _plain
@@ -98,8 +100,11 @@ def _weight(row: Dict[str, Any], w: str) -> float:
 
 
 def _picks_file() -> Path:
-    from src.services import work_store
     return work_store.work_dir() / 'sounds.json'
+
+
+def _own_folder() -> Path:
+    return work_store.work_dir() / 'sounds'
 
 
 def _kept_picks() -> Dict[str, str]:
@@ -107,7 +112,8 @@ def _kept_picks() -> Dict[str, str]:
     на них остановилась бы, а в списке их не найти"""
     try:
         data = json.loads(_picks_file().read_text(encoding='utf-8'))
-        return {w: p for w, p in data.items() if os.path.isfile(p)}
+        found = {w: str(_own_folder() / name) for w, name in data.items()}
+        return {w: p for w, p in found.items() if os.path.isfile(p)}
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
 
@@ -365,6 +371,10 @@ class SoundsEditor:
         guess = self._subject_index(loc, lang, token_classes)
         classes = {c['key'].lower(): c['name'] for c in self._classes(lang)}
         who_names = {**classes, **sound_catalog.WHO_NAMES}
+        # Классы в каталоге подписаны по-английски, а ищут их и «медиком»
+        who_words = {key: (who_names.get(key, ''), loc.get(
+            'tf_class_name_' + {'heavy': 'hwguy'}.get(key, key), ''))
+            for key in who_names}
         rows = []
         for entry in entries:
             items = [loc.get(token, loc.get(token.lower(), token))
@@ -442,13 +452,13 @@ class SoundsEditor:
             row['labels'] = list(dict.fromkeys(
                 t.strip().lower() for t in (
                     title, *items, *items_en, *aliases, named,
-                    *(who_names.get(w, '') for w in who), row['group_name'],
+                    *(n for w in who for n in who_words.get(w, ())), row['group_name'],
                     entry.group)
                 if t.strip()))
             row['terms'] = list(dict.fromkeys(
                 _plain(t) for t in (
                     title, *items, *items_en, *aliases, named, stem,
-                    *(who_names.get(w, '') for w in who),
+                    *(n for w in who for n in who_words.get(w, ())),
                     entry.group, row['group_name'])
                 if _plain(t)))
             # Поля через пробел, внутри поля разделителей нет: скаттерган в
@@ -552,6 +562,11 @@ class SoundsEditor:
         бывает несколько, и обычно это варианты одного звука, которые меняют
         разом
         """
+        # Файлы бросают на строки подряд, а запросы идут в разных потоках
+        with work_store.lock:
+            return self._set_sound(name, path, wave)
+
+    def _set_sound(self, name: str, path: Optional[str], wave: str) -> Dict[str, Any]:
         name = (name or '').strip()
         wave = (wave or '').strip()
         from src.services.sound_build_service import check_wav
@@ -587,7 +602,10 @@ class SoundsEditor:
                 'skipped': skipped, 'affected': self._affected(row['waves'])}
 
     def _keep_picks(self) -> None:
-        write_json_atomic(_picks_file(), self._wave_picks)
+        kept = self._wave_picks = work_store.own_copies(_own_folder(), self._wave_picks)
+        # Только имена: с полным путём выбор не пережил бы переезда папки
+        write_json_atomic(_picks_file(), {w: os.path.basename(p) for w, p in kept.items()})
+        work_store.drop_unused(_own_folder(), kept)
 
     def _affected(self, waves: List[str]) -> Dict[str, Dict[str, Any]]:
         """Состояние всех записей, где стоят эти файлы, включая чужие
@@ -614,8 +632,9 @@ class SoundsEditor:
 
     def clear_sounds(self) -> Dict[str, Any]:
         """Снимает все свои звуки разом"""
-        self._wave_picks.clear()
-        self._keep_picks()
+        with work_store.lock:
+            self._wave_picks = {}
+            self._keep_picks()
         return {'total': 0, 'files': 0}
 
     def _set_wave(self, name: str, wave: str,
@@ -712,6 +731,8 @@ class SoundsEditor:
         if row is None:
             return {'error': 'Такой записи в игре нет'}
 
+        from src.services.texture_export import free_path
+
         # Один файл или все - у записи их бывает до восьмидесяти
         wanted = ([wave] if wave in row['waves'] else
                   [] if wave else list(row['waves']))
@@ -727,20 +748,23 @@ class SoundsEditor:
                 continue
             # Только имя файла: путь внутри игры сюда переносить незачем, а
             # `..` в нём увёл бы запись мимо папки экспорта
-            target = os.path.join(export_folder, os.path.basename(wave))
+            target = Path(export_folder, os.path.basename(wave))
             try:
-                with open(target, 'wb') as f:
-                    f.write(data)
+                # Скачанное переделывают прямо в этой папке, а имена у разных
+                # записей совпадают: чужое содержимое не затираем
+                if target.is_file() and target.read_bytes() != data:
+                    target = free_path(target.parent, target.stem, target.suffix[1:])
+                target.write_bytes(data)
             except OSError as exc:
                 return {'error': f'Не удалось сохранить: {exc}'}
-            saved.append(target)
+            saved.append(str(target))
         if not saved:
             return {'error': 'Файла этого звука в игре нет'}
         logger.info(f"[звук] сохранено из игры: {len(saved)} в {export_folder}")
         return {'path': saved[0], 'name': os.path.basename(saved[0]),
                 'files': len(saved)}
 
-    def build_sounds(self, filename: str = '') -> Dict[str, Any]:
+    def build_sounds(self, filename: str = '', overwrite: bool = False) -> Dict[str, Any]:
         """Собирает VPK из выбранных звуков
 
         Заменяем ВСЕ файлы записи: у полутора сотен записей их несколько, игра
@@ -761,11 +785,15 @@ class SoundsEditor:
         good, trouble = validate_vpk_filename(name)
         if not good:
             return {'error': trouble}
+        taken = export_names.question(export_folder, name, 'sounds', overwrite)
+        if taken:
+            return taken
         try:
             path = builder.build(by_wave, name, export_folder)
         except Exception as exc:                          # noqa: BLE001
             logger.error(f"[звук] сборка не удалась: {exc}", exc_info=True)
             return {'error': str(exc)}
+        export_names.remember(export_folder, name, 'sounds')
         logger.info(f"[звук] собрано: {path}")
         return {'path': path, 'files': len(by_wave),
                 'sounds': self._picked_total()}

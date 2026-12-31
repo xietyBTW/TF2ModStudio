@@ -122,6 +122,20 @@ def test_garland_is_recognised_by_its_light_materials():
     assert not festive_decor.wears_garland([])
 
 
+def test_undone_baking_takes_the_garland_out_of_the_view():
+    """Отмена «Сделать праздничным» и повтор «Снять гирлянду» оставляли её в
+    кадре, и шаг выглядел несработавшим"""
+    editor, shown = _editor("xmas"), []
+    editor.set_festive = lambda kind, lang: shown.append(kind)
+    editor.kind = "xmas"
+    was = editor.shapes()
+    editor.reshow(was, "ru")
+    assert shown == []
+    editor._host.preview.decor_baked = ""
+    editor.reshow(was, "ru")
+    assert shown == [""]
+
+
 def _mod_editor(materials, kind="weapon"):
     from src.app.decor_editor import DecorEditor
 

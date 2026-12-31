@@ -7,6 +7,7 @@
 
 import * as api from './api.js';
 import { ask } from './ask.js';
+import { askOverwrite } from './overwrite.js';
 import { t } from './i18n.js';
 import { chooseFile } from './util.js';
 import { build as buildPanel, endResult, floating, root, setBusy, setStatus } from './layout.js';
@@ -15,7 +16,10 @@ import { buildParticles } from './particles/index.js';
 import { pcfDiff } from './particles/state.js';
 import { texEdit } from './controls.js';
 import { hatClasses } from './preview.js';
+import { builtFor } from './preview-hats.js';
+import { flushFitSave } from './custom-model.js';
 import { pickClasses } from './classpick.js';
+import { askLongGifs, askLongVtfs } from './long-gifs.js';
 
 // Сборка
 // Что собирать, знает Python: он смотрит, какие текстуры пользователь положил
@@ -57,7 +61,22 @@ function shownInPanel(el) {
 }
 
 export function buildParams({ live = false } = {}) {
-  if (!live && texEdit !== null) return { ...texEdit.global };
+  // Имя, краски и плечи - про весь мод, своих у материала нет
+  const whole = {
+    filename: document.getElementById('out').value,
+    // Краски шапки - не флаг VTF: они решают, как красится материал, поэтому
+    // едут отдельным полем, а не в общем наборе опций
+    hat_paints: document.getElementById('hat-paints').checked,
+    // Изоляция плеч - тоже своё поле: сборка читает его именем
+    // `isolate_shoulders`, а не из набора опций VTF
+    isolate_shoulders: (() => {
+      const box = document.getElementById('shoulders');
+      // Плечи есть только у рук: в других режимах галки нет на экране, и
+      // отмеченная когда-то она уезжала бы в каждую сборку
+      return shownInPanel(box) && box.checked;
+    })(),
+  };
+  if (!live && texEdit !== null) return { ...texEdit.global, ...whole };
 
   // Колонку ищем по data-col, а имя галки берём из data-name: подписи
   // переводятся, а в сборку уходит имя - искать по надписи нельзя
@@ -71,7 +90,7 @@ export function buildParams({ live = false } = {}) {
   return {
     size: [256, 512, 1024, 2048][res < 0 ? 1 : res],
     format: document.getElementById('fmt').value,
-    filename: document.getElementById('out').value,
+    ...whole,
     // Флаги лежат в двух колонках: обычные и особые (их показывает настройка,
     // а скрытые здесь и не читаются - см. `shownInPanel`)
     flags: [...checked('flags'), ...checked('flags-adv')],
@@ -86,17 +105,6 @@ export function buildParams({ live = false } = {}) {
       // Сила рельефа - с самой картой нормалей (ползунок в процентах)
       if (on.normal) on.normal_strength = Number(document.getElementById('normal-strength').value) / 100;
       return on;
-    })(),
-    // Краски шапки - не флаг VTF: они решают, как красится материал, поэтому
-    // едут отдельным полем, а не в общем наборе опций
-    hat_paints: document.getElementById('hat-paints').checked,
-    // Изоляция плеч - тоже своё поле: сборка читает его именем
-    // `isolate_shoulders`, а не из набора опций VTF
-    isolate_shoulders: (() => {
-      const box = document.getElementById('shoulders');
-      // Плечи есть только у рук: в других режимах галки нет на экране, и
-      // отмеченная когда-то она уезжала бы в каждую сборку
-      return shownInPanel(box) && box.checked;
     })(),
     // Сборка подписывает шаги и пишет комментарии в VMT на языке настроек
     lang: api.lang(),
@@ -143,6 +151,7 @@ async function particlesSummary(el) {
   if (res.file) parts.push(res.file);
   const changed = [...pcfDiff.values()].filter((s) => s !== 'same').length;
   if (res.file && pcfDiff.size) parts.push(t(`Изменено систем: ${changed}`));
+  if (res.textures) parts.push(t(`Своих текстур: ${res.textures}`));
   const over = res.ceiling ? res.size - res.ceiling : 0;
   if (res.size && res.ceiling) {
     parts.push(over > 0 ? t(`Больше оригинала на ${kb(over)} КБ`)
@@ -165,12 +174,16 @@ new MutationObserver(updateDockSummary)
 
 // Выбрали предмет или ушли из раздела - сводка про другое
 document.addEventListener('controls:changed', updateDockSummary);
+// Положили или сняли картинку: у гифки в размер идёт каждый кадр
+document.addEventListener('album:changed', updateDockSummary);
 // Любая правка параметров меняет то, что соберётся
 document.querySelector('.build__grid').addEventListener('change', updateDockSummary);
 document.getElementById('out').addEventListener('input', updateDockSummary);
 // Изменилось, что соберётся, - итог прошлой сборки больше не нужен
 document.querySelector('.build__grid').addEventListener('change', endResult);
 document.getElementById('out').addEventListener('input', endResult);
+document.addEventListener('texture:set', endResult);
+document.addEventListener('parts:changed', endResult);
 updateDockSummary();
 
 const buildBtn = document.getElementById('buildvpk');
@@ -203,16 +216,23 @@ async function startBuild() {
   const heard = dockFx.heard();
   const hatClassesPicked = await askHatClasses();
   if (!hatClassesPicked) return;
+  await flushFitSave();
   // Классы мультиклассовой шапки: пусто - значит все (и не шапка)
   let params = { ...buildParams(), hat_classes: hatClassesPicked };
-  let res = await api.build(params);
+  let res = await askOverwrite((overwrite) => {
+    params = { ...params, overwrite };
+    return api.build(params);
+  });
+  if (!res) return;
   // Ни своей текстуры, ни другой правки (VMT, карты, модель…): мод вышел бы
   // игровым. Не запрещаем - иногда это и нужно (проверить путь, сброс), -
   // но спрашиваем, чтобы пустой мод не собрался по ошибке
   if (res.confirm_empty) {
     const go = await ask({
       title: 'Изменений нет',
-      text: 'Ни своих текстур, ни правок материала или модели. Мод соберётся с игровыми текстурами и материалами - в игре предмет будет выглядеть как обычно.',
+      text: res.confirm_empty === 'mod'
+        ? 'Вы ничего не поменяли. Соберётся копия открытого мода.'
+        : 'Ни своих текстур, ни правок материала или модели. Мод соберётся с игровыми текстурами и материалами - в игре предмет будет выглядеть как обычно.',
       ok: 'Всё равно собрать',
     });
     if (!go) return;
@@ -222,7 +242,17 @@ async function startBuild() {
   if (res.confirm_tint) {
     const tintMode = await askTint(res.confirm_tint);
     if (!tintMode) return;
-    res = await api.build({ ...params, tint_mode: tintMode });
+    params = { ...params, tint_mode: tintMode };
+    res = await api.build(params);
+  }
+  if (res.confirm_vtfs) {
+    if (!await askLongVtfs(res.confirm_vtfs)) return;
+    params = { ...params, keep_vtfs: true };
+    res = await api.build(params);
+  }
+  if (res.confirm_gifs) {
+    if (!await askLongGifs(res.confirm_gifs, 'Исправить и собрать')) return;
+    res = await api.build({ ...params, fit_gifs: true });
   }
   if (res.error) { setStatus(res.error, false); return; }
   // Параметры уже не нужны, а ход сборки и кадр нужны: плавающая панель
@@ -237,19 +267,6 @@ async function startBuild() {
 }
 
 /**
- * Вопрос перед сборкой: игра перекрасит предмет по альфе текстуры
- *
- * У части оружия и двух третей шапок цвет лежит в VMT и ложится туда, где
- * альфа текстуры белая. Своя картинка без альфы - это белая альфа ВЕЗДЕ, и
- * в игре предмет целиком становится цвета краски, хотя превью показывает
- * картинку как есть. Ответ «как на картинке» - первым: это то, что человек
- * видел, собирая мод.
- */
-//: Прошлый ответ «для каких классов»: следующая сборка той же шапки
-//: предлагает его же, а не снова все девять
-let lastHatClasses = [];
-
-/**
  * Для каких классов собрать мультиклассовую шапку
  *
  * У каждого класса своя модель, и мод под все девять весит вдевятеро.
@@ -259,14 +276,23 @@ let lastHatClasses = [];
 async function askHatClasses() {
   const classes = hatClasses();
   if (!classes.length) return [];
-  const kept = classes.filter((c) => lastHatClasses.includes(c));
+  const kept = classes.filter((c) => builtFor.classes.includes(c));
   const picked = await pickClasses({ classes, chosen: kept.length ? kept : classes });
   if (!picked || !picked.length) return null;
-  lastHatClasses = picked;
+  builtFor.classes = picked;
   // Порядок каталога, а не щелчков: первый выбранный - основная модель сборки
   return classes.filter((c) => picked.includes(c));
 }
 
+/**
+ * Вопрос перед сборкой: игра перекрасит предмет по альфе текстуры
+ *
+ * У части оружия и двух третей шапок цвет лежит в VMT и ложится туда, где
+ * альфа текстуры белая. Своя картинка без альфы - это белая альфа ВЕЗДЕ, и
+ * в игре предмет целиком становится цвета краски, хотя превью показывает
+ * картинку как есть. Ответ «как на картинке» - первым: это то, что человек
+ * видел, собирая мод.
+ */
 async function askTint(info) {
   const answer = await ask({
     title: t('Игра перекрасит предмет в {}').replace('{}', info.color),

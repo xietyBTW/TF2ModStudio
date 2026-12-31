@@ -14,14 +14,16 @@ import * as api from './api.js';
 import { t } from './i18n.js';
 import { sayError, withViewer } from './stage.js';
 import { modeControls } from './controls.js';
-import { work } from './layout.js';
+import { showHalves, work } from './layout.js';
 import { closeParts } from './parts.js';
 import { hintParts } from './parts-state.js';
 import { staggerIn, still } from './motion.js';
 import { dropCovers } from './catalog-cover.js';
 import { PENDANTS, thumb, openPicker, closePicker, pickerOpen } from './charms-pick.js';
-import { showTextures, putTexture } from './charms-textures.js';
+import { showTextures } from './charms-textures.js';
+import { applyView } from './preview.js';
 import { act, panelRow } from './panel-row.js';
+import { typing } from './util.js';
 import { loadPaints, paintCans, paintOf, paintsNow } from './paint-cans.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +36,7 @@ const dock = $('charmtools');
 
 //: Юнит Source в масштабе персонажей - 1,905 см (developer.valvesoftware.com, Dimensions)
 const CM = 1.905;
-const HANGERS = { chain: 'Цепочка', cord: 'Шнурок', ring: 'Кольцо', none: 'Без подвеса' };
+export const HANGERS = { chain: 'Цепочка', cord: 'Шнурок', ring: 'Кольцо', none: 'Без подвеса' };
 const cm = (v) => t('{} см').replace('{}', (v * CM).toFixed(1));
 const percent = (v) => String(Math.round(v * 100));
 //: Как показывать число ручки
@@ -55,6 +57,9 @@ let picking = null;          // null, 'add' или 'move'
 let raw = null;              // последний собранный Rig, с подсказками проверки
 let scene = null;            // он же с картинками показанной команды
 let blue = false;            // в кадре синяя команда
+let cards = {};              // {карточка: [номер брелка, название]}
+let pictures = {};           // {карточка: своя картинка показанной команды}
+let uploaded = [];           // карточки, у которых есть что снять
 let chosen = {};             // поля подвески для нового брелка
 let tool = 'translate';      // инструмент гизмо на подвеске
 let near = false;            // камера стоит у брелка
@@ -104,13 +109,22 @@ export function bindCharmsViewer(w) {
 
 /** «Брелки» - только у оружия в руках, когда модель в кадре */
 export function showCharmsButton(st) {
+  showLooks(st);
   const can = Boolean(modeControls.charms && st.can_split && st.can_bake_festive);
   button.hidden = !can;
   if (!can) setOpen(false);
-  if (st.team && blue !== (st.team.toUpperCase() === 'BLU')) {
-    blue = !blue;
-    if (charmsHaveTeams()) dress();
-  }
+}
+
+/** Команда и свои картинки карточек: на брелок в кадре и в панель */
+function showLooks(st) {
+  const next = [st.team ? st.team.toUpperCase() === 'BLU' : blue, st.charm_cards || {}, st.charm_textures || {},
+    (st.uploaded_cards || []).filter((c) => c in (st.charm_cards || {}))];
+  if (JSON.stringify(next) === JSON.stringify([blue, cards, pictures, uploaded])) return;
+  [blue, cards, pictures, uploaded] = next;
+  if (!raw || !raw.materials) return;
+  scene = withTextures(raw);
+  withViewer((w) => w.setCharmLooks && w.setCharmLooks(scene.materials));
+  if (!panel.hidden) render(list);
 }
 
 /** Новый брелок - как выбранный (подвес, цвета, физика), подвеска - выбранная на экране */
@@ -195,11 +209,11 @@ async function ghost(fields) {
   withViewer((w) => w.setCharmGhost && w.setCharmGhost(withTextures(res.scene)));
 }
 
-/** Картинки подвесок-моделей - адресами для вьювера */
+/** Картинки карточек - адресами для вьювера */
 function withTextures(sc) {
   if (!sc || !sc.materials) return sc;
   const materials = Object.entries(sc.materials).map(([name, m]) => {
-    const file = (blue && m.blue) || m.texture;
+    const file = pictures[name] || (blue && m.blue) || m.texture;
     return [name, file ? { ...m, texture: api.fileUrl(file) } : m];
   });
   return { ...sc, materials: Object.fromEntries(materials) };
@@ -212,8 +226,7 @@ function setOpen(on) {
     if (!$('fitpanel').hidden) $('fit-done').click();
     if (!$('warpaintpanel').hidden) $('warpaintpanel').querySelector('.wpanel__close').click();
     closeParts();
-    // Панель стоит на месте альбома, а модель должна быть видна рядом
-    if (work.dataset.view !== 'both') document.querySelector('.modes [data-view="both"]')?.click();
+    showHalves();
   }
   panel.hidden = !open;
   panel.parentElement.classList.toggle('is-charms', open);
@@ -262,11 +275,14 @@ function render(charms, fresh = false) {
     props.classList.add('is-new');
   }
   const model = c.pendant === 'model';
-  // Цветом красятся фигуры и материалы моделей без картинки
-  const looks = ((partOf(sel) || {}).meshes || []).map((m) => ((scene || {}).materials || {})[m.material] || {});
-  const plain = !model || looks.some((m) => !m.texture);
-  const kinds = [model ? 'model' : '', plain ? 'color' : '', c.hanger === 'none' ? '' : 'hanger',
-    looks.some((m) => m.paintable) ? 'paint' : ''];
+  const looks = Object.fromEntries(Object.entries((scene || {}).materials || {})
+    .filter(([card]) => cards[card] && cards[card][0] === sel));
+  const pendant = ((partOf(sel) || {}).meshes || []).map((m) => m.material);
+  // Цветом красится то, у чего нет картинки
+  const plain = (card) => looks[card] && looks[card].finish !== 'model' && !uploaded.includes(card);
+  const kinds = [model ? 'model' : '', pendant.some(plain) ? 'color' : '', c.hanger === 'none' ? '' : 'hanger',
+    Object.keys(looks).some((card) => !pendant.includes(card) && plain(card)) ? 'hangercolor' : '',
+    pendant.some((card) => (looks[card] || {}).paintable) ? 'paint' : ''];
   props.querySelectorAll('[data-for]').forEach((el) => { el.hidden = !kinds.includes(el.dataset.for); });
   props.querySelectorAll('[data-field]').forEach((el) => {
     const v = c[el.dataset.field];
@@ -276,7 +292,7 @@ function render(charms, fresh = false) {
   });
   mark($('charms-swing'), Object.keys(SWING).find((k) => sameSwing(c, SWING[k])));
   if (kinds.includes('paint')) showPaints(c);
-  showTextures(c, partOf(sel), (scene || {}).materials, (material, file) => texture(sel, material, file));
+  showTextures(looks, uploaded, texture);
   showNotes();
 }
 
@@ -352,8 +368,12 @@ function duplicate(i) {
   setPicking('add');
 }
 
-async function texture(index, material, file) {
-  try { await apply(putTexture(index, material, file)); } catch (e) { sayError(String(e.message || e)); }
+/** Файл картинки - на карточку брелка, null - вернуть родную */
+async function texture(card, file) {
+  try {
+    const res = await api.setTexture(card, file ? await api.upload(file) : null);
+    if (res.error) sayError(res.error); else applyView(res);
+  } catch (e) { sayError(String(e.message || e)); }
 }
 
 function showValue(el) {
@@ -433,8 +453,7 @@ function onKey(code) {
 }
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '') && e.target.type !== 'range';
-  if (typing && e.code !== 'Escape') return;
+  if (typing(e.target) && e.code !== 'Escape') return;
   if (onKey(e.code)) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 // Части и подгонка ловят мышь в кадре по-своему: открылись они - выбор точки гаснет

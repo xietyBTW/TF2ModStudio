@@ -44,27 +44,27 @@ def set_attr(
     if attr_name not in el:
         return False
 
-    # Пересоздаём атрибут с ИСХОДНЫМ именем (ключи srctools casefold-ятся,
-    # а в файле имя должно остаться как было) и исходным типом
+    # Кладём под именем из файла: srctools пишет в файл имя ключа, а игра
+    # читает параметры с учётом регистра
     orig_name = el[attr_name].name
     vt = el[attr_name].type
     try:
         if vt is ValueType.COLOR:
             r, g, b, a = [max(0, min(255, int(x))) for x in value]
-            el[attr_name] = Attribute.color(orig_name, r, g, b, a)
+            el[orig_name] = Attribute.color(orig_name, r, g, b, a)
         elif vt is ValueType.VEC3:
             x, y, z = [float(v) for v in value]
-            el[attr_name] = Attribute.vec3(orig_name, x, y, z)
+            el[orig_name] = Attribute.vec3(orig_name, x, y, z)
         elif vt is ValueType.BOOL:
-            el[attr_name] = Attribute.bool(orig_name, bool(value))
+            el[orig_name] = Attribute.bool(orig_name, bool(value))
         elif vt is ValueType.INTEGER:
-            el[attr_name] = Attribute.int(orig_name, int(value))
+            el[orig_name] = Attribute.int(orig_name, int(value))
         elif vt is ValueType.TIME:
-            el[attr_name] = Attribute.time(orig_name, float(value))
+            el[orig_name] = Attribute.time(orig_name, float(value))
         elif vt is ValueType.FLOAT:
-            el[attr_name] = Attribute.float(orig_name, float(value))
+            el[orig_name] = Attribute.float(orig_name, float(value))
         elif vt is ValueType.STRING:
-            el[attr_name] = Attribute.string(orig_name, str(value))
+            el[orig_name] = Attribute.string(orig_name, str(value))
         else:
             return False
     except (TypeError, ValueError) as exc:

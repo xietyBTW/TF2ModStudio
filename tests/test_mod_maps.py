@@ -101,6 +101,22 @@ class RemoveMapTests(unittest.TestCase):
         self.assertIn('phongexp', found)
 
 
+    def test_glow_and_reflection_leave_with_their_mask(self):
+        """Без маски $selfillum и $envmap легли бы на всю модель"""
+        text = VMT.replace('//\t"$selfillummask"', '\t"$selfillum" "1"\n\t"$selfillummask"').replace(
+            '\t"$envmap"', '\t"$bumpmap" "models/w/m9_n"\n\t"$normalmapalphaenvmapmask" "1"\n\t"$envmap"')
+        self.assertEqual(detect_maps(text)['envmapmask'], {'mod': True, 'texture': 'models/w/m9_n', 'alpha': True})
+        with tempfile.TemporaryDirectory() as tmp:
+            vmt = Path(tmp) / 'm9.vmt'
+            vmt.write_text(text, encoding='utf-8')
+            for map_id in ('selfillum', 'envmapmask'):
+                self.assertTrue(VMTService.remove_material_map(str(vmt), map_id))
+            left = vmt.read_text(encoding='utf-8')
+        for key in ('"$selfillum"', '"$selfillummask"', '"$envmap"'):
+            self.assertNotIn(key, left)
+        self.assertIn('"$bumpmap"', left)
+
+
 class ModBuildMapsTests(unittest.TestCase):
     """Сборка мода: запись карт против карт, что уже стоят в VMT"""
 

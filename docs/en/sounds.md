@@ -11,7 +11,7 @@ The game doesn't play a sound by file name. Its code asks for an *entry* such as
 That's why the list in this section is a list of entries, not files. Each row is one entry: its name, the event it belongs to, the item or speaker, and the files it plays. Two details follow from this:
 
 - **An entry can have several files.** The game picks one at random so the sound doesn't get repetitive. Replacing the entry replaces all of them, otherwise you'd hear your sound only part of the time. You can also replace them one by one.
-- **A file can belong to several entries.** The bat's miss sound, for instance, is shared by many melee weapons. Replacing the file changes it everywhere, and the row says so: **shared by N**, with the other entries listed when you expand the row.
+- **A file can belong to several entries.** The bat's miss sound, for instance, is shared by many melee weapons. Replacing the file changes it everywhere, and the row says so: **shared by N** entries, listed when you expand the row.
 
 Voice lines with numbered takes (`Scout.Go01` to `Scout.Go08`) are folded into one row, so the list stays readable.
 
@@ -49,7 +49,7 @@ Click **Own file** on a row and choose an audio file, or drop the file onto the 
 
 A replaced row is marked **Replaced**, or **Partly** if only some of its files are yours. **Remove** takes your file off.
 
-**Save** puts the game's original into the export folder, which is handy when you want to edit it instead of starting from scratch. For an entry with several files, all of them are saved.
+**Save** puts the game's original into the export folder, which is handy when you want to edit it instead of starting from scratch. For an entry with several files, all of them are saved. A file with the same name that you have already edited is kept: the new one gets a number at the end.
 
 ### Formats the game accepts
 
@@ -60,13 +60,13 @@ The engine picks the decoder by the file extension written in the entry, not by 
 | `.wav` | Almost any audio file. The app converts it to a mono 16-bit WAV at 44,100 Hz before storing it. |
 | `.mp3` (most voice lines) | Only a real MP3 file. The app can't encode MP3, so convert the file yourself first. |
 
-The app also checks ready WAV files: the game plays only 16-bit sound at 11,025, 22,050 or 44,100 Hz. If a file doesn't fit, the message under the list explains why.
+The app also checks ready WAV files: the game plays only 16-bit sound at 11,025, 22,050 or 44,100 Hz. If a file doesn't fit, the message above the player explains why.
 
 When an entry mixes formats, your file goes only onto the files of the matching format, and the message says how many stayed as they are.
 
 ## Building the sound mod
 
-The footer counts your files (**Your files: N**). **Clear all** removes every replacement at once. Type a name in the **VPK name** field (`sounds_mod` by default) and press **Build VPK**. All replaced sounds go into one mod in the export folder.
+The footer counts your files (**Your files: N**). **Clear all** removes every replacement at once, after asking you to confirm. The app keeps its own copies of the files you picked, so replacements are still there after a restart. Type a name in the **VPK name** field (`sounds_mod` by default) and press **Build VPK**. All replaced sounds go into one mod in the export folder.
 
 Install it like any other mod: put the `.vpk` into `tf/custom` and restart the game.
 

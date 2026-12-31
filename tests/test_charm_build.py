@@ -1,6 +1,7 @@
 """Брелок от описания до QC и SMD оружия, без studiomdl"""
 
 import re
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -33,7 +34,8 @@ def test_charm_round_trips_and_clamps_garbage():
     assert charm.hanger == "cord" and charm.length == model.LENGTH_RANGE[1]
     assert charm.pendant == "cube" and charm.hanger_color == "#b8b8b8" and charm.weight == 0
     assert model.from_dict(charm.to_dict()) == charm
-    assert model.load_all([{"anchor": [1]}, "x", charm.to_dict()]) == [charm]
+    (kept,) = model.load_all([{"anchor": [1]}, "x", charm.to_dict()])
+    assert kept == replace(charm, id=kept.id) and kept.id
 
 
 def test_chain_mesh_uses_the_hanger_pitch():
@@ -51,14 +53,14 @@ def test_hang_rotation_points_down_and_keeps_up_away_from_every_frame():
 
 
 def test_rig_hangs_bones_down_from_the_anchor():
-    charm = model.Charm(anchor=(1.0, 2.0, 3.0), hanger="cord", length=6.0)
+    charm = model.Charm(anchor=(1.0, 2.0, 3.0), hanger="cord", length=6.0, id="00000a")
     built = rig.build([charm], [rig.Mount("blade", pose.hang_rotation(pose.WORLD_DOWN))])
     assert [b.parent for b in built.bones] == ["blade"] + [b.name for b in built.bones[:-1]]
     assert built.bones[0].world[:3, 3] == pytest.approx([1, 2, 3])
     assert built.bones[-1].world[2, 3] < 3 - 4      # ниже точки по мировой Z
     assert [name for name, _j in built.jiggles] == [b.name for b in built.bones]
-    assert set(built.materials) == {rig.material_name("cord", "#b8b8b8"),
-                                    rig.material_name("metal", "#d8a848")}
+    assert built.materials == {"tf2sg_charm_00000a_hanger": ("cord", "#b8b8b8"),
+                               "tf2sg_charm_00000a_cube": ("metal", "#d8a848")}
 
 
 def test_ring_holds_a_dangling_pendant():
@@ -76,21 +78,25 @@ def test_bake_writes_bones_triangles_and_jigglebones(tmp_path, monkeypatch):
                   '$cdmaterials "console\\models\\weapons\\c_items\\"\n', encoding="utf-8")
     monkeypatch.setattr(pose, "fp_downs", lambda *a: None)
     ctx = SimpleNamespace(vpkroot_dir=tmp_path / "root")
-    charms = [model.Charm(anchor=(0.0, 8.5, 0.0), hanger="chain", length=2.0).to_dict()]
+    charm = model.Charm(anchor=(0.0, 8.5, 0.0), hanger="chain", length=2.0, id="00000a")
+    weapon = '"VertexLitGeneric"\n{\n\t"$baseTexture" "models/knife"\n\t"$phongexponent" "77"\n}\n'
+    monkeypatch.setattr(build.look, "weapon_texts", lambda *a: (weapon, weapon))
+    request = SimpleNamespace(charms=[charm.to_dict()], tf2_root_dir="", mode="", side_cards=None, charms_like="")
 
-    assert build.bake(ctx, charms, str(qc), "c_knife", tf2_root="", misc_vpk="",
-                      bypass_prefix="console") == 1
+    assert build.bake(ctx, request, str(qc), "c_knife", misc_vpk="", bypass_prefix="console")
 
     text = smd.read_text(encoding="utf-8")
     # Ближайшая к точке вершина - у клинка: брелок держится за его кость
     assert re.search(r'\s2 "tf2sg_charm0_0" 1\n', text)
-    assert "tf2sg_charm_metal_b8b8b8" in text and text.rstrip().endswith("end")
+    assert charm.hanger_card in text and text.rstrip().endswith("end")
     qc_text = qc.read_text(encoding="utf-8")
     assert qc_text.count("$jigglebone") == len(hangers.plan("chain", 2.0, 0.45))
     assert '$definebone "tf2sg_charm0_0" "blade"' in qc_text
     assert re.search(r'\$cdmaterials "console\\models\\tf2sg_charms\\?"', qc_text)
     vmt = ctx.vpkroot_dir / "materials" / "console" / "models" / "tf2sg_charms"
-    assert (vmt / "tf2sg_charm_metal_d8a848.vmt").read_text().count("$color2") == 1
+    look = (vmt / f"{charm.pendant_card()}.vmt").read_text(encoding="utf-8")
+    assert '"77"' in look and f"console/models/tf2sg_charms/{charm.pendant_card()}" in look
+    assert (vmt / f"{charm.pendant_card()}.vtf").is_file()
 
 
 def test_point_picked_on_the_idle_pose_hangs_from_the_moved_bone(tmp_path, monkeypatch):

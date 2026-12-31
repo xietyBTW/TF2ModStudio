@@ -114,9 +114,10 @@ def test_bones_reach_the_mesh_and_the_qc(tmp_path):
     turn = twist.Twist(_bones(np.linspace(0, _TURN, 60)), body.joints)
     body.links = [_shared(x) for x in body.position[:, 0]]
     turn.join(body)
-    arms.write(body, np.ones(len(body.material), bool), [])
-    twist.describe(turn.bones, str(qc), body.path)
-    again = arms.read(body.path)
+    path = str(tmp_path / "arm.smd")
+    arms.write(body, path, np.ones(len(body.material), bool), [])
+    twist.describe(turn.bones, str(qc), path)
+    again = arms.read(path)
     names = {j.name: j for j in again.joints.values()}
     for bone in turn.bones:
         assert names[bone.name].world == pytest.approx(names["bip_hand_l"].world, abs=1e-4)

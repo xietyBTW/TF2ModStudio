@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import io
 from functools import lru_cache
-from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from src.services.arm_bare.looks import own
+from src.services.arm_bare.looks.strokes import Point, Strokes, star, turned
 
-Point = Tuple[float, float]
 Color = Tuple[int, int, int]
 
 SPAN = 2.2                              # от середины до края клетки
@@ -26,40 +26,15 @@ _GREY, _BONE, _DARK = (134, 138, 146), (228, 216, 192), (66, 66, 76)
 _WIDE = 0.11
 
 
-class Pen:
+class Pen(Strokes):
     def __init__(self, high: float = 2 * SPAN) -> None:
-        self.image = Image.new("RGBA", (round(2 * SPAN * _FINE), round(high * _FINE)))
-        self._draw = ImageDraw.Draw(self.image)
-        self._high = high
-
-    def _at(self, points: Iterable[Point]) -> List[Point]:
-        return [((x + SPAN) * _FINE, (y + self._high / 2) * _FINE) for x, y in points]
-
-    def line(self, points: Sequence[Point], wide: float = _WIDE, color: Color = _INK) -> None:
-        dots = self._at(points)
-        self._draw.line(dots, (*color, 255), max(round(wide * _FINE), 1), "curve")
-        for x, y in (dots[0], dots[-1]):
-            self._disc(x, y, wide * _FINE / 2, color)
-
-    def taper(self, points: Sequence[Point], start: float, end: float, color: Color = _INK) -> None:
-        """Черта, которая сходит на нет"""
-        dots = self._at(points)
-        for (x, y), wide in zip(dots, np.linspace(start, end, len(dots))):
-            self._disc(x, y, wide * _FINE / 2, color)
+        super().__init__("RGBA", SPAN, 2 * SPAN, high, _FINE, _INK)
 
     def shape(self, points: Sequence[Point], color: Optional[Color], wide: float = _WIDE) -> None:
         """Пятно с обводкой. Без цвета внутри видна кожа"""
-        dots = self._at(points)
-        self._draw.polygon(dots, (*color, 255) if color else (0, 0, 0, 0))
+        super().shape(points, color or (0, 0, 0, 0))
         if wide:
             self.line([*points, points[0], points[1]], wide)
-
-    def dot(self, at: Point, radius: float, color: Color = _INK) -> None:
-        (x, y), = self._at([at])
-        self._disc(x, y, radius * _FINE, color)
-
-    def _disc(self, x: float, y: float, size: float, color: Color) -> None:
-        self._draw.ellipse((x - size, y - size, x + size, y + size), (*color, 255))
 
 
 class Sketch(NamedTuple):
@@ -83,20 +58,9 @@ def _smooth(points: Sequence[Point], closed: bool = True) -> List[Point]:
     return list(map(tuple, np.concatenate(out if closed else [*out, p[-1:]]).tolist()))
 
 
-def _moved(points: Iterable[Point], at: Point = (0, 0), degrees: float = 0.0, size: float = 1.0) -> List[Point]:
-    c, s = np.cos(np.radians(degrees)) * size, np.sin(np.radians(degrees)) * size
-    return [(at[0] + x * c - y * s, at[1] + x * s + y * c) for x, y in points]
-
-
 def _both(half: Sequence[Point]) -> List[Point]:
     """Контур по правой половине, сверху вниз"""
     return [*half, *((-x, y) for x, y in reversed(half))]
-
-
-def _star(at: Point, size: float, rays: int = 5, deep: float = 0.42) -> List[Point]:
-    turn = np.radians(np.arange(2 * rays) * 180 / rays - 90)
-    far = np.where(np.arange(2 * rays) % 2, deep, 1.0) * size
-    return list(zip((at[0] + far * np.cos(turn)).tolist(), (at[1] + far * np.sin(turn)).tolist()))
 
 
 def _anchor(p: Pen) -> None:
@@ -115,11 +79,11 @@ def _bones(p: Pen, at: Point, long: float) -> None:
     for turn in (28, 152):
         for end in (-1, 1):
             for side in (-1, 1):
-                p.shape(_round(_moved([(end * long, side * 0.18)], at, turn)[0], 0.24), _BONE)
-        p.shape(_moved([(-long, -0.15), (long, -0.15), (long, 0.15), (-long, 0.15)], at, turn), _BONE)
+                p.shape(_round(turned([(end * long, side * 0.18)], at, turn)[0], 0.24), _BONE)
+        p.shape(turned([(-long, -0.15), (long, -0.15), (long, 0.15), (-long, 0.15)], at, turn), _BONE)
         for end in (-1, 1):
             for side in (-1, 1):
-                p.dot(_moved([(end * long, side * 0.17)], at, turn)[0], 0.17, _BONE)
+                p.dot(turned([(end * long, side * 0.17)], at, turn)[0], 0.17, _BONE)
 
 
 def _skull(p: Pen) -> None:
@@ -138,12 +102,12 @@ def _skull(p: Pen) -> None:
 def _rose(p: Pen) -> None:
     for side, turn in ((1, 28), (-1, 152), (1, 62)):
         leaf = _smooth([(0.0, 0.0), (0.55, -0.34), (1.15, 0.0), (0.55, 0.34)])
-        p.shape(_moved(leaf, (0.55 * side, 0.85), turn), _GREEN)
-        p.line(_moved([(0.12, 0), (0.92, 0)], (0.55 * side, 0.85), turn), 0.06)
+        p.shape(turned(leaf, (0.55 * side, 0.85), turn), _GREEN)
+        p.line(turned([(0.12, 0), (0.92, 0)], (0.55 * side, 0.85), turn), 0.06)
     for turn in range(-90, 270, 72):
-        p.shape(_moved(_smooth([(0.35, -0.72), (1.02, -0.80), (1.42, 0.0), (1.02, 0.80), (0.35, 0.72)]), (0, -0.20), turn), _RED)
+        p.shape(turned(_smooth([(0.35, -0.72), (1.02, -0.80), (1.42, 0.0), (1.02, 0.80), (0.35, 0.72)]), (0, -0.20), turn), _RED)
     for turn in range(-54, 306, 90):
-        p.shape(_moved(_smooth([(0.10, -0.50), (0.68, -0.52), (0.92, 0.0), (0.68, 0.52), (0.10, 0.50)]), (0, -0.20), turn), _RED, 0.09)
+        p.shape(turned(_smooth([(0.10, -0.50), (0.68, -0.52), (0.92, 0.0), (0.68, 0.52), (0.10, 0.50)]), (0, -0.20), turn), _RED, 0.09)
     p.shape(_round((0, -0.20), 0.52), _RED, 0.09)
     way = np.linspace(0, 3.4 * np.pi, 80)
     p.line([(0.42 * (1 - a / 12) * np.cos(a), -0.20 + 0.42 * (1 - a / 12) * np.sin(a)) for a in way], 0.08)
@@ -188,15 +152,16 @@ def _dagger(p: Pen) -> None:
     p.shape(_round((0, -1.82), 0.24), _GOLD)
     snake = _smooth([(0.62, 1.62), (0.05, 1.42), (-0.55, 1.02), (0.0, 0.62), (0.55, 0.22), (0.0, -0.16), (-0.92, -0.10), (-1.15, -0.72), (-0.82, -1.32)], False)
     for first, last in ((0, 30), (42, 58), (70, len(snake))):
-        p.taper(snake[first:last], 0.22 + 0.28 * first / len(snake), 0.22 + 0.28 * last / len(snake))
-        p.taper(snake[first:last], 0.06 + 0.28 * first / len(snake), 0.06 + 0.28 * last / len(snake), _GREEN)
-    p.shape(_moved(_smooth([(0.0, -0.45), (0.26, -0.10), (0.16, 0.28), (-0.16, 0.28), (-0.26, -0.10)]), (-0.72, -1.52), 28), _GREEN)
+        wide = 0.28 / len(snake) * np.linspace(first, last, last - first)
+        p.taper(snake[first:last], 0.22 + wide)
+        p.taper(snake[first:last], 0.06 + wide, _GREEN)
+    p.shape(turned(_smooth([(0.0, -0.45), (0.26, -0.10), (0.16, 0.28), (-0.16, 0.28), (-0.26, -0.10)]), (-0.72, -1.52), 28), _GREEN)
     p.dot((-0.66, -1.58), 0.05)
     p.line([(-0.52, -1.90), (-0.40, -2.12)], 0.05, _RED)
 
 
 def _nautical(p: Pen) -> None:
-    rim = _star((0, 0.10), 1.92, 5, 0.42)
+    rim = star((0, 0.10), 1.92)
     for n in range(10):
         p.shape([(0, 0.10), rim[n], rim[(n + 1) % 10]], _RED if n % 2 else _DARK, 0.07)
     p.line([*rim, rim[0], rim[1]], 0.12)
@@ -232,7 +197,7 @@ def _snake(p: Pen) -> None:
     head = (x[-1], y[-1])
     p.line([(head[0] - 0.05, head[1] - 0.45), (head[0] - 0.10, head[1] - 0.72), (head[0] - 0.28, head[1] - 0.86)], 0.06, _RED)
     p.line([(head[0] - 0.10, head[1] - 0.72), (head[0] + 0.08, head[1] - 0.88)], 0.06, _RED)
-    p.shape(_moved(_smooth([(0.0, -0.52), (0.34, -0.12), (0.22, 0.30), (-0.22, 0.30), (-0.34, -0.12)]), head, -6), _GREEN)
+    p.shape(turned(_smooth([(0.0, -0.52), (0.34, -0.12), (0.22, 0.30), (-0.22, 0.30), (-0.34, -0.12)]), head, -6), _GREEN)
     for side in (-1, 1):
         p.dot((head[0] + side * 0.15, head[1] - 0.10), 0.06, _GOLD)
 
@@ -266,9 +231,8 @@ def _wire(p: Pen, y: float) -> None:
     t = np.linspace(0, 2 * np.pi, 60)
     for side in (-1, 1):
         p.line(list(zip((side * 0.13 * np.sin(t)).tolist(), (y - _WIRE / 2 + t / (2 * np.pi) * _WIRE).tolist())), 0.10)
-    for way in (-1, 1):
-        p.taper([(a * way * 0.62, y + a * 0.34) for a in np.linspace(0, 1, 30)], 0.12, 0.03)
-        p.taper([(a * way * 0.62, y - a * 0.34) for a in np.linspace(0, 1, 30)], 0.12, 0.03)
+    for across, down in ((-0.62, 0.34), (-0.62, -0.34), (0.62, 0.34), (0.62, -0.34)):
+        p.taper([(a * across, y + a * down) for a in np.linspace(0, 1, 30)], np.linspace(0.12, 0.03, 30))
     p.line([(-0.24, y - 0.05), (0.24, y - 0.05)], 0.09)
     p.line([(-0.24, y + 0.05), (0.24, y + 0.05)], 0.09)
 

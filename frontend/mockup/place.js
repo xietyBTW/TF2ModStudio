@@ -455,6 +455,8 @@ export async function askLayers(shape, selected = -1, add = null) {
     });
     byShift(shiftX, 0);
     byShift(shiftY, 1);
+    // Пустое и слишком большое число не применяются: поле показывает то, что на холсте
+    [wide, tall, angle, shiftX, shiftY].forEach((field) => on(field, 'change', syncNumbers));
     on(bare, 'click', () => {
       state.bare = !state.bare;
       press(bare, state.bare);

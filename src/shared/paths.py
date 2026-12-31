@@ -82,17 +82,17 @@ def ensure_data_dir() -> Path:
     return path
 
 
-def export_dir() -> Path:
+def export_dir(chosen: str = '') -> Path:
     """
     Куда класть результат: собранные моды, извлечённое, справочники
 
     Папка из настроек, относительная (по умолчанию «export») считается от
     папки данных, а не от текущей папки процесса: иначе мод уходил бы куда
-    угодно, смотря как запустили приложение
+    угодно, смотря как запустили приложение. `chosen` - ещё не сохранённая
     """
     from src.config.app_config import AppConfig
 
-    folder = Path(AppConfig.get("export_folder") or "export")
+    folder = Path(chosen or AppConfig.get("export_folder") or "export")
     return folder if folder.is_absolute() else data_dir() / folder
 
 

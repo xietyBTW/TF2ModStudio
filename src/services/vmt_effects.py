@@ -226,11 +226,11 @@ def _key_re(key: str) -> "re.Pattern[str]":
 
 
 def _value(text: str, key: str) -> Optional[str]:
-    """Значение ключа без кавычек и комментария, последний одноимённый"""
+    """Значение ключа без кавычек и комментария, первый одноимённый"""
     found = _key_re(key).findall(text)
     if not found:
         return None
-    raw = re.sub(r'\s*//.*$', '', found[-1][1]).strip()
+    raw = re.sub(r'\s*//.*$', '', found[0][1]).strip()
     return raw[1:-1] if len(raw) >= 2 and raw[0] == raw[-1] == '"' else raw
 
 
@@ -383,6 +383,7 @@ def apply(key: str, vals: Dict[str, object], text: str,
 #: Свои метки: повторная настройка одного эффекта не трогает прокси другого
 _SHEEN_MARK = "// tf2sg sheen"
 _CRIT_MARK = "// tf2sg crit"
+_GHOST_MARK = "// tf2sg shell"
 #: Крит у игры - [80 8 5] и [5 20 80]: такой силы и наш цвет
 _CRIT_SCALE = 80.0
 #: Кадров в маске Valve effects/animatedsheen/animatedsheen0 и скорость, с
@@ -722,14 +723,14 @@ def _ghost(vals: Dict[str, object], text: str, game: str = '') -> str:
     else:
         base = WHITE
     glow = _fmt_vec(c * bright for c in rgb)
-    proxies = _proxy("invis", [])
+    proxies = _proxy("invis", [], _GHOST_MARK)
     if vals.get("color_mode") == "rainbow":
         # Контур и отражение одного цвета: радуга на самосвет, отражение -
         # его копия (Equals копирует и вектор: CEqualsProxy, mathproxy.cpp)
         glow = _fmt_vec((bright, bright, bright))
-        proxies += (_rainbow("$selfillumtint", _num(vals.get("speed"), 0.5, 10, 3), bright)
+        proxies += (_rainbow("$selfillumtint", _num(vals.get("speed"), 0.5, 10, 3), bright, _GHOST_MARK)
                     + _proxy("Equals", [("srcVar1", "$selfillumtint"),
-                                        ("resultVar", "$envmaptint")]))
+                                        ("resultVar", "$envmaptint")], _GHOST_MARK))
     return (
         '"VertexLitGeneric"\n'
         '{\n'
@@ -839,8 +840,8 @@ def _set_key(text: str, key: str, value: str) -> str:
     line = f'"{key}" "{value}"'
     rx = _key_re(key)
     if rx.search(text):
-        # Все одноимённые строки: в VMT действует последняя, и оставленная
-        # старая могла бы перекрыть новую
+        # Все одноимённые строки: действует первая (vmt_spread.top_keys), но
+        # со старым значением рядом материал не понять
         return rx.sub(lambda m: m.group(1) + line, text)
     at = _first_brace(text)
     at = len(text) if at < 0 else at + 1
@@ -929,37 +930,35 @@ def _add_proxies(text: str, head: str, tail: str) -> str:
     return text[:open_at] + '\n' + head + inner.lstrip('\n') + tail + '\t' + text[close:]
 
 
-def _strip_marked_proxies(text: str, mark: str = _PROXY_MARK) -> str:
-    """Убирает из "Proxies" наши прошлые прокси (с меткой `mark`)"""
+def split_proxies(text: str) -> Tuple[str, List[Tuple[str, str]], str]:
+    """(до содержимого "Proxies", [(имя прокси, её текст)], после). Текст между
+    прокси идёт с пустым именем, нет блока - нет и кусков"""
     m = _PROXIES_RE.search(text)
     close = _match_brace(text, m.end() - 1) if m else -1
     if close < 0:
-        return text
+        return text, [], ''
     inner = text[m.end():close]
-    kept, i = [], 0
+    out, i = [], 0
     # С начала строки: иначе «имя {» ловилось бы и в комментарии
     # (`// TODO Sine {`), разбор уезжал, и свои прокси копились бы
-    entry = re.compile(r'^[ \t]*"?[\w]+"?\s*\{', re.MULTILINE)
-    while True:
-        e = entry.search(inner, i)
-        if not e:
-            kept.append(inner[i:])
-            break
-        e_close = _match_brace(inner, e.end() - 1)
-        if e_close < 0:
-            kept.append(inner[i:])
-            break
-        chunk_end = e_close + 1
-        if inner[chunk_end:chunk_end + 1] == '\n':
-            chunk_end += 1
-        chunk = inner[e.start():chunk_end]
-        kept.append(inner[i:e.start()])
-        # Свой «invis» (добавлен, когда родного не было) тоже помечен и уходит:
-        # следующая сборка добавит его снова, раз родного нет
-        if not re.search(r'^[ \t]*' + re.escape(mark) + r'[ \t]*$', chunk, re.MULTILINE):
-            kept.append(chunk)
-        i = chunk_end
-    return text[:m.end()] + ''.join(kept) + text[close:]
+    entry = re.compile(r'^[ \t]*"?(\w+)"?\s*\{', re.MULTILINE)
+    while (e := entry.search(inner, i)) and (end := _match_brace(inner, e.end() - 1) + 1):
+        end += inner[end:end + 1] == '\n'
+        out += [('', inner[i:e.start()]), (e.group(1).lower(), inner[e.start():end])]
+        i = end
+    return text[:m.end()], [*out, ('', inner[i:])], text[close:]
+
+
+def marked(chunk: str, mark: str) -> bool:
+    """Наша ли это прокси. Свой «invis» (добавлен, когда родного не было) тоже
+    помечен: следующая сборка добавит его снова, раз родного нет"""
+    return bool(re.search(r'^[ \t]*' + re.escape(mark) + r'[ \t]*$', chunk, re.MULTILINE))
+
+
+def _strip_marked_proxies(text: str, mark: str = _PROXY_MARK) -> str:
+    """Убирает из "Proxies" наши прошлые прокси (с меткой `mark`)"""
+    head, chunks, rest = split_proxies(text)
+    return head + ''.join(c for name, c in chunks if not (name and marked(c, mark))) + rest
 
 
 #: Для переноса правки во все материалы (vmt_spread): наши прокси не в счёт

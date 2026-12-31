@@ -15,6 +15,7 @@
 import * as api from './api.js';
 import { goSection, openItem, sel } from './catalog.js';
 import { resetTour, startTour } from './tour.js';
+import { showHalves } from './layout.js';
 import { say } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
@@ -41,19 +42,23 @@ async function until(test, ms = 8000) {
   return test();
 }
 
-/** Оружие в кадре: то, что уже открыто, иначе случайное с War Paint */
-async function weapon() {
-  if (sel.section === 'weapons' && shown($('#warpaint'))) return true;
+/** Оружие в кадре: то, что уже открыто, если у него есть эта кнопка, иначе
+ *  случайное с War Paint */
+async function weapon(button) {
+  // Не shown: за панелью раскрасок и в виде «Модель» кнопку не видно, и
+  // открытое оружие человека подменялось случайным
+  showHalves();
+  if (sel.section === 'weapons' && !$(button).hidden) return true;
   await goSection('weapons');
   const items = await api.items({ category: 'weapon' });
   const pool = items.filter((it) => WAR_PAINT_WEAPONS.includes(it.key));
   if (!pool.length) return false;
   await openItem(pool[Math.floor(Math.random() * pool.length)]);
-  return until(() => shown($('#warpaint')), MODEL_WAIT);
+  return until(() => shown($(button)), MODEL_WAIT);
 }
 
 async function warpaint() {
-  if (!await weapon()) return false;
+  if (!await weapon('#warpaint')) return false;
   if (!shown($('#warpaintpanel'))) $('#warpaint').click();
   return until(() => shown($('#warpaintpanel')));
 }
@@ -68,7 +73,7 @@ const ROUTES = {
     return until(() => shown($('#snd-list')));
   },
   parts: async () => {
-    if (!await weapon()) return false;
+    if (!await weapon('#parts')) return false;
     if ($('#partsbar').hidden) $('#parts').click();
     return until(() => shown($('#partspaint')));
   },

@@ -15,6 +15,7 @@ import numpy as np
 
 from src.services import qc_skin_parser
 from src.services.arm_bare.looks.classes import LOOKS
+from src.services.arm_bare.sheet import Sheet
 from src.services.arm_bare.skin import NAME, Bare
 from src.services.arm_wear import build, materials, numbers
 from src.services.arm_wear.model import Wear, shown
@@ -67,8 +68,19 @@ def dressed(arms_dir: str, weapon_key: str, tf2_class: str, wears_raw: Sequence[
                    _coat(used, flat, tf2_class))
 
 
+def room(arms_dir: str, weapon_key: str, tf2_class: str, wears_raw: Sequence[dict], reader) -> dict:
+    """Где у рук в этих вещах видно голую кожу. Одетые так руки остаются готовыми"""
+    models = tuple(w.model for w in shown(wears_raw))
+    sheet = _sheet(_geometry(arms_dir, weapon_key, tf2_class, models, reader, None)[1].used)
+    return dict(sheet.room) if sheet else {}
+
+
+def _sheet(used: Mapping[int, build.Worn]) -> Optional[Sheet]:
+    return next((s.sheet for worn in used.values() for s in worn.skins if isinstance(s, Bare)), None)
+
+
 def _coat(used: Mapping[int, build.Worn], flat: Mapping[str, tuple], tf2_class: str) -> Optional[Coat]:
-    sheet = next((s.sheet for worn in used.values() for s in worn.skins if isinstance(s, Bare)), None)
+    sheet = _sheet(used)
     if sheet is None or NAME not in flat:
         return None
     red, blue = (np.asarray(flat[name][1]) for name in (NAME, f"{NAME}_blue"))

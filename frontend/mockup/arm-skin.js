@@ -1,18 +1,22 @@
 /*
- * Панель кожи голых рук в кадре: вид, наколки и слои
+ * Меню кожи в кадре: вид, наколки и слои, по которым рисуют и кистью (arm-skin-brush.js)
  *
- * Открывает её строка «Кожа» в «Одежде» (arms.js). Правка сразу видна в кадре
+ * Стоит, пока открыта «Одежда» (arms.js). Правка сразу видна в кадре
  * (arm-skin-live.js), а в работу уходит, когда ручку отпустили
  */
 
 import * as api from './api.js';
 import { t } from './i18n.js';
 import { sayError } from './stage.js';
-import { work } from './layout.js';
-import { closeParts } from './parts.js';
-import { bindLive, closeLive, forgetLive, isLive, paintedLive, showLive, warmLayers } from './arm-skin-live.js';
+import {
+  LAYERS, bindLive, closeLive, findRoom, forgetLive, isDrawn, isDressed, isLive, paintedLive, roomNow, showLive,
+  warmLayers, warmNext, warmPens,
+} from './arm-skin-live.js';
+import { bindBrush, dropBrush, layerNow, penNow, renderBrush } from './arm-skin-brush.js';
+import { isCovered, placeFor } from './arm-skin-room.js';
 import { staggerIn } from './motion.js';
-import { chooseFile } from './util.js';
+import { iconOf } from './panel-row.js';
+import { chooseFile, press } from './util.js';
 
 const $ = (id) => document.getElementById(id);
 const panel = $('skinpanel');
@@ -26,36 +30,32 @@ const inks = $('skin-inks');
 const MATERIAL = 'tf2sg_arm_bare_skin';
 const KINDS = { own: 'Свои', classic: 'Старая школа', band: 'Вокруг руки' };
 const INK = '#1c1c26';
-//: Куда встаёт новая наколка, пока место свободно: [левая ли, вдоль руки].
-//: Сначала правая: левой от первого лица часто нет в кадре
-const PLACES = [[false, 5.5], [true, 5.5], [false, 2], [true, 2], [false, 9], [true, 9]];
-const NEAR = 2.5;
+const DOTS = 8000;          // skin_art.DOTS
+const SOME = 40;            // столько случайного ложится с первого нажатия
+//: На коже ничего не нарисовано
+export const CLEAN = { row: 0, seed: 0, power: 100, layers: {}, shuffle: {}, tattoos: [], strokes: [] };
 
-const FIELDS = ['row', 'seed', 'power', 'layers', 'shuffle', 'tattoos'];
-
-let skin = null;            // отметка голой кожи, {row, power, layers, tattoos, ...}
+let skin = null;            // что нарисовано на голой коже, поля как у CLEAN
 let team = '';
 let send = async () => {};  // записать поля отметки в работу
+let dress = async () => {}; // свои руки в кадр
 let moving = false;         // ручку ещё тянут
-let unsaved = false;
+let unsaved = [];           // правки по порядку: каждая - свой шаг Ctrl+Z
 let saving = null;          // обещание идущей записи
 let sketches = { most: 0, items: [] };
 let tool = 'look';
 let sel = -1;               // выбранная наколка, -1 - показаны эскизы
 
-export const isSkinOpen = () => !panel.hidden;
+/** Кто записывает правки и одевает руки в свою кожу. Зовёт arms.js */
+export const bindSkin = (write, ready) => { send = write; dress = ready; };
 
-/** Кто записывает правки. Зовёт arms.js */
-export const bindSkin = (write) => { send = write; };
-
-/** Кожа рук, имя вида у класса и команда. null - голых рук нет, и панели тоже */
+/** Рисунок на коже, имя вида у класса и команда. null - кожи не видно, рисовать не на чем */
 export function showSkin(wear, look, side) {
   panel.dataset.look = look;
   team = side;
-  if (!wear) { skin = null; closeSkin(); return; }
   // Своя правка новее записанной
-  if (!skin || !(moving || unsaved || saving)) skin = wear;
-  if (sel >= skin.tattoos.length) sel = -1;
+  if (!wear || !skin || !(moving || unsaved.length || saving)) skin = wear;
+  if (!skin || sel >= skin.tattoos.length) sel = -1;
   if (!panel.hidden) render(!saving);
 }
 
@@ -72,38 +72,43 @@ function edit(fields, done = true) {
   if (done) { render(); save(); } else { renderChosen(); show(); }
 }
 
-/** Правки, сделанные за время записи, уходят следующей */
 function save() {
-  unsaved = true;
+  unsaved.push(skin);
   saving ??= (async () => {
     try {
-      while (unsaved && skin) {
-        unsaved = false;
-        await send(Object.fromEntries(FIELDS.map((key) => [key, skin[key]])), isLive());
+      while (unsaved.length && skin) {
+        const next = unsaved.shift();
+        await send(Object.fromEntries(Object.keys(CLEAN).map((key) => [key, next[key]])), isLive());
       }
-    } catch (e) { unsaved = false; sayError(t(String(e.message || e))); } finally { saving = null; }
+    } catch (e) { sayError(t(String(e.message || e))); } finally { unsaved = []; saving = null; }
   })();
 }
 
 function show(renew = false) {
-  showLive({ skin, team, chosen: sel, pick: tool === 'tattoo', periodOf: (id) => sketchOf(id)?.period || 0 }, renew);
+  showLive({ skin, team, chosen: sel, pick: placing(), pen: painting(), periodOf: (id) => sketchOf(id)?.period || 0 }, renew);
+}
+
+/** Кисти нужны свои руки: в «Слоях» они встают раньше, чем её возьмут */
+function dressEarly() {
+  if (skin && tool === 'layers' && !isDressed()) dress();
 }
 
 export async function openSkin() {
-  if (!skin || !panel.hidden) return;
-  closeParts();
-  if (work.dataset.view !== 'both') document.querySelector('.modes [data-view="both"]')?.click();
-  panel.classList.remove('is-folded');
+  if (!panel.hidden) return;
+  fold(false);
   panel.hidden = false;
   render(true);
+  dressEarly();
   await loadSketches();
 }
 
+/** Вернёт состояние предмета, если в кадр едут другие руки */
 export async function closeSkin() {
-  if (panel.hidden) return;
+  if (panel.hidden) return null;
   panel.hidden = true;
+  dropBrush();
   await saving;
-  if (panel.hidden) closeLive();
+  return panel.hidden ? closeLive() : null;
 }
 
 /** Рамка в кадре двигает, крутит и растягивает выбранную наколку */
@@ -111,13 +116,15 @@ export function bindSkinViewer(w) {
   w.onSkinEdit = (fields, done) => change(sel, fields, done);
   w.onSkinSelect = (i) => { sel = i; render(); };
   w.onSkinKey = onKey;
+  w.onSkinStroke = paint;
   forgetLive();
-  if (!panel.hidden) show(true);
+  if (skin && !panel.hidden) show(true);
 }
 
 /** Python дорисовал картинку кожи */
 export const skinPainted = paintedLive;
-bindLive((on) => $('skin-title').classList.toggle('is-busy', on));
+const waiting = (on) => $('skin-title').classList.toggle('is-busy', on);
+bindLive(waiting, () => { if (skin && !panel.hidden) { renderTattoos(); warm(); } });
 
 async function loadSketches() {
   if (sketches.items.length) return;
@@ -138,41 +145,58 @@ async function addOwn(picture) {
   try {
     const res = await api.armAddSketch(await api.upload(picture));
     takeSketches(res);
-    if (skin && skin.tattoos.length < sketches.most) add(sketchOf(res.added));
+    await add(sketchOf(res.added));
   } catch (e) { sayError(t(String(e.message || e))); } finally { file.classList.remove('is-active'); }
 }
 
 /** Картинку бросили на руку: при открытых наколках это наколка, а не вся кожа */
 export function dropTattoo(material, picture) {
-  if (panel.hidden || tool !== 'tattoo' || material !== MATERIAL) return false;
+  // У игровых рук материал ещё не свой
+  const bare = isDressed() ? material === MATERIAL : /hand/i.test(material);
+  if (panel.hidden || !skin || !placing() || !bare) return false;
   addOwn(picture);
   return true;
 }
 
-const chosen = () => (tool === 'tattoo' ? skin?.tattoos[sel] : null);
-
-function press(b, on) {
-  b.classList.toggle('is-active', on);
-  b.setAttribute('aria-pressed', String(on));
-}
+/** Наколки сейчас двигают. Свёрнутое меню убирает с руки и рамку */
+const placing = () => tool === 'tattoo' && !panel.classList.contains('is-folded');
+const chosen = () => (placing() ? skin?.tattoos[sel] : null);
+const painting = () => (tool === 'layers' && !panel.classList.contains('is-folded') ? penNow() : null);
 
 function render(renew = false) {
   const { look } = panel.dataset;
-  panel.querySelectorAll('[data-show]').forEach((b) => press(b, b.dataset.show === tool));
+  if (!skin) tool = 'look';
+  if (tool !== 'layers') dropBrush();
+  panel.querySelectorAll('[data-show]').forEach((b) => {
+    press(b, b.dataset.show === tool);
+    b.disabled = !skin && b.dataset.show !== tool;
+  });
   panel.querySelectorAll('.skin__group').forEach((g) => { g.hidden = g.dataset.group !== tool; });
   $('skin-title').textContent = t({ look: 'Кожа', tattoo: 'Наколки', layers: 'Слои' }[tool]);
+
+  $('skin-clothed').hidden = Boolean(skin);
+  $('skin-bare').hidden = !skin;
+  if (!skin) { $('skin-reset').disabled = true; closeLive(); return; }
 
   $('skin-look').hidden = !look;
   $('skin-look').querySelector('[data-row="1"]').textContent = t(look);
   for (const b of $('skin-look').children) press(b, skin.row === Number(b.dataset.row));
   $('skin-pattern').hidden = !look || !skin.row;
   showRange($('skin-power'), skin.power);
+  $('skin-amount').dataset.layer = layerNow();
   panel.querySelectorAll('[data-layer]').forEach((el) => showRange(el, skin.layers[el.dataset.layer] || 0));
-  $('skin-shuffle').disabled = !Object.keys(skin.layers).some((name) => name !== 'alive');
-  $('skin-reset').disabled = !(skin.row || skin.tattoos.length || Object.keys(skin.layers).length);
+  $('skin-shuffle').querySelector('span').textContent = t(skin.layers[layerNow()] ? 'Другой вариант' : 'Нанести случайно');
+  $('skin-reset').disabled = !isDrawn(skin);
   renderTattoos();
+  renderBrush(skin);
   show(renew);
-  if (tool !== 'tattoo') warmLayers(tool === 'look' ? ['alive'] : ['veins', 'bruises', 'scars', 'hair', 'dirt']);
+  warm();
+}
+
+/** Что понадобится в открытой группе, готовится заранее */
+function warm() {
+  if (tool === 'layers') { warmPens(); warmNext(layerNow()); }
+  if (tool !== 'tattoo') warmLayers(LAYERS.filter((name) => (name === 'alive') === (tool === 'look')));
 }
 
 function showRange(el, value) {
@@ -195,12 +219,17 @@ function tile(sketch, title, run) {
 }
 
 const sketchOf = (id) => sketches.items.find((s) => s.id === id);
+const isBand = (sketch) => sketch.kind === 'band';
+const isUnder = (tattoo) => isCovered(roomNow(), tattoo, isBand(sketchOf(tattoo.sketch)));
 
 function renderTattoos() {
   const { items, most } = sketches;
   if (!items.length) return;
   const worn = skin.tattoos.map((tattoo, i) => {
-    const b = tile(sketchOf(tattoo.sketch), t(sketchOf(tattoo.sketch).name), () => { sel = i; render(); });
+    const under = isUnder(tattoo), name = t(sketchOf(tattoo.sketch).name);
+    const b = tile(sketchOf(tattoo.sketch), under ? t('{}: под одеждой').replace('{}', name) : name, () => { sel = i; render(); });
+    b.classList.toggle('is-under', under);
+    if (under) b.insertAdjacentHTML('beforeend', iconOf('off'));
     press(b, i === sel);
     return b;
   });
@@ -224,13 +253,14 @@ function renderTattoos() {
 function renderChosen() {
   const tattoo = skin.tattoos[sel];
   if (!tattoo) return;
-  const band = sketchOf(tattoo.sketch).kind === 'band';
+  $('skin-hint').textContent = t(isUnder(tattoo) ? 'Наколка под одеждой, здесь её не видно'
+    : 'Двигайте, крутите и растягивайте наколку прямо на руке');
   for (const b of $('skin-side').children) press(b, tattoo.left === (b.dataset.v === 'left'));
   own.querySelectorAll('[data-field]').forEach((el) => {
     showRange(el, Math.round(tattoo[el.dataset.field] * Number(el.dataset.by || 1)));
   });
   // Узор вокруг руки поворачивать некуда
-  $('skin-angle').closest('label').hidden = band;
+  $('skin-angle').closest('label').hidden = isBand(sketchOf(tattoo.sketch));
   press(inks.children[0], !tattoo.color);
   press(inks.children[1], Boolean(tattoo.color));
   color.hidden = !tattoo.color;
@@ -265,13 +295,13 @@ function ownTile(sketch) {
   return box;
 }
 
-function add(sketch) {
-  const free = ([left, along]) => !skin.tattoos.some((o) => o.left === left && Math.abs(o.along - along) < NEAR);
-  // Узору вокруг руки место у запястья
-  const order = sketch.kind === 'band' ? [...PLACES.slice(2), ...PLACES.slice(0, 2)] : PLACES;
-  const [left, along] = order.find(free) || order[0];
+async function add(sketch) {
+  waiting(true);
+  const room = await findRoom();
+  waiting(false);
+  if (!skin || skin.tattoos.length >= sketches.most) return;
   sel = skin.tattoos.length;
-  edit({ tattoos: [...skin.tattoos, { sketch: sketch.id, left, along, turn: 0, size: sketch.kind === 'band' ? 0.7 : 0.8,
+  edit({ tattoos: [...skin.tattoos, { sketch: sketch.id, ...placeFor(room, skin.tattoos, isBand(sketch)),
     angle: 0, color: '', power: 100 }] });
 }
 
@@ -282,23 +312,41 @@ function change(i, fields, done = true) {
   edit({ tattoos: skin.tattoos.flatMap((o, n) => (n !== i ? [o] : fields ? [{ ...o, ...fields }] : [])) }, done);
 }
 
+/** Мазок из кадра. Ластику по чистому месту делать нечего */
+function paint(stroke) {
+  if (!skin) return;
+  const same = skin.strokes.some((s) => s.layer === stroke.layer);
+  const strokes = stroke.erase && !same && !skin.layers[stroke.layer] ? skin.strokes : [...skin.strokes, stroke];
+  // Касание - 12 байт, в строке их 16
+  if (strokes.reduce((sum, s) => sum + s.dots.length / 16, 0) <= DOTS) { edit({ strokes }); return; }
+  sayError(t('Столько нарисовать нельзя, сотрите часть'));
+  show();
+}
+
+bindBrush(() => {
+  if (penNow() && !isDressed()) { waiting(true); dress(); }
+  render();
+}, (layer) => edit({ strokes: skin.strokes.filter((s) => s.layer !== layer) }));
+
 panel.querySelector('.ptools__bar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-show]');
   if (!b) return;
   tool = b.dataset.show;
-  panel.classList.remove('is-folded');
+  if (tool !== 'look') findRoom();
   render();
+  dressEarly();
 });
-$('skin-fold').addEventListener('click', () => {
-  const folded = panel.classList.toggle('is-folded');
-  const title = t(folded ? 'Развернуть палитру' : 'Свернуть палитру');
+function fold(on) {
+  panel.classList.toggle('is-folded', on);
+  const title = t(on ? 'Развернуть палитру' : 'Свернуть палитру');
   $('skin-fold').title = title;
   $('skin-fold').setAttribute('aria-label', title);
-});
-$('skin-done').addEventListener('click', closeSkin);
+  if (skin && !panel.hidden) show();
+}
+$('skin-fold').addEventListener('click', () => fold(!panel.classList.contains('is-folded')));
 $('skin-reset').addEventListener('click', () => {
   sel = -1;
-  edit({ row: 0, seed: 0, power: 100, layers: {}, shuffle: 0, tattoos: [] });
+  edit(CLEAN);
 });
 
 $('skin-look').addEventListener('click', (e) => {
@@ -306,14 +354,20 @@ $('skin-look').addEventListener('click', (e) => {
   if (row >= 0 && row !== skin.row) edit({ row });
 });
 $('skin-other').addEventListener('click', () => edit({ seed: skin.seed + 1 }));
-$('skin-shuffle').addEventListener('click', () => edit({ shuffle: skin.shuffle + 1 }));
+$('skin-shuffle').addEventListener('click', () => {
+  const name = layerNow();
+  edit(skin.layers[name] ? { shuffle: { ...skin.shuffle, [name]: (skin.shuffle[name] || 0) + 1 } }
+    : { layers: { ...skin.layers, [name]: SOME } });
+});
 
-panel.querySelectorAll('input[type="range"]').forEach((el) => {
+panel.querySelectorAll('input[type="range"]:not([data-pen])').forEach((el) => {
   const set = (done) => {
     const value = Number(el.value);
     showRange(el, value);
-    if (el.dataset.layer) edit({ layers: { ...skin.layers, [el.dataset.layer]: value } }, done);
-    else if (el.dataset.field) change(sel, { [el.dataset.field]: value / Number(el.dataset.by || 1) }, done);
+    if (el.dataset.layer) {
+      const { [el.dataset.layer]: _was, ...rest } = skin.layers;
+      edit({ layers: value ? { ...rest, [el.dataset.layer]: value } : rest }, done);
+    } else if (el.dataset.field) change(sel, { [el.dataset.field]: value / Number(el.dataset.by || 1) }, done);
     else edit({ power: value }, done);
   };
   el.addEventListener('input', () => set(false));
@@ -340,9 +394,10 @@ $('skin-remove').addEventListener('click', () => change(sel, null));
 
 /** true - клавиша была для панели */
 function onKey(key) {
-  if (key === 'Escape') { if (chosen()) { sel = -1; render(); } else closeSkin(); }
-  else if (key === 'Delete' && chosen()) change(sel, null);
-  else return false;
+  if (key === 'Escape' && painting()) { dropBrush(); render(); return true; }
+  if (!chosen() || !['Escape', 'Delete'].includes(key)) return false;
+  if (key === 'Delete') change(sel, null);
+  else { sel = -1; render(); }
   return true;
 }
 
@@ -350,11 +405,10 @@ function onKey(key) {
 document.addEventListener('pointerup', () => { moving = false; });
 
 document.addEventListener('keydown', (e) => {
-  if (panel.hidden || /^(TEXTAREA|SELECT)$/.test(e.target?.tagName || '') || e.target?.matches?.('input:not([type="range"])')) return;
+  // В списке вещей рядом те же клавиши снимают вещь
+  if (panel.hidden || e.target?.closest?.('.cpanel, textarea, select, input:not([type="range"])')) return;
   if (!onKey(e.key)) return;
   e.preventDefault();
-  // Esc слушает и сама «Одежда»: она закрылась бы вместе с панелью
+  // Esc слушает и сама «Одежда»: вместе с наколкой он закрыл бы и выбор вещи
   e.stopImmediatePropagation();
 }, true);
-// Части ловят мышь в кадре по-своему
-document.addEventListener('parts:changed', () => { if (!$('partsbar').hidden) closeSkin(); });

@@ -89,13 +89,14 @@ class BypassSettingTests(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as f:
             png = f.name
         s = _session()
-        s._mode = 'normal'
+        s._mode, s._hat_key, s._vpk_mod_path = 'normal', '', None
         s.building = BuildEditor(s)
         s.relief = ReliefEditor(s)
         s.preview.textures.material_names = ['c_pistol']
         s.preview.textures.set_texture('c_pistol', png)
-        s.parts = MagicMock(bake_plan=lambda paths: None, baked_path=lambda p: p)
+        s.parts = MagicMock(bake_plan=lambda paths: {}, baked_path=lambda p: p)
         s.arms = MagicMock(pictures=dict)
+        s.charms = MagicMock(pictures=dict, shown=list)
         s.materials = MagicMock()
         s._tint_risks = lambda paths: {}
         s.decor = SimpleNamespace(builds=lambda root: [])

@@ -56,10 +56,12 @@ def test_worn_weapon_keeps_the_stock_loadout_like_a_hat():
 
 def test_scene_args_know_the_class_and_the_custom_model():
     host = SimpleNamespace(_mode="soldier_c_rocketboots_soldier", preview=SimpleNamespace(
-        custom_smd_path="my.smd", custom_keep_materials=True, custom_vpk_mode=False))
+        custom_smd_path="my.smd", custom_keep_materials=True, custom_vpk_mode=False),
+        states=SimpleNamespace(fp_args=lambda: {"state_specs": ["part"]}))
     with patch("src.services.model_locator.weapon_candidates",
                lambda *a: ["models/workshop/weapons/c_models/c_rocketboots_soldier.mdl"]):
         args = weapon_wear.scene_args(host, "")
     assert list(args["hat_models"]) == ["soldier"]
     assert (args["weapon_key"], args["custom_smd"], args["custom_keep"]) == (
         "c_rocketboots_soldier", "my.smd", True)
+    assert args["part_specs"] == ["part"]

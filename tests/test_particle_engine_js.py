@@ -1226,6 +1226,65 @@ def test_parent_scaled_emission_multiplies_by_parent_count():
     assert 190 <= res["half"] <= 200, res
 
 
+def test_position_from_parent_claims_lifetime():
+    """«Позиция от родителя» занимает и срок жизни, но не пишет его: модуль
+    срока ниже неё пропускается, и Lifespan Decay гасит частицу сразу, как в
+    игре. Без распада частица с нулевым сроком живёт (симуляция Valve)"""
+    res = _run_js("""
+      const P = {functionName:'Position From Parent Particles', attrs:{}};
+      const L = {functionName:'Lifetime Random', attrs:{lifetime_min:{t:'float', v:9}, lifetime_max:{t:'float', v:9}}};
+      const S = {functionName:'Position Within Sphere Random', attrs:{}};
+      const R = {functionName:'Remap Initial Scalar', attrs:{'output field':{t:'integer', v:1},
+        'output minimum':{t:'float', v:7}, 'output maximum':{t:'float', v:7}}};
+      const run = (initializers, decay = true) => {
+        const kid = {name: 'kid',
+          attrs: {max_particles: {t:'integer', v:50}, radius: {t:'float', v:1}, material: {t:'string', v:'m'}},
+          renderers: [{functionName:'render_animated_sprites', attrs:{}}],
+          emitters: [{functionName:'emit_instantaneously', attrs:{num_to_emit:{t:'integer', v:5}}}],
+          initializers, operators: decay ? [{functionName:'Lifespan Decay', attrs:{}}] : [],
+          forces: [], constraints: [], children: []};
+        const parent = mkSystem([]);
+        parent.def.children = [{delay: 0, childName: 'kid'}];
+        const sys = new ParticleSystemInstance(parent.def, {fx: parent.def, kid}, {}, {controlPoints: [[0,0,0]]});
+        for (let i = 0; i < 10; i++) sys.movement(1/30);
+        const ps = sys.children[0].particles;
+        return [ps.length, ps.length ? ps[0].lifetime : null];
+      };
+      return {before: run([P, L]), after: run([L, P]), sphere: run([S, P, L]),
+              remap: run([R, P]), noDecay: run([P, L], false), own: run([S])};
+    """)
+    assert res["before"] == [0, None], res
+    assert res["sphere"] == [0, None], res
+    assert res["after"] == [5, 9], res
+    assert res["remap"] == [5, 7], res
+    assert res["noDecay"] == [5, 0], res
+    assert res["own"] == [5, 1], res
+
+
+def test_rotate_around_axis_fades_along_the_chord():
+    """Затухание окна у вращения вокруг оси: доля пути по хорде, а не доля угла
+    (числа сняты с симуляции Valve: 180 градусов в секунду, шаг 0,1 с)"""
+    res = _run_js("""
+      const def = mkSystem([{functionName:'Movement Rotate Particle Around Axis', attrs:{
+        'Rotation Rate':{t:'float', v:180}, 'operator end fadeout':{t:'float', v:1}}}]).def;
+      const at = {t:'vec3', v:[10,0,3]};
+      def.initializers[0] = {functionName:'Position Within Box Random', attrs:{min:at, max:at}};
+      const sys = new ParticleSystemInstance(def, {fx: def}, {}, {controlPoints: [[0,0,0]]});
+      const out = [];
+      for (let i = 0; i < 12; i++) {
+        sys.movement(0.1);
+        const p = sys.particles[0];
+        out.push([Math.hypot(p.pos[0], p.pos[1]), Math.atan2(p.pos[1], p.pos[0]) * 180 / Math.PI,
+                  p.pos[2], Math.hypot(p.pos[0] - p.prevPos[0], p.pos[1] - p.prevPos[1])]);
+      }
+      return {out};
+    """)["out"]
+    for i, (radius, angle) in {0: (9.956, 16.22), 3: (9.66, 54.09), 8: (9.217, 81.0), 11: (9.217, 81.0)}.items():
+        assert res[i][0] == pytest.approx(radius, abs=0.002), res
+        assert res[i][1] == pytest.approx(angle, abs=0.02), res
+    assert all(z == 3 and speed < 1e-6 for _, _, z, speed in res), res
+
+
 def test_maintain_position_along_path_is_a_chain():
     """Цепочка seamine: каждый кадр частицы сажаются на кривую между двумя
     точками (снято с particles.lib оракулом). Счётчик доли НЕ сбрасывается

@@ -4,13 +4,14 @@
  * Вещь берут из косметики, которая закрывает руки открытого класса, меняют ей
  * стиль и краску. Одевает руки Python, страница показывает готовую модель.
  * Список возвращает и Ctrl+Z: при каждом новом состоянии предмета он
- * перечитывается. В том же списке лежат отметки «без одежды» и «без перчаток»:
- * строк у них нет, их ставят кнопки сверху
+ * перечитывается. В том же списке лежат отметки «без одежды» и «без перчаток» и
+ * рисунок на коже: строк у них нет, их ставят кнопки сверху и меню кожи
+ * (arm-skin.js), которое стоит в кадре, пока панель открыта
  */
 
 import * as api from './api.js';
 import { t } from './i18n.js';
-import { say, sayError } from './stage.js';
+import { hush, say, sayError } from './stage.js';
 import { modeControls } from './controls.js';
 import { closeParts } from './parts.js';
 import { staggerIn } from './motion.js';
@@ -18,10 +19,12 @@ import { clearCovers, dropCovers, fillCover } from './catalog-cover.js';
 import { contextMenu } from './menu.js';
 import { matchTypos, wordsOf } from './typo-search.js';
 import { act, panelRow } from './panel-row.js';
-import { bindSkin, closeSkin, isSkinOpen, openSkin, renewSkin, showSkin } from './arm-skin.js';
+import { showHalves } from './layout.js';
+import { CLEAN, bindSkin, closeSkin, openSkin, renewSkin, showSkin } from './arm-skin.js';
 import { loadPaints, paintCans, paintOf, paintsNow } from './paint-cans.js';
 import { applyView } from './preview.js';
 import { reloadSceneIfFp } from './preview-scenes.js';
+import { press } from './util.js';
 import { openItem } from './catalog.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,7 +40,8 @@ const style = $('arms-style');
 const swatches = $('arms-paints');
 const hatButton = $('hat-arms');
 const bare = $('arms-bare');
-const skin = $('arms-skin');
+
+const SKIN = 'bare:skin';
 
 let all = [];
 let list = [];          // вещи из `all`, `at` - место там
@@ -45,6 +49,7 @@ let sel = 0;
 let catalog = { cls: '', lang: '', items: [] };
 let busy = false;
 let look = '';           // свой вид кожи у класса, имя кнопки
+let naked = false;       // на руках видно голую кожу
 let cls = '';
 let team = '';
 
@@ -72,24 +77,31 @@ async function refresh() {
 
 async function setOpen(on) {
   if (on === !panel.hidden) return;
-  if (on) closeParts();
+  if (on) { closeParts(); showHalves(); }
   panel.hidden = !on;
   panel.parentElement.classList.toggle('is-charms', on);
   button.classList.toggle('is-active', on);
-  if (!on) { closeSkin(); pick(false); return; }
+  if (!on) { placeMenu(); pick(false); return; }
   const res = await api.armWearList();
   if (panel.hidden) return;
   offer(res);
   render(res.items);
+  placeMenu();
   staggerIn([...rows.children, addBtn]);
   await showCatalog(res.tf2_class);
+}
+
+/** Меню кожи уходит вместе с панелью и уступает кадр частям и подгонке */
+function placeMenu() {
+  if (panel.hidden || !$('partsbar').hidden || !$('fitpanel').hidden) closeSkin().then((view) => reload(view, true));
+  else openSkin();
 }
 
 /** Что у рук класса снимается и какая бывает кожа */
 function offer(res) {
   bare.hidden = !res.bare.length;
   for (const b of bare.children) b.hidden = !res.bare.includes(b.dataset.v);
-  look = res.look;
+  ({ look, naked } = res);
   cls = res.tf2_class;
 }
 
@@ -122,37 +134,36 @@ async function showCatalog(cls) {
 }
 
 /** Одна правка за раз: второй щелчок по «Снять» пришёлся бы уже по соседу */
-async function apply(send, at = null) {
+async function apply(send, at = null, quiet = false) {
   if (busy) return;
   busy = true;
   try {
     const res = await send();
     if (res.error) throw new Error(res.error);
     if (at !== null) sel = at;
+    offer(res);
     render(res.items);
-    if (!res.view) return;
-    say(t('Одеваю руки…'));
-    applyView(res.view);
-    await reloadSceneIfFp();
+    await reload(res.view, quiet);
   } catch (e) {
     sayError(t(String(e.message || e)));
   } finally { busy = false; }
 }
 
-const isBare = (wear) => wear.model.startsWith('bare:');
-
-function press(b, on) {
-  b.classList.toggle('is-active', on);
-  b.setAttribute('aria-pressed', String(on));
+/** Руки собираются заново. `quiet` - одежда на них та же, и говорить не о чем */
+async function reload(view, quiet = false) {
+  if (!view) return;
+  if (quiet) hush(true); else say(t('Одеваю руки…'));
+  applyView(view);
+  await reloadSceneIfFp();
 }
+
+const isBare = (wear) => wear.model.startsWith('bare:');
 
 function render(items) {
   all = items;
   list = items.map((wear, at) => ({ ...wear, at })).filter((wear) => !isBare(wear));
   for (const b of bare.children) press(b, all.some((wear) => wear.model === b.dataset.v));
-  const off = all.find(isBare);
-  skin.hidden = !off;
-  showSkin(off || null, look, team);
+  showSkin(naked ? all.find((wear) => wear.model === SKIN) || CLEAN : null, look, team);
   sel = Math.min(Math.max(sel, 0), Math.max(list.length - 1, 0));
   dropCovers(rows);
   rows.replaceChildren(...list.map(row));
@@ -257,22 +268,27 @@ async function add(it, s) {
 }
 
 bare.addEventListener('click', (e) => {
-  const kind = e.target.closest('.tag')?.dataset.v;
-  if (!kind) return;
-  const at = all.findIndex((wear) => wear.model === kind);
-  apply(() => (at < 0 ? api.addArmWear({ model: kind, name: t('Кожа рук') }) : api.removeArmWear(at)));
+  const model = e.target.closest('.tag')?.dataset.v;
+  if (!model) return;
+  const at = all.findIndex((wear) => wear.model === model);
+  apply(() => (at < 0 ? api.addArmWear({ model, name: t('Кожа рук') }) : api.removeArmWear(at)));
 });
 
-bindSkin(async (fields, late) => {
-  // Вещь ещё одевается, и номер отметки может съехать
+/** Вещь ещё одевается, и номер отметки может съехать */
+async function idle() {
   while (busy) await new Promise((done) => { setTimeout(done, 50); });
-  const at = all.findIndex(isBare);
-  if (at < 0) return;
-  const res = await api.updateArmWear(at, fields, late);
-  if (res.error) throw new Error(res.error);
-  render(res.items);
+}
+
+bindSkin(async (fields, late) => {
+  await idle();
+  const at = all.findIndex((wear) => wear.model === SKIN);
+  await apply(() => (at < 0 ? api.addArmWear({ model: SKIN, name: t('Кожа рук'), ...fields }, late)
+    : api.updateArmWear(at, fields, late)), null, true);
+}, async () => {
+  await idle();
+  await apply(api.armSkinReady, null, true);
 });
-$('arms-skin-open').addEventListener('click', () => (isSkinOpen() ? closeSkin() : openSkin()));
+for (const ev of ['fit:changed', 'parts:changed']) document.addEventListener(ev, placeMenu);
 
 query.addEventListener('input', showTiles);
 button.addEventListener('click', () => setOpen(panel.hidden));

@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 
 from src.services import qc_skin_parser
-from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL, EXTRA_TEX_USE_MAIN
 from src.shared.file_utils import copy_file_safe
@@ -36,7 +35,7 @@ def build_blu_row_textures(
     from src.data.material_filter import is_editable_material, is_hidden_at_build
     if not blu_row:
         return
-    red_row = tg_structure.get('red_row', [])
+    red_row = _reds_of(blu_row, tg_structure)
     main_vtf = slots.vtf_output_path / vtf_filename
 
     def ask(name):
@@ -68,6 +67,16 @@ def build_blu_row_textures(
         else:
             _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
                          animated_fps, extra_materials_vtf_paths)
+
+
+def _reds_of(blu_row, tg_structure) -> list:
+    """Красные пары синей строки. У рук она сужена до своих материалов
+    (restrict_to_materials), и по номеру столбца кисти доставался рукав"""
+    reds, blues = tg_structure.get('red_row') or [], tg_structure.get('blu_row') or []
+    if len(blu_row) >= len(blues):
+        return reds
+    pair = dict(zip(reversed(blues[:len(reds)]), reversed(reds[:len(blues)])))
+    return [pair.get(name) for name in blu_row]
 
 
 def _variant_column(blu_tex_name, col_idx, ask, main_vtf, texture_filename,
@@ -103,7 +112,7 @@ def _variant_column(blu_tex_name, col_idx, ask, main_vtf, texture_filename,
         if img == EXTRA_TEX_USE_MAIN or (img and not os.path.isfile(img)):
             img = None   # ниже - копия основной
         if img:
-            tex.for_material(blu_tex_name).render_user_image_vtf(
+            animated_fps = tex.for_material(blu_tex_name).render_user_image_vtf(
                 img, variant_vtf_path, f"{blu_tex_name}.png")
             logger.info(f"Создан VTF варианта (отд. изображение): {blu_tex_name}.vtf")
         elif not variant_vtf_path.exists():
@@ -168,14 +177,9 @@ def _shared_column(blu_tex_name, ask, main_vtf, ctx, slots, tex, animated_fps) -
                 return
             copy_file_safe(main_vtf, shared_vtf_path)
             logger.info(f"Shared: копия главной → {blu_tex_name}.vtf")
-        elif img and str(img).lower().endswith('.vtf'):
-            copy_file_safe(img, shared_vtf_path)
-            logger.info(f"Shared: готовый VTF скопирован → {blu_tex_name}.vtf")
         elif img and os.path.isfile(img):
-            mt = tex.for_material(blu_tex_name)
-            flags, merged = TextureService.resolve_vtf_flags_and_options(
-                mt.flags, mt.vtf_options, drop_normal=True)
-            mt.image_to_vtf(img, f"{blu_tex_name}.png", flags, merged)
+            animated_fps = tex.for_material(blu_tex_name).render_user_image_vtf(
+                img, shared_vtf_path, f"{blu_tex_name}.png")
             logger.info(f"Создан shared VTF: {blu_tex_name}.vtf")
         else:
             # Пользователь пропустил - не включаем
@@ -243,12 +247,18 @@ def _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
                 if red_tex_name.lower() in slots.game_copies:
                     slots.game_copies.add(blu_tex_name.lower())
         img = None
+    # Красный направлен в VMT на текстуру игры, своей картинки в моде нет, а
+    # синего материала нет и в игре: без VMT синие увидели бы пустоту
+    if (not img and not game_tex and not blu_vtf_path.exists() and not slots.vtf(red_tex_name).exists()
+            and game_source.edited_vmt(red_tex_name) and slots.vmt(red_tex_name).exists()
+            and not game_source.find_original_vmt(blu_tex_name, ctx, slots)):
+        game_tex = game_source.read_vmt_basetexture(str(slots.vmt(red_tex_name)))
 
     if img and os.path.isfile(img):
         # Пользователь дал отдельное изображение для этого BLU материала
         logger.info(f"Используем отдельное изображение для BLU {blu_tex_name}: {img}")
         # Синий - та же карточка, что и красная пара: её настройки
-        tex.for_material(red_tex_name).render_user_image_vtf(
+        animated_fps = tex.for_material(red_tex_name).render_user_image_vtf(
             img, blu_vtf_path, f"{blu_tex_name}.png")
     elif not blu_vtf_path.exists() and not game_tex:
         # Пользователь не предоставил изображение для BLU -
@@ -267,7 +277,7 @@ def _team_column(blu_tex_name, red_tex_name, col_idx, ask, ctx, slots, tex,
     # красного. Текстура «из игры» лежит ссылкой - путь правки не трогаем
     if game_source.edited_vmt(blu_tex_name):
         game_source.put_edited_vmt(blu_tex_name, blu_vmt_path,
-                                   game_source.find_original_vmt(blu_tex_name, ctx, slots),
+                                   game_source.find_vmt_or_red(blu_tex_name, ctx, slots),
                                    slots.patched_cdmaterials_path, own_texture=not game_tex)
     if animated_fps:
         VMTService.enable_animated_basetexture(str(blu_vmt_path), animated_fps)

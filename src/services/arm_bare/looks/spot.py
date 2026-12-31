@@ -8,18 +8,19 @@ from __future__ import annotations
 
 from copy import copy
 from functools import cached_property
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, TypeVar
+from typing import Dict, List, NamedTuple, Optional, Sequence, TypeVar
 
 import numpy as np
 from PIL import Image
 
 from src.services.arm_bare import arm, hand
 from src.services.arm_wear import ink
+from src.services.arm_wear.bend import FINGERS
+from src.services.arm_wear.surface import eased, wrapped
 
 FORE = 10.0
 GIRTH = 2.5                             # обычный радиус предплечья, по нему размечены узоры вокруг руки
 _FACE = np.radians(35)                  # на столько наружу от сгиба локтя рука повёрнута к игроку
-_FINGERS = ("index", "middle", "ring", "pinky")
 _NEAR = 0.6                             # до костяшки не дальше этого
 _GRID = 32                              # узлов шума на сторону, дальше он повторяется
 _SEED, _KINDS = 11, 100               # шумов у одного узора меньше, чем _KINDS
@@ -39,7 +40,7 @@ def marks(at: hand.Rest, axis: arm.Line, position: np.ndarray, place: np.ndarray
 
 
 def _to_knuckle(at: hand.Rest, position: np.ndarray) -> np.ndarray:
-    names = [f"bip_{finger}_0" for finger in _FINGERS]
+    names = [f"bip_{finger}_0" for finger in FINGERS[1:]]
     if any(f"{name}_{at.side}" not in at.world for name in names):
         return np.full(len(position), 99.0)
     row = np.array([at.at(name) for name in names])
@@ -47,6 +48,11 @@ def _to_knuckle(at: hand.Rest, position: np.ndarray) -> np.ndarray:
     out *= (1 if at.side == "l" else -1) / np.linalg.norm(out)
     size = np.linalg.norm(row[-1] - row[0]) / 3
     return np.linalg.norm(position[:, None] - (row + out * size * 0.6), axis=2).min(1)
+
+
+def unrolled(along: np.ndarray, turn: np.ndarray, far: np.ndarray) -> np.ndarray:
+    """Место на выпрямленной руке. По нему считаются расстояния: пальцы стоят рядом, как и на самом деле"""
+    return np.stack([along, far * np.cos(turn), far * np.sin(turn)], -1).astype(np.float32)
 
 
 class Bent(NamedTuple):
@@ -57,31 +63,32 @@ class Bent(NamedTuple):
 
 
 class Spot:
-    """`worn` - (H, W) где рука на картинке, `values` - (H, W, 9) место, см. marks.
+    """`worn` - (H, W) где рука на картинке, `own` - (N, 9) место её пикселей, см. marks.
     Поля - по пикселю руки
 
     `seed` - номер узора. У нулевого всё стоит, как задумано, у остальных места, шум и
     подробности свои, а рисунки левой и правой руки бывают и наоборот"""
 
-    def __init__(self, values: np.ndarray, worn: np.ndarray, seed: int = 0) -> None:
-        own = values[worn]
+    def __init__(self, own: np.ndarray, worn: np.ndarray, seed: int = 0) -> None:
         self.along = own[:, _ALONG]                     # от запястья к локтю
         self.turn = np.arctan2(own[:, _SIN], own[:, _COS])      # 0 - к игроку
         self.far = own[:, _FAR]                         # от оси руки
-        self._sides = own[:, _LEFT] > 0.5
+        self.true_left = own[:, _LEFT] > 0.5
         self.knuckle = own[:, _KNUCKLE]                 # до ближней костяшки
         self.worn = worn
         # Шум гладкий, вчетверо меньшей картинки ему хватает
         high, wide = worn.shape
         count = worn.reshape(high // 2, 2, wide // 2, 2).sum((1, 3))
-        point = (values[..., _POINT] * worn[..., None]).reshape(high // 2, 2, wide // 2, 2, 3).sum((1, 3))
+        point = np.zeros((*worn.shape, 3), np.float32)
+        point[worn] = own[:, _POINT]
+        point = point[::2, ::2] + point[::2, 1::2] + point[1::2, ::2] + point[1::2, 1::2]
         self._few = count > 0
         self._point = (point[self._few] / count[self._few][:, None]).astype(np.float32)
         self._begin(seed)
 
     def _begin(self, seed: int) -> None:
         self.seed = seed
-        self.left = self._sides != self.pick((False, True), 0)
+        self.left = self.true_left != self.pick((False, True), 0)
         self._ready: Dict[tuple, np.ndarray] = {}
 
     @cached_property
@@ -95,16 +102,10 @@ class Spot:
         """Угол от тыльной стороны кисти"""
         out = self.turn.copy()
         for side in (False, True):
-            mine = self._sides == side
+            mine = self.true_left == side
             ends = self.turn[mine & (self.knuckle < _NEAR)]
             out[mine] -= np.arctan2(np.sin(ends).sum(), np.cos(ends).sum()) if len(ends) else np.pi
-        return (out + np.pi) % (2 * np.pi) - np.pi
-
-    def back(self) -> "Spot":
-        """Те же руки, но повёрнутые к игроку тыльной стороной кисти"""
-        out = copy(self)
-        out.turn = self.behind
-        return out
+        return wrapped(out)
 
     def again(self, seed: int) -> "Spot":
         """Те же руки под другой узор"""
@@ -140,15 +141,17 @@ class Spot:
 
 
 def step(value: np.ndarray, low: float, high: float) -> np.ndarray:
-    share = ((value - low) / (high - low)).clip(0, 1)
-    return share * share * (3 - 2 * share)
+    return eased((value - low) / (high - low))
 
 
 def _noise(at: np.ndarray, kind: int) -> np.ndarray:
     grid = np.random.default_rng(_SEED + kind).random(_GRID ** 3, np.float32)
+    return ink.pieces(lambda part: _between(grid, part), at)
+
+
+def _between(grid: np.ndarray, at: np.ndarray) -> np.ndarray:
     cell = np.floor(at)
-    way = (at - cell).astype(np.float32)
-    way = way * way * (3 - 2 * way)
+    way = eased((at - cell).astype(np.float32))
     near = cell.astype(np.int64) % _GRID
     far = (near + 1) % _GRID
     out = np.zeros(len(at), np.float32)

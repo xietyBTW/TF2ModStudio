@@ -59,19 +59,22 @@ The same **Clothes** panel has two buttons above the list of items. **No sleeves
 The buttons work separately and together, and any cosmetic from the list can be worn on top. <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings everything back.
 
 - **Skin of the arms** is a separate card: the left arm is on its left side, the right arm on its right side, hands on top and the arms themselves below. No two places share the same spot on the card.
-- **Tattoos and layers.** Once something is taken off, this button appears in the **Skin** row. It opens a panel on the right of the frame with three sections, see below.
+- **Tattoos and layers.** The skin menu with three sections slides out on the right of the frame together with the panel, see below. You can draw on any skin that shows. Only the Pyro, the Medic and the Spy have to be undressed for it: the other classes have bare skin as they are. The arrow at the top folds the menu when it is in the way.
+- **Clothes over tattoos.** A tattoo belongs to the arm, not to the button. Put the gloves back and it hides under them, take them off and it shows again. A hidden tattoo has a crossed out eye in the menu.
 - **A picture over a whole part.** Press **Split into parts**, cut the forearm off the hand with the scissors and put your picture on the part you need. It shows up only there.
 - **On the Spy** the hand with the watch and the one with the disguise kit change too. To see it, choose the **Watch** slot in the **First person** scene.
 - **On the Engineer** the arms with the Gunslinger change as well: the mechanical hand stays, the sleeve goes. The slot is called **Robot hand**.
 
-What the **Tattoos and layers** panel has:
+What the skin menu has:
 
 - **Skin.** The regular one or the class's own, see the table below. **Liveliness** adds a flush, creases, pores and moles. With the class's own skin on, **Another pattern** lays the drawings out anew and **Strength** makes them paler.
-- **Tattoos.** 13 ready sketches: old school and patterns around the arm. Pick a sketch and it lands on the arm. The selected tattoo has a box around it in the frame: drag the middle to move it, a corner to resize it, the round handle to turn it, with **Shift** in steps of 15 degrees. Click another tattoo to select it, click bare skin to move the selected one there. Every tattoo has its own size, tilt, strength and arm, and **Ink** draws it in a single color. Twelve of them fit at most.
-- **Your own tattoo.** Press **Your image** or drop a file on the panel or on the arm. A plain background is removed by itself, and the picture stays in the **Own** section for all classes. The cross takes it off the list, the arms keep it.
-- **Layers.** Veins, bruises, scars, hair (down to the wrist) and dirt, each with a slider. They go over any skin and mix with each other. **Rearrange** changes the places.
+- **Tattoos.** 13 ready sketches: old school and patterns around the arm. Pick a sketch and it lands where the skin shows. The selected tattoo has a box around it in the frame: drag the middle to move it, a corner to resize it, the round handle to turn it, with **Shift** in steps of 15 degrees. Click another tattoo to select it, click bare skin to move the selected one there. Every tattoo has its own size, tilt, strength and arm, and **Ink** draws it in a single color. Twelve of them fit at most.
+- **Your own tattoo.** Press **Your image** or drop a file on the menu or on the arm. A plain background is removed by itself, and the picture stays in the **Own** section for all classes. The cross takes it off the list, the arms keep it.
+- **Layers.** Veins, bruises, scars, hair (down to the wrist), dirt and blood. Pick a layer and press **Place at random**: it lays itself out, and **Another variant** moves only that layer. **Amount** makes the layer weaker or stronger, at zero it is gone. Layers go over any skin and mix with each other, an orange dot marks the ones already on the arm.
+- **Brush.** Pick a layer, open **Draw with a brush** and drag over the arm. Next to the arm the mouse turns the camera as usual. What you draw adds up: a bruise gets darker and wider with every pass, pieces of blood join together, and the knuckles get more of it. Hold the brush in one place and it gets thicker there too. **Strength** is the limit, **Age** takes a bruise from red to yellow and blood from fresh to dried, and dirt can be earth, soot or oil. A scar and a vein are lines, one stroke is one line.
+- **Eraser.** Works on the chosen layer only, including what was placed at random, so a bruise you don't like can be removed. **Ctrl+Z** takes back one stroke at a time, **Escape** puts the brush away.
 
-All of it shows on the **Skin of the arms** card too. The round arrow in the panel brings the regular skin back.
+All of it shows on the **Skin of the arms** card too. The round arrow in the menu brings the regular skin back. While nothing is drawn and the arms are dressed, the mod gets the game arms without this card.
 
 | Class | Own skin | Where it comes from |
 | --- | --- | --- |
@@ -161,7 +164,7 @@ The list of skies comes from your game installation, so skies added in updates a
 The album for a sky has seven cards:
 
 - **360° panorama** comes first. Drop a 360-degree photo with a 2:1 aspect ratio, and the app cuts it into all six faces.
-- Six face cards follow: `up`, `dn`, `lf`, `rt`, `ft`, `bk`. An image on a face card replaces just that face, on top of what the panorama gave.
+- Six face cards follow: `up`, `dn`, `lf`, `rt`, `ft`, `bk`. An image on a face card replaces just that face, on top of what the panorama gave. Without a panorama all six faces need an image.
 
 The 3D view shows the sky as a cube around the camera, so you can look around and check the seams. If the game is missing some faces of a stock sky, the status line says how many were found.
 

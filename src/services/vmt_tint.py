@@ -220,16 +220,22 @@ def with_mask(image_path: str, out_path: str,
     места и своей текстуры
     """
     try:
-        from PIL import Image
+        from PIL import Image, ImageSequence
         with Image.open(image_path) as img:
-            rgb = img.convert("RGB")
-        if mask_png:
-            with Image.open(mask_png) as m:
-                alpha = m.convert("RGBA").getchannel("A").resize(rgb.size, Image.LANCZOS)
+            if mask_png:
+                with Image.open(mask_png) as m:
+                    alpha = m.convert("RGBA").getchannel("A").resize(img.size, Image.LANCZOS)
+            else:
+                alpha = Image.new("L", img.size, 0)
+            frames, times = [], []
+            for frame in ImageSequence.Iterator(img):
+                frames.append(frame.convert("RGB"))
+                frames[-1].putalpha(alpha)
+                times.append(frame.info.get("duration", 0))
+        if len(frames) > 1:
+            fast_png.save_animation(frames, out_path, times)
         else:
-            alpha = Image.new("L", rgb.size, 0)
-        rgb.putalpha(alpha)
-        fast_png.save(rgb, out_path)
+            fast_png.save(frames[0], out_path)
         return True
     except Exception as exc:
         logger.warning(f"[tint] маска для {image_path} не наложена: {exc}")

@@ -449,6 +449,18 @@ class CustomModelComesBackTests(unittest.TestCase):
         # Игровая модель грузится заново - своя не остаётся в кадре
         self.session.controller.load_game_model.assert_called_once()
 
+    def test_same_edit_after_forget_can_be_undone(self):
+        """Прежний снимок оставался текущим, и такая же правка шагом не была"""
+        self.session.preview.apply_user_edits(self._work(True))
+        self.session._edits_reset()
+        with mock.patch.object(work_keeper, 'forget',
+                               side_effect=lambda s, key: s.forget_user_edits()):
+            self.session.works.forget()
+        self.assertFalse(self.session.edit_history()['undo'])
+        self.session.preview.apply_user_edits(self._work(True))
+        self.session._edits_commit()
+        self.assertTrue(self.session.edit_history()['undo'])
+
 
 if __name__ == '__main__':
     unittest.main()

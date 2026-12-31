@@ -103,3 +103,12 @@ def test_each_side_gets_the_normal_of_its_picture(tmp_path):
     masked = [n for n in ('gun', 'gun_blue', 'lights_blue')
               if 'basemapalphaphongmask' in (tmp_path / f'{n}.vmt').read_text()]
     assert masked == ['lights_blue']
+
+
+def test_game_gold_of_the_made_blue_team_stays_flat(editor):
+    """Игровой картинкой едет только синее золото, рельеф был лишь у него"""
+    red, gold = paint(editor, 'gun'), str(editor.dir / 'gold.png')
+    Image.new('RGB', (8, 8), 'yellow').save(gold)
+    editor.t.australium_mat_name, editor.t.australium_frame = 'gun_gold', gold
+    assert set(editor.plan(ON, {'gun_gold_blue': gold})) == {'gun'}
+    assert set(editor.plan(ON, {'gun_gold_blue': red})) == {'gun', 'gun_gold_blue'}

@@ -12,7 +12,6 @@ from src.shared.constants import Team
 from src.domain.preview.texture_state import (
     SINGLE_TEX_KEY,
     PreviewTextureState,
-    team_priority,
 )
 
 
@@ -30,12 +29,6 @@ class TextureStateBase(unittest.TestCase):
         p = self.dir / f"{name}.png"
         p.write_bytes(b"x")
         return str(p)
-
-
-class TeamPriorityTests(unittest.TestCase):
-    def test_active_team_first(self):
-        self.assertEqual(team_priority(Team.RED), [Team.RED, Team.BLU])
-        self.assertEqual(team_priority(Team.BLU), [Team.BLU, Team.RED])
 
 
 class MiscCardTests(TextureStateBase):
@@ -344,6 +337,17 @@ class BuildOutputsTests(TextureStateBase):
         self.state.textures[Team.BLU] = {"extra": other, "c_gun": main}
         self.assertEqual(self.state.blu_main(), main)
 
+    def test_gold_picture_is_not_the_blue_skin(self):
+        """Австралий общий на команды и лежит в обеих: у лечебной пушки его
+        картинка уезжала на обычный синий скин"""
+        t = self.state
+        t.material_names, t.main_material = [SINGLE_TEX_KEY], "c_gun"
+        t.blu_frames, t.australium_mat_name = [self.png("game_blu")], "c_gun_gold"
+        t.set_texture("c_gun_gold", self.png("gold"))
+        self.assertTrue(t.textures[Team.BLU].get("c_gun_gold"))
+        self.assertIsNone(t.blu_main())
+        self.assertIsNone(t.uploaded_for_mat("c_gun_blue"))
+
     def test_uploaded_for_mat_red_name_never_returns_blu(self):
         self.state.blu_name_map = {"medic_red": "medic_blue"}
         self.state.textures[Team.BLU]["medic_red"] = self.png("blu")
@@ -375,14 +379,17 @@ class BuildOutputsTests(TextureStateBase):
         self.state.textures[Team.BLU][SINGLE_TEX_KEY] = main_blu
         self.assertEqual(self.state.uploaded_for_mat("somemat_blue"), main_blu)
 
-    def test_slot_paths_skip_single_key_and_prefer_active_team(self):
+    def test_slot_paths_skip_single_key_and_never_take_the_blue_picture(self):
         red = self.png("red")
         blu = self.png("blu")
         self.state.textures[Team.RED] = {"mat": red, SINGLE_TEX_KEY: red}
         self.state.textures[Team.BLU] = {"mat": blu}
         self.assertEqual(self.state.uploaded_slot_paths(), {"mat": red})
         self.state.active_team = Team.BLU
-        self.assertEqual(self.state.uploaded_slot_paths(), {"mat": blu})
+        self.assertEqual(self.state.uploaded_slot_paths(), {"mat": red})
+        self.state.force_team = True
+        self.state.textures[Team.RED] = {}
+        self.assertEqual(self.state.uploaded_slot_paths(), {})
 
     def test_blu_uploaded_paths(self):
         blu = self.png("blu")

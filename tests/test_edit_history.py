@@ -134,7 +134,7 @@ class GeometryTests(_Session):
 
     def test_undoing_the_own_model_brings_the_game_one_back(self):
         self._put_own_model()
-        self.session.undo_edits(-1)
+        self.assertTrue(self.session.undo_edits(-1)['scene_changed'])
         self.assertIsNone(self.session.preview.custom_smd_path)
         self.session.controller.load_game_model.assert_called_once()
 
@@ -151,7 +151,7 @@ class GeometryTests(_Session):
         """OBJ живёт один запуск: терять его на отмене текстуры нельзя"""
         self._put_own_model()
         self.session.set_texture('own', self.tex)
-        self.session.undo_edits(-1)
+        self.assertFalse(self.session.undo_edits(-1)['scene_changed'])
         self.assertEqual(self.session.preview.custom_obj_path, 'obj-of-this-run')
         self.session._on_model_ready.assert_not_called()
 

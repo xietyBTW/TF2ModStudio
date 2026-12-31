@@ -92,6 +92,11 @@ export function freshenStage() {
   root.classList.add('is-fresh');
 }
 
+/** Панель на месте альбома работает по модели рядом: нужны обе половины */
+export function showHalves() {
+  if (work.dataset.view !== 'both') document.querySelector('.modes [data-view="both"]')?.click();
+}
+
 // Каталог: вошёл, выбрал, вышел
 export const floating = () => root.dataset.panels === 'float';
 export const openCat = () => {
@@ -149,6 +154,12 @@ document.addEventListener('keydown', (e) => {
 export function setStatus(text, busy) {
   writeState(text);
   setBusy(busy);
+}
+
+/** Открыли другое: итог и ошибка прошлого к нему не относятся. Идущая сборка
+ *  полосу держит, иначе её было бы нечем остановить */
+export function freshStatus() {
+  if (document.getElementById('buildstop').hidden) setStatus('Готово', false);
 }
 
 /** Текст полосы - в своём span: длинное сообщение режется многоточием

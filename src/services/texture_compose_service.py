@@ -15,15 +15,14 @@ from __future__ import annotations
 import hashlib
 import math
 import os
-import struct
-import zlib
 from dataclasses import dataclass, fields
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
-from src.services import fast_png
+from src.services import fast_png, gif_fit
+from src.services.texture_service import resize_straight
 from src.services.uv_wrap import draw_wrapped
 from src.shared.byte_lru import ByteLru
 from src.shared.logging_config import get_logger
@@ -404,10 +403,11 @@ def _repainted(base: Image.Image, paint: Image.Image,
                            'RGB').convert('RGBA')
 
 
-#: Больше кадров в VTF не влезает по-хорошему: анимация в Source живёт на весь
-#: материал, и каждый кадр - ещё одна полноразмерная картинка в моде. Гифка на
-#: 200 кадров раздула бы текстуру предмета в двести раз
-_MAX_FRAMES = 64
+#: Склейка длиннее пишется сразу в размере мода: 63 кадра 2048 - это уже
+#: четверть гигабайта на диске
+_BIG_FRAMES = 63
+#: Сторона кадра для показа на модели
+_VIEWER_SIDE = 1024
 
 
 def _frames_of(path: str) -> int:
@@ -451,8 +451,23 @@ def _shrunk(image: Image.Image, size: Optional[int]) -> Image.Image:
     if not size or max(image.size) <= size:
         return image
     k = size / max(image.size)
-    return image.resize((max(1, round(image.size[0] * k)),
-                         max(1, round(image.size[1] * k))), Image.LANCZOS)
+    return resize_straight(image, (max(1, round(image.size[0] * k)),
+                                   max(1, round(image.size[1] * k))), Image.LANCZOS)
+
+
+def _picks(path: Optional[str], limit: int) -> Tuple[Sequence[int], int]:
+    """(какие кадры брать, задержка каждого в мс). Все влезают - задержка 0:
+    у кадров остаётся своя"""
+    total = _frames_of(path) if path else 1
+    if total <= limit or limit == 1:
+        return range(min(total, limit)), 0
+    picks, delays = gif_fit.thin(gif_fit.read(path)[0], limit)
+    return picks, round(delays[0])
+
+
+def _steps(picks: Sequence[int]):
+    """На сколько кадров шагнуть перед каждым из `picks`; 0 - кадр повторяется"""
+    return (at - before for at, before in zip(picks, (-1, *picks)))
 
 
 def frame_count(path: str) -> int:
@@ -462,8 +477,7 @@ def frame_count(path: str) -> int:
 
 
 def export_frames(path: str, out_dir: str, prefix: str,
-                  limit: int = _MAX_FRAMES,
-                  size: Optional[int] = None) -> Tuple[List[str], List[int]]:
+                  size: int = _VIEWER_SIDE) -> Tuple[List[str], List[int]]:
     """
     Раскладывает анимацию по PNG-кадрам и отдаёт (файлы, длительности в мс)
 
@@ -473,18 +487,23 @@ def export_frames(path: str, out_dir: str, prefix: str,
     мод. `size` ужимает кадр по длинной стороне: вьювер держит все кадры на
     видеокарте
     """
-    count = min(limit, _frames_of(path))
-    if count < 2:
+    total = _frames_of(path)
+    if total < 2:
         return [], []
+    size, limit = gif_fit.for_viewer(total, size)
+    picks, even = _picks(path, limit)
     os.makedirs(out_dir, exist_ok=True)
     made: List[str] = []
     delays: List[int] = []
     reader = _read_frames(path)
+    frame, delay = None, 100
     try:
-        for index in range(count):
-            frame, delay = next(reader)
+        for index, step in enumerate(_steps(picks)):
+            for _ in range(step):
+                frame, delay = next(reader)
             if frame is None:
                 break
+            delay = even or delay
             frame = _shrunk(frame, size)
             out = os.path.join(out_dir, f"{prefix}_{index:03d}.png")
             fast_png.save(frame, out)
@@ -493,57 +512,6 @@ def export_frames(path: str, out_dir: str, prefix: str,
     finally:
         reader.close()
     return made, delays
-
-
-class _ApngWriter:
-    """
-    Пишет APNG кадр за кадром, не держа их в памяти
-
-    Pillow умеет записать APNG только целиком: копирует ВСЕ кадры в список,
-    чтобы считать разницу между соседними. Кадр текстуры 2048×2048 - это
-    16 МБ, и шестьдесят кадров сборки положили бы приложение на ровном месте,
-    а потолок по числу кадров обрезал бы гифку
-
-    Первый кадр идёт в IDAT, остальные - в fdAT. Все кадры целые, одного размера, без разницы с
-    соседом: читателю (Pillow в сборке) так даже проще
-    """
-
-    _SIG = b'\x89PNG\r\n\x1a\n'
-
-    def __init__(self, fp, size: Tuple[int, int], count: int, loop: int = 0):
-        self._fp = fp
-        self._size = size
-        self._seq = 0
-        self._written = 0
-        fp.write(self._SIG)
-        self._chunk(b'IHDR', struct.pack('>IIBBBBB', size[0], size[1],
-                                         8, 6, 0, 0, 0))      # RGBA, 8 бит
-        self._chunk(b'acTL', struct.pack('>II', count, loop))
-
-    def _chunk(self, kind: bytes, data: bytes) -> None:
-        self._fp.write(struct.pack('>I', len(data)) + kind + data
-                       + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
-
-    def _next_seq(self) -> bytes:
-        seq = self._seq
-        self._seq += 1
-        return struct.pack('>I', seq)
-
-    def add(self, frame: Image.Image, delay_ms: int) -> None:
-        if frame.size != self._size:
-            raise ValueError('кадр APNG не того размера')
-        self._chunk(b'fcTL', self._next_seq() + struct.pack(
-            '>IIIIHHBB', self._size[0], self._size[1], 0, 0,
-            max(1, int(delay_ms)), 1000, 0, 0))
-        data = fast_png.pixel_data(frame.convert('RGBA').tobytes(), *self._size)
-        if self._written == 0:
-            self._chunk(b'IDAT', data)
-        else:
-            self._chunk(b'fdAT', self._next_seq() + data)
-        self._written += 1
-
-    def close(self) -> None:
-        self._chunk(b'IEND', b'')
 
 
 def _bytes(image: Image.Image) -> int:
@@ -772,9 +740,13 @@ def _plan(layers: Sequence[Layer], frames: Optional[int],
                     if l.image and os.path.isfile(l.image)})
     moving = paths + ([base_path] if base_path and os.path.isfile(base_path) else [])
     # Кадров столько, сколько у самой длинной анимации: короткие зациклятся
-    count = min(frames or _MAX_FRAMES, _MAX_FRAMES,
-                max((_frames_of(p) for p in moving), default=1))
-    return paths, count, max(moving, key=_frames_of, default=None)
+    count = max((_frames_of(p) for p in moving), default=1)
+    return paths, min(frames or count, count), max(moving, key=_frames_of, default=None)
+
+
+def longest_animation(layers: Sequence[Layer], base_path: Optional[str] = None) -> Optional[str]:
+    """Гифка, от которой у склейки столько кадров"""
+    return _plan(layers, None, base_path)[2]
 
 
 def is_moving(layers: Sequence[Layer], base_path: Optional[str] = None) -> bool:
@@ -816,6 +788,7 @@ def iter_frames(base_path: str, layers: Sequence[Layer],
         _BASES.put(base_id, base, _bytes(base))
 
     paths, count, longest = _plan(layers, frames, base_path)
+    picks, even = _picks(longest, count)
     ready = _masks_for(layers, base.size)
     # Готовые окна - только у неподвижной склейки: у анимации картинка слоя
     # своя на каждый кадр, и ключ пришлось бы вести ещё и по кадру
@@ -825,27 +798,29 @@ def iter_frames(base_path: str, layers: Sequence[Layer],
     # замирала на первом кадре и в 3D, и в моде
     under = (_read_frames(base_path)
              if count > 1 and _frames_of(base_path) > 1 else None)
+    patches = {}
+    delay = 100
     try:
-        for index in range(count):
+        for step in _steps(picks):
             if alive is not None and not alive():
                 return
-            patches = {}
-            delay = 100
-            for path, reader in readers.items():
-                patches[path], took = next(reader)
-                if path == longest:
-                    delay = took
+            for _ in range(step):
+                for path, reader in readers.items():
+                    patches[path], took = next(reader)
+                    if path == longest:
+                        delay = took
+                if under is not None:
+                    shot, took = next(under)
+                    if shot is None:
+                        return
+                    if base_path == longest:
+                        delay = took
             if under is not None:
-                shot, took = next(under)
-                if shot is None:
-                    return
                 base = _shrunk(shot, size)
-                if base_path == longest:
-                    delay = took
             frame, hits = _compose_frame(base, layers, ready, patches, keys)
             if not hits:
                 return                    # первый кадр пуст - пусты и остальные
-            yield frame, delay
+            yield frame, even or delay
     finally:
         for reader in readers.values():
             reader.close()
@@ -856,7 +831,8 @@ def iter_frames(base_path: str, layers: Sequence[Layer],
 def compose(base_path: str,
             layers: Sequence[Layer],
             out_path: str,
-            frames: Optional[int] = None) -> Optional[str]:
+            frames: Optional[int] = None,
+            mod_size: Optional[Tuple[int, int]] = None) -> Optional[str]:
     """
     Вклеивает в базовую текстуру всё, что назначено частям
 
@@ -866,7 +842,8 @@ def compose(base_path: str,
     цветов на кадр, и игровая текстура под наклейкой становится грязью
 
     Anim в Source - свойство ВСЕГО материала: анимируется вся текстура, просто
-    в остальных местах кадры одинаковые. Отсюда и потолок на число кадров
+    в остальных местах кадры одинаковые. Отсюда и потолок на число кадров:
+    сколько их игра прочитает в этом размере (gif_fit)
 
     Args:
         base_path: текстура, поверх которой рисуем (игровая или своя).
@@ -875,21 +852,28 @@ def compose(base_path: str,
         frames:    потолок кадров. 1 - только первый, обычный PNG: столько
                    видит превью (3D крутить APNG не умеет), и ради него не
                    стоит на каждый мазок собирать шестьдесят кадров по 16 МБ.
-                   None - все, сколько есть (до `_MAX_FRAMES`): так печёт
-                   сборка, кадр за кадром, память от их числа не зависит
+                   None - все, сколько есть: так печёт сборка, кадр за
+                   кадром, память от их числа не зависит
+        mod_size:  размер текстуры в моде. Кадров выйдет столько, сколько
+                   игра в нём прочитает
 
     Returns:
         Путь к склейке или None, если рисовать оказалось нечего
     """
     from src.services import vmt_tint
 
-    count = _plan(layers, frames, base_path)[1]
+    _, count, longest = _plan(layers, frames, base_path)
+    size = None
+    if mod_size and count > 1:
+        fit = gif_fit.fit(gif_fit.read(longest)[0], gif_fit.read(base_path)[1], mod_size)
+        count = frames = len(fit.picks)
+        size = max(fit.size) if count > _BIG_FRAMES else None
     game = vmt_tint.stroke_mask(base_path)
     os.makedirs(os.path.dirname(out_path) or '.', exist_ok=True)
     writer = None
     drawn = 0
     with open(out_path, 'wb') as fp:
-        for frame, delay in iter_frames(base_path, layers, frames):
+        for frame, delay in iter_frames(base_path, layers, frames, size):
             drawn += 1
             if game:
                 frame = vmt_tint.unstroked_masked(frame, game[1], game[2])
@@ -901,7 +885,7 @@ def compose(base_path: str,
                 fast_png.save(frame, fp)
                 break
             if writer is None:
-                writer = _ApngWriter(fp, frame.size, count)
+                writer = fast_png.ApngWriter(fp, frame.size, count)
             writer.add(frame, delay)
         if writer is not None:
             writer.close()
@@ -918,8 +902,7 @@ def compose(base_path: str,
 
 
 def export_composite_frames(base_path: str, layers: Sequence[Layer],
-                            out_dir: str, size: Optional[int] = None,
-                            alive=None) -> Tuple[List[str], int]:
+                            out_dir: str, alive=None) -> Tuple[List[str], int]:
     """
     Кадры склейки файлами для вьювера: (файлы, кадров в секунду)
 
@@ -929,7 +912,8 @@ def export_composite_frames(base_path: str, layers: Sequence[Layer],
     os.makedirs(out_dir, exist_ok=True)
     made: List[str] = []
     delays: List[int] = []
-    for frame, delay in iter_frames(base_path, layers, None, size, alive):
+    size, limit = gif_fit.for_viewer(_plan(layers, None, base_path)[1], _VIEWER_SIDE)
+    for frame, delay in iter_frames(base_path, layers, limit, size, alive):
         out = os.path.join(out_dir, f"frame_{len(made):03d}.png")
         fast_png.save(frame, out)
         made.append(out)
@@ -939,9 +923,10 @@ def export_composite_frames(base_path: str, layers: Sequence[Layer],
     return made, fps_of(delays)
 
 
-def fps_of(delays: Sequence[int]) -> int:
+def fps_of(delays: Sequence[int]) -> float:
     """Кадров в секунду по задержкам кадров в мс: частота одна на всю анимацию"""
     # Задержка короче 20 мс у гифок означает «как получится» - браузеры и
     # сборка (TextureService._fps_from_durations) читают её как 100
     vals = [d if d >= 20 else 100 for d in delays] or [100]
-    return max(1, min(60, round(1000 * len(vals) / sum(vals))))
+    # Не целым: округлённая частота расходится с той, что уйдёт в мод
+    return max(1, min(60, round(1000 * len(vals) / sum(vals), 2)))

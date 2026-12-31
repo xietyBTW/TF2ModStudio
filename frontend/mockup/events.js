@@ -34,11 +34,11 @@ import {
   showSpecialAnimated,
   specialSceneFailed,
   showSpecialScene,
-  showSkybox,
   setCardTitles,
   showPartsAnimation,
   showDecor,
   festiveFailed,
+  keepHands,
 } from './preview.js';
 import { setFpRig } from './fov.js';
 
@@ -165,6 +165,7 @@ api.subscribe((ev) => {
         // Риг СТРОГО до сцены: applyTransform читает его при показе модели,
         // иначе камера встаёт орбитой и кадр оказывается пустым
         setFpRig(w, ev.rig);
+        keepHands(w, true);
         w.loadViewmodelAnimated(ev.scene, 0);
       });
       fpClipArrived();      // целая сцена - тоже приезд клипа шага
@@ -242,8 +243,9 @@ api.subscribe((ev) => {
     }
 
     case 'skybox':
-      // Событие целиком: кроме граней в нём панорама - ей нужна своя карточка
-      showSkybox(ev);
+      // Вместе с гранями нужен номер предмета: по номеру прошлого картинку на
+      // небо не примут
+      refreshView();
       break;
 
     // Этап двигает линию, подшаг (упаковка, замена модели) только

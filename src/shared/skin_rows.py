@@ -4,7 +4,7 @@
 материала и строку стиля - со своими ошибками регистра и границ. Вопросы к
 таблице задаются здесь: превью, модель текстур и сборка отвечают одинаково"""
 
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from src.shared.game_paths import game_path
 from src.shared.team_names import team_form
@@ -30,6 +30,13 @@ def name_in(names: Sequence[str], name: str) -> str:
     регистре QC, а карточки в нижнем, и у медалей ETF2L стиль не находил ни одной"""
     i = find_name(names, name)
     return names[i] if i >= 0 else name
+
+
+def game_blue(team_map: Dict[str, str], name: str) -> str:
+    """Синяя пара материала в игре (qc_skin_parser.team_material_map), '' - её нет"""
+    red = name_in(list(team_map), name)
+    blue = team_map.get(red, red)
+    return game_path(blue).rsplit('/', 1)[-1] if blue.lower() != red.lower() else ''
 
 
 def is_team_row_pair(red_row: Sequence[str], blu_row: Sequence[str]) -> bool:

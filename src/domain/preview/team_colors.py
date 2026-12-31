@@ -3,14 +3,15 @@
 
 Включение - флаг в PreviewTextureState: синюю строку синтезирует сборка, а
 выбор синей («Игровая / Как красная / своя») тот же, что у игровой командной
-карточки (_blue_card). Отмена живёт здесь: она чистит то, что существовало
-только из-за командности
+карточки (blue_card). Отмена живёт здесь: она чистит то, что существовало
+только из-за командности. У вшитого в модель своё правило: side_cards.force_team
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.domain.preview.side_cards import is_baked
 from src.shared.constants import Team
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ def apply(t: "PreviewTextureState") -> None:
     blu = t.textures.get(Team.BLU, {})
     for mat in list(blu):
         if (not t.is_team_material(mat) and not t.is_variant_material(mat)
-                and blu[mat] == red.get(mat)):
+                and not is_baked(mat) and blu[mat] == red.get(mat)):
             blu.pop(mat, None)
     t.force_team = True
     t.active_team = Team.RED
@@ -46,7 +47,7 @@ def remove(t: "PreviewTextureState") -> None:
     """
     blu = t.textures.get(Team.BLU, {})
     for mat in list(blu):
-        if not t.is_team_material(mat) and not t.is_variant_material(mat):
+        if not t.is_team_material(mat) and not t.is_variant_material(mat) and not is_baked(mat):
             blu.pop(mat, None)
     t.blu_like_red = {key for key in t.blu_like_red if '@' in key}
     t.force_team = False

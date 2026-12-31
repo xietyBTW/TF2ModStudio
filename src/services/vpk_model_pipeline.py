@@ -19,7 +19,7 @@ from typing import Iterable, List, Optional, Tuple
 
 from src.services.debug_service import DebugService
 from src.services import model_decompile_service as mds
-from src.services import qc_skin_parser
+from src.services import class_place, qc_skin_parser
 from src.services.model_build_service import ModelBuildService
 from src.services.model_service import ModelService
 from src.services import smd_service
@@ -41,6 +41,30 @@ def materials_of(qc_path: str) -> List[str]:
     """Материалы модели. Именно этот QC: рядом бывают другие (стили шапки, гирлянда)"""
     return sorted({m for row in qc_skin_parser.parse_skin_layout(qc_path).all_rows for m in row},
                   key=str.lower)
+
+
+def own_skin_table(qc_path: str, ref_smd: str) -> List[str]:
+    """Таблица скинов модели «со своими материалами» - по материалам меша.
+    Игровая вернула бы синим игровую картинку. Returns: материалы меша"""
+    names = SMDService.ordered_unique_materials(ref_smd)
+    ModelBuildService.replace_texturegroup_in_qc(
+        qc_path, ModelBuildService.generate_renamed_texturegroup([names], {}))
+    return names
+
+
+def same_materials(qc_path: str, main_qc: str) -> None:
+    """Модели класса - таблица скинов и папки текстур основной модели: своя
+    сетка со своими материалами у них одна на всех"""
+    rows = qc_skin_parser.parse_texturegroup_rows(main_qc)
+    if rows:
+        ModelBuildService.replace_texturegroup_in_qc(
+            qc_path, ModelBuildService.generate_renamed_texturegroup(rows, {}))
+    mine, main = (Path(p).read_text(encoding='utf-8').splitlines() for p in (qc_path, main_qc))
+
+    def folder(line: str) -> bool:
+        return line.lstrip().lower().startswith('$cdmaterials')
+    lines = [line for line in mine if not folder(line)] + list(filter(folder, main))
+    Path(qc_path).write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
 class VpkModelPipeline:
@@ -204,6 +228,7 @@ class VpkModelPipeline:
         emit_sub,
         keep_user_materials: bool = False,
         part_models: Optional[dict] = None,
+        own_home_smd: str = '',
     ) -> None:
         """
         Применяет пользовательскую замену модели поверх декомпилированных SMD
@@ -242,7 +267,8 @@ class VpkModelPipeline:
                     # названия материалов из оригинального (иначе текстуры не загрузятся),
                     # данные треугольников из пользовательского (это то, что юзер хочет заменить)
                     SMDService.replace_model_sections(
-                        replace_model_smd_path,
+                        class_place.placed(replace_model_smd_path, own_home_smd,
+                                           original_smd_path, str(ctx.temp_dir / 'own_main')),
                         original_smd_path,
                         original_smd_path,  # Перезаписываем оригинальный файл под тем же именем
                         progress_cb=lambda pct: emit_sub(pct, tr(language, 'build_sub_replacing_model')),
@@ -348,6 +374,7 @@ class VpkModelPipeline:
         style_cells: Optional[dict] = None,
         textures_vpk: Optional[str] = None,
         strip_paints: bool = False,
+        own_home_smd: str = '',
     ) -> None:
         """
         Собирает модель для остальных классов мультиклассовой шапки при замене модели
@@ -429,13 +456,16 @@ class VpkModelPipeline:
         )
 
         def one(mdl_rel: str) -> Optional[Tuple[str, List[str]]]:
+            if ctx.cancelled():
+                return None
             label = _cls_of(mdl_rel) or Path(mdl_rel).stem
             try:
                 return VpkModelPipeline._class_hat_model(
                     ctx, mdl_rel, label,
                     replace_model_smd_path if has_geometry else None,
                     keep_user_materials, tf2_misc_vpk, studiomdl_exe, tf_dir,
-                    bypass_prefix, part_specs, part_source_qc, part_names, style_cells)
+                    bypass_prefix, part_specs, part_source_qc, part_names, style_cells,
+                    own_home_smd)
             except Exception as exc:
                 logger.warning(
                     f"[HAT MULTI] класс {label}: ошибка сборки модели - класс останется "
@@ -458,6 +488,8 @@ class VpkModelPipeline:
                 elif VpkModelPipeline._class_own_materials(
                         ctx, *built, bypass_prefix, textures_vpk, tf2_misc_vpk, strip_paints):
                     other.append(label)
+        if ctx.cancelled():
+            return
         if other:
             ctx.warn(f"На этих классах у шапки свой материал, и он останется игровым: {', '.join(other)}. "
                      "Для них соберите отдельный мод: оставьте в окне сборки только этот класс")
@@ -470,7 +502,7 @@ class VpkModelPipeline:
         ctx, mdl_rel: str, label: str, replace_smd: Optional[str],
         keep_user_materials: bool, tf2_misc_vpk: str, studiomdl_exe: str, tf_dir: str,
         bypass_prefix: str, part_specs: Optional[list], part_source_qc: str,
-        part_names: Iterable[str], style_cells: Optional[dict],
+        part_names: Iterable[str], style_cells: Optional[dict], own_home_smd: str = '',
     ) -> Tuple[str, List[str]]:
         """Модель одного класса шапки: распаковать, поправить, собрать, положить
         в мод. Возвращает её QC и игровые папки материалов. Классы собираются одновременно, у каждого своя папка: имя файла
@@ -498,11 +530,13 @@ class VpkModelPipeline:
             if not ref_smd:
                 raise FileNotFoundError("reference SMD not found")
             SMDService.replace_model_sections(
-                replace_smd, ref_smd, ref_smd,
+                class_place.placed(replace_smd, own_home_smd, ref_smd, str(cls_root)),
+                ref_smd, ref_smd,
                 keep_user_materials=keep_user_materials, qc_path=qc_p,
             )
             if keep_user_materials:
                 ModelBuildService.define_missing_bones(qc_p, ref_smd)
+                own_skin_table(qc_p, ref_smd)
 
         # Строки стилей - как у основной модели: стиль шапки один на все классы
         apply_style_cells(qc_p, style_cells, part_source_qc)
@@ -519,6 +553,9 @@ class VpkModelPipeline:
         # Патчим cdmaterials в ту же папку обхода, что и основная модель -
         # чтобы модель класса нашла нашу текстуру по тому же пути
         ModelBuildService.patch_qc_file(qc_p, bypass_prefix)
+        if ref_smd and keep_user_materials:
+            same_materials(qc_p, part_source_qc)
+            cds = []        # файлы материалов уже положила основная модель
         ModelBuildService.compile(qc_p, str(comp_d), studiomdl_exe, tf_dir)
 
         # Копируем скомпилированные файлы в VPK по $modelname этого класса

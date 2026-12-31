@@ -89,6 +89,11 @@ function togglePause() {
 }
 document.getElementById('ppause').addEventListener('click', togglePause);
 
+/** Другой эффект начинается с нуля частиц: на паузе кадр остался бы пустым */
+export function resumePlay() {
+  if (pPaused) togglePause();
+}
+
 //: Скорость времени по кругу: 100% -> 50% -> 25% -> 100%. Быстрые эффекты (крит,
 //: вспышка) на глаз не разобрать без замедления
 const SPEEDS = [1, 0.5, 0.25];

@@ -79,6 +79,9 @@ export function applyLook(values) {
   dockFx.set(values.build_fx);
 }
 
+//: Путь к прелоадеру до правки: проверка обходит папку, и зря её не зовём
+let hadPreloader = '';
+
 export async function openSettings() {
   const cfg = await api.settings();
   const v = cfg.values;
@@ -90,7 +93,8 @@ export async function openSettings() {
   showFindTf2(!cfg.tf2_ok);
   showTours();
   document.getElementById('cfg-export').value = v.export_folder || '';
-  document.getElementById('cfg-preloader').value = v.preloader_path || '';
+  hadPreloader = v.preloader_path || '';
+  document.getElementById('cfg-preloader').value = hadPreloader;
   document.querySelectorAll('[data-pick]').forEach((b) => { b.hidden = !cfg.folder_picker; });
   fillSelect('cfg-format', cfg.formats, v.export_image_format);
   fillSelect('cfg-lang', cfg.languages, v.language);
@@ -319,7 +323,12 @@ document.getElementById('cfg-save').addEventListener('click', async () => {
     build_fx: readFx(),
     model_cache_mb: Number(document.getElementById('cfg-cachecap').value),
   });
-  if (res.error) { notifyApp(res.error, 'error'); return; }
+  if (res.error) {
+    // Нижняя полоса под открытым окном затемнена, там ошибку не заметить
+    document.getElementById('cfg-note').textContent = res.error;
+    notifyApp(res.error, 'error');
+    return;
+  }
   cfgDlg.close();
   // Язык пропитывает всё: разметку, то, что построил код, и то, что
   // присылает Python уже словами (звуки, подписи эффектов, фасеты).
@@ -339,6 +348,11 @@ document.getElementById('cfg-save').addEventListener('click', async () => {
   applyLook(res.values || {});
   // Путь к игре мог измениться - подпись внизу обязана это показать
   showTf2Path();
+  // Прелоадер без копий файлов игры молчал бы: частицы и небо шли бы из мода
+  const { preloader_path: preloader } = res.values || {};
+  if (preloader && preloader !== hadPreloader && !(await api.checkPreloader(preloader)).ok) {
+    notifyApp('По пути к прелоадеру нет его копий файлов игры', 'error');
+  }
 });
 
 /** Занавес и перезагрузка страницы: гаснет в цвет фона, поднимается на том

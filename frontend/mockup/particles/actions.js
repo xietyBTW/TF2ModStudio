@@ -7,6 +7,7 @@
 
 import * as api from '../api.js';
 import { ask } from '../ask.js';
+import { askOverwrite } from '../overwrite.js';
 import { contextMenu } from '../menu.js';
 import { say, sayInfo, sayError, withParticles } from '../stage.js';
 import { setBusy, setStatus, showResult } from '../layout.js';
@@ -15,7 +16,7 @@ import { pcfNodes, pcfTree, pSystem, setTree, setSystem, pcfDiff, setDiff } from
 import { fillTree, setTitle } from './tree.js';
 import { syncHistory } from './playback.js';
 import { showParams } from './params.js';
-import { ensureEffectMaterials } from './materials.js';
+import { ensureEffectMaterials, takeMaterials } from './materials.js';
 
 
 // Действия над системой
@@ -26,7 +27,7 @@ import { ensureEffectMaterials } from './materials.js';
 let applied = 0;
 
 export async function applyStructure(res, { reselect = null, soft = false } = {}) {
-  if (!res || res.error) { say(res?.error || 'не получилось'); return false; }
+  if (!res || res.error) { sayError(res?.error || 'не получилось'); return false; }
   applied += 1;
   if (res.diff) setDiff(res.diff);
   if (res.tree) {
@@ -238,8 +239,9 @@ export const PACTS = {
   async attach() {
     const child = await ask({
       title: 'Какую систему подцепить',
-      list: pcfTree.filter((n) => n.key !== pSystem)
-                   .map((n) => ({ label: n.key, value: n.key })),
+      // Система стоит в дереве под каждым родителем, а в списке нужна раз
+      list: [...new Set(pcfTree.map((n) => n.key))].filter((key) => key !== pSystem)
+                   .map((key) => ({ label: key, value: key })),
       ok: 'Подцепить',
     });
     if (child) await applyStructure(await api.addParticleChild(pSystem, child));
@@ -267,8 +269,7 @@ export const PACTS = {
     if (!yes) return;
     const res = await api.useParticleTextureColors(pSystem);
     if (res.error) { sayError(res.error); return; }
-    withParticles((w) => w.loadParticleData({ ...res, rootName: pSystem }));
-    ensureEffectMaterials();
+    takeMaterials(res);
     await showParams(pSystem);
     say(res.removed ? `Удалено модулей цвета: ${res.removed}`
                     : 'Модулей цвета не было - текстуры уже в родных цветах');
@@ -395,9 +396,10 @@ export async function expertMenu(e, node) {
              { label: 'Удалить параметр (вернуть умолчание)', value: 'delattr' },
              ...(node.changed ? [{ label: 'Вернуть значение игры', value: 'revertattr' }] : [])];
   } else {
-    items = [...copyItems('Копировать этот модуль'), null,
+    // Сама система - не модуль: удалять её здесь нечем, а копия равна полной
+    items = [...copyItems(group ? 'Копировать этот модуль' : null), null,
              { label: 'Добавить параметр…', value: 'attr' },
-             { label: 'Удалить модуль', value: 'delmodule' }];
+             ...(group ? [{ label: 'Удалить модуль', value: 'delmodule' }] : [])];
   }
 
   const chosen = await contextMenu(e, items);
@@ -453,9 +455,10 @@ export async function buildParticles() {
   dockFx.start('Сборка VPK…');
   // Отказ Python приходит исключением: без перехвата полоса так и осталась
   // бы «в сборке»
-  const res = await api.exportParticlesVpk(name)
-    .catch((e) => ({ error: e.message || String(e) }));
+  const res = await askOverwrite((overwrite) => api.exportParticlesVpk(name, overwrite)
+    .catch((e) => ({ error: e.message || String(e) })));
   setBusy(false);
+  if (!res) { dockFx.finish(false, 'Готово', true); return; }
   if (res.error) { dockFx.finish(false, res.error); showResult(false); return; }
 
   // Обход sv_pure в казуале не грузит PCF больше оригинального: выросший

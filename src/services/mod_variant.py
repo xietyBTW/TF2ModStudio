@@ -57,7 +57,8 @@ def _first_dir(qc_path: str, own_model: bool, resolved: List[str]) -> str:
 def _side(material: str, cards: List[dict], vmt_texts: Dict[str, str],
           reader: GameVpkReader, game_cds: List[str], out_dir: str,
           folder: str) -> Optional[dict]:
-    """Одна сторона золота: {card, material, png, in_mod, folder, game_vmt}"""
+    """Одна сторона золота: {card, material, png, in_mod, folder, game_vmt,
+    vmt, own_vmt}. vmt - путь материала в архиве, own_vmt - есть ли он там"""
     card = _mod_card(material, cards, vmt_texts)
     png = card.get('preview_png') if card else None
     found = reader.find_vmt(game_cds, material)
@@ -67,9 +68,11 @@ def _side(material: str, cards: List[dict], vmt_texts: Dict[str, str],
             material, game_cds, out_name=f'mod_variant_{material}').png_path
     if not png:
         return None
+    own = next((rel for rel in vmt_texts if _stem(rel) == material), None)
     return {'card': card['name'] if card else material, 'material': material,
             'png': png, 'in_mod': card is not None, 'folder': folder,
-            'game_vmt': found[1] if found else None}
+            'game_vmt': found[1] if found else None, 'own_vmt': own is not None,
+            'vmt': own or (f'materials/{folder}/{material}.vmt' if found else '')}
 
 
 def detect(decomp_dir: str, cards: List[dict], vmt_texts: Dict[str, str],
@@ -123,8 +126,7 @@ def missing_texture(vpkroot, info: dict, textures: List[dict]) -> Optional[dict]
     Текстура золота для сборщика мода, если своего VTF у мода нет
 
     VMT - свой у мода (бывает, что смотрит в игру), иначе игровой, в папке,
-    где модель ищет материалы первым делом. Пишется он только вместе с
-    картинкой человека (write_vmt): без неё игра и так берёт своё золото
+    где модель ищет материалы первым делом
     """
     from pathlib import Path
 
@@ -142,20 +144,49 @@ def missing_texture(vpkroot, info: dict, textures: List[dict]) -> Optional[dict]
     else:
         return None
     folder = vmt.parent.relative_to(root / 'materials').as_posix()
-    base = f'{folder}/{material}' if folder != '.' else material
-    if _BASETEXTURE.search(text):
-        text = _BASETEXTURE.sub(lambda m: f'{m.group(1)}"{base}"', text, count=1)
-    else:
-        text = text.replace('{', f'{{\n\t"$basetexture" "{base}"', 1)
     return {'name': info.get('card') or material, 'vtf_name': material,
             'vmt_dir': str(vmt.parent), 'vtf_path': str(vmt.parent / f'{material}.vtf'),
-            'vmt_path': str(vmt), 'is_blue': False, 'vmt_text': text}
+            'vmt_path': str(vmt), 'is_blue': False, 'vmt_text': text, 'png': info.get('png'),
+            'base': f'{folder}/{material}' if folder != '.' else material}
 
 
-def write_vmt(tex: dict) -> None:
-    """VMT золота на место: игровой с $basetexture на VTF мода"""
+def missing(vpkroot, info: Optional[dict], textures: List[dict]) -> List[dict]:
+    """Стороны золота, которых у мода нет; у синей `red` - её красная"""
+    red = missing_texture(vpkroot, info, textures) if info else None
+    blue = missing_texture(vpkroot, info['blue'], textures) if (info or {}).get('blue') else None
+    return [t for t in (red, blue and {**blue, 'red': red}) if t]
+
+
+def edited_text(tex: dict, edit) -> Optional[str]:
+    """Правка VMT золота: своя, у синего без своей - правка красного.
+    `edit(имя карточки)` - текст правки или None"""
+    from src.services.part_materials import overlay_vmt
+
+    red = tex.get('red')
+    leader = edit(red['name']) if red else None
+    return edit(tex['name']) or (leader and overlay_vmt(tex['vmt_text'], red['vmt_text'], leader))
+
+
+def has_maps(tex: dict, material_maps: Optional[dict]) -> bool:
+    from src.services.part_materials import model_name
+
+    return any(k and v and model_name(k) == model_name(tex['name'])
+               for k, v in (material_maps or {}).items())
+
+
+def write_vmt(tex: dict, edited: Optional[str] = None, picture: bool = True) -> None:
+    """VMT золота на место. Со своей картинкой $basetexture смотрит на неё,
+    если человек сам не направил материал в другое место"""
     from pathlib import Path
 
+    from src.services.part_materials import basetexture_changed
+
+    text, base = edited or tex['vmt_text'], tex['base']
+    if picture and not (edited and basetexture_changed(tex['vmt_text'], edited)):
+        if _BASETEXTURE.search(text):
+            text = _BASETEXTURE.sub(lambda m: f'{m.group(1)}"{base}"', text, count=1)
+        else:
+            text = text.replace('{', f'{{\n\t"$basetexture" "{base}"', 1)
     path = Path(tex['vmt_path'])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(tex['vmt_text'], encoding='utf-8')
+    path.write_text(text, encoding='utf-8')

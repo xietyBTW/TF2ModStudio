@@ -18,6 +18,13 @@ class ErrorClassifierTests(unittest.TestCase):
         title, _ = classify('studiomdl.exe ERROR: Too many materials used, max 32', 'ru')
         self.assertEqual(title, 'Слишком много материалов')
 
+    def test_bad_qc_line_is_blamed_on_the_qc_not_on_the_decompiler(self):
+        failed = 'Compilation failed: studiomdl.exe ERROR: c:\\t\\c_x.qc(3): - '
+        self.assertEqual(classify(failed + 'bad command $modelnameX', 'ru')[0],
+                         'Ошибка в QC модели')
+        self.assertEqual(classify(failed + 'Too many materials used, max 32', 'ru')[0],
+                         'Слишком много материалов')
+
     def test_deleted_sheen_pattern_says_where_to_fix_it(self):
         title, desc = classify("sheen pattern u0e570d87 not found in work/sheen_patterns", "ru")
         self.assertEqual(title, "Узор блеска удалён")

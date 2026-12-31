@@ -13,12 +13,12 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.services import part_materials as pm
 
 from tests.test_part_materials import SQUARES, names_in, smd, tri
-from types import SimpleNamespace
 
 
 #: SQUARES плюс второй родной материал c_y - квадрат на той же развёртке
@@ -214,6 +214,28 @@ class WriterTests(unittest.TestCase):
                     Ctx(), Slots())
         self.assertEqual(renders, {"c_x_part1": ("base.png", "c_x_part1"),
                                    "c_x_part1_bloody": ("blood.png", "c_x_part1")})
+
+
+    def test_blue_gold_of_the_made_team_is_gold(self):
+        """Часть синего австралия выходила обычной: своего VMT у него нет"""
+        from src.services.texture_build import game_source
+        from src.services.vpk_texture_builder import VpkTextureBuilder
+
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            games = {}
+            for name in ('c_x', 'c_x_gold'):
+                games[name] = out / f'game_{name}.vmt'
+                games[name].write_text(f'"VertexLitGeneric"\n{{\n\t"$basetexture" "models/{name}"\n}}\n')
+            slots = SimpleNamespace(vtf_output_path=out, patched_cdmaterials_path='models/mod/',
+                                    vmt=lambda name: out / f'{name}.vmt')
+            with patch.object(game_source, "find_original_vmt",
+                              side_effect=lambda name, *_: str(games[name]) if name in games else None), \
+                 patch("src.services.edited_vmt_service.EditedVMTService.get_edited_vmt", return_value=None):
+                VpkTextureBuilder._write_part_materials(
+                    {"c_x_part1_gold_blue": "c_x_gold_blue"}, [{"name": "c_x_part1", "base": "c_x"}],
+                    SimpleNamespace(warn=lambda message: None), slots)
+            self.assertIn('models/c_x_gold"', (out / 'c_x_part1_gold_blue.vmt').read_text())
 
 
 class NativeTargetTests(unittest.TestCase):

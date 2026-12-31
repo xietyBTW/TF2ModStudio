@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List, Optional
 
-from src.app import shape_card
+from src.app import hat_class, shape_card
 from src.data.item_kinds import kind_of
 from src.domain.preview.vmt_edits import VmtEdits
 from src.services import work_keeper, work_store
@@ -31,13 +31,17 @@ class WorksEditor:
         if not (host.preview.has_user_edits() or host._style_snapshots()):
             self.mine = False
 
-    def autosave(self) -> None:
+    def autosave(self, item: Optional[int] = None) -> None:
+        """`item` - предмет (`_item_turn`), чью правку пишет фон: пока он работал,
+        могли открыть другой, и пустая запись стёрла бы его работу"""
         if not work_keeper.is_enabled():
             return
         host = self._host
         # Ключ и правки берутся вместе: предмет, сменённый между ними, писал
         # бы в работу прежнего правки нового
         with host._lock:
+            if item is not None and item != host._item_turn:
+                return
             self._mend()
             key = host._work_key()
             kept_old = not self.mine and bool(key) and work_store.holds_edits(key)
@@ -129,6 +133,9 @@ class WorksEditor:
             host._reload_item(lang)        # свои модели состояний и основной части
         host.decor.reshow(was_decor, lang)
         host.charms.refresh()
+        # Вернуть забытое нельзя, а прежний снимок в истории съедал первую же
+        # такую правку: шага у неё не было
+        host._edits_reset()
         return host.view_state()
 
     def keep(self) -> Dict[str, Any]:
@@ -150,14 +157,16 @@ class WorksEditor:
         if not self.load(asked=True):
             return {'error': 'Сохранённых правок у этого предмета нет'}
         # Шаг назад от возвращённого - пустой предмет, и он стёр бы работу
+        with host._lock:
+            other_class = hat_class.to_edits_model(host)
         host._edits_reset()
         # В работе была своя модель - в кадре должна стоять она, а не игровая
-        if not host.custom_model.restore(lang) and (host.preview.part_models or host.preview.arm_wear):
+        if not host.custom_model.restore(lang) and (
+                host.preview.part_models or host.preview.arm_wear or other_class):
             host._reload_item(lang)        # свои модели состояний и основной части
         host.decor.reshow(was_decor, lang)
         host.charms.refresh()
-        # Вместе с правками вернулись и снимки соседних стилей - пометить
-        return {**host.view_state(), 'edited_styles': sorted(host._hat_styles)}
+        return host.view_state()
 
     def swap(self) -> Dict[str, Any]:
         """Меняет правки на экране с отложенными. Ответ - ключ работы: страница

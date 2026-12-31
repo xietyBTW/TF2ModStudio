@@ -33,8 +33,8 @@ export async function pickGameSound(waves, file, say) {
   say('Перекодирую звук…');
   try {
     return await toGameWav(file);
-  } catch (err) {
-    say(`Не разобрать этот звук: ${err.message || err}`);
+  } catch {
+    say('Это не звук, или файл повреждён');
     return null;
   }
 }

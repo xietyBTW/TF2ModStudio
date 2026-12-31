@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from src.data.translations import tr
-from src.services import build_notes
+from src.services import build_notes, fast_png
 from src.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -277,8 +277,7 @@ def _render_blinking_vtf(image: str, stock: List[str], out_dir: Path, name: str,
     frames = festive_decor.blink_like(image, stock, str(work / "blink"), name)
     pictures = [Image.open(p) for p in frames]
     apng = work / f"{name}_blink.png"
-    pictures[0].save(apng, save_all=True, append_images=pictures[1:],
-                     duration=1000, loop=0)
+    fast_png.save_animation(pictures, apng, [1000] * len(pictures))
     for pic in pictures:
         pic.close()
     vtf_flags, merged = TextureService.resolve_vtf_flags_and_options(

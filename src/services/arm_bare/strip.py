@@ -15,12 +15,12 @@ import numpy as np
 
 from src.data.viewmodel_anims import arms_mdl
 from src.services.arm_bare import arm, hand, peel
-from src.services.arm_bare.mesh import Mesh, loops, normals, take, worn
+from src.services.arm_bare.mesh import Mesh, loops, take, worn
 from src.services.arm_wear import charts, garment, tuck
-from src.services.arm_wear.arms import Alike, Body, Joint, dense, row, sparse
+from src.services.arm_wear.arms import Alike, Body, Joint, Links, dense, main_bones, numbered, sparse
 from src.services.arm_wear.fit import Piece
 from src.services.arm_wear.model import GLOVE, SLEEVE
-from src.services.arm_wear.surface import islands, nearest, samples, unit
+from src.services.arm_wear.surface import eased, islands, nearest, samples, unit
 from src.services.arm_wear.twist import BEND, BENDS, ROLL, ROLLS
 
 #: Что у класса снимается
@@ -33,6 +33,8 @@ DONOR = "engineer_handL"
 _ROBOT = "engineer_mech_hand"
 #: У кого под перчаткой своя рука, голые пальцы и предплечье: снимается она одна
 _PEELED = ("scout", "heavy", "sniper")
+#: У кого кожу видно и в игре. По цвету этого не узнать: у пиромана за кожу сошли бы перчатки
+_BARE = (*_PEELED, "soldier", "demoman", "engineer")
 _WRISTS = (-0.2, 0.2)               # на этом размахе голое запястье гнётся: в игре под манжетой это один ряд
 #: Откуда предплечье снайпера: у него оно одной деталью с перчаткой
 _FOREARM = {"sniper": 0.3}
@@ -98,6 +100,11 @@ class Bared(NamedTuple):
 def offered(tf2_class: str, models: Collection[str]) -> Collection[str]:
     """Что из отмеченного у класса и правда есть"""
     return [kind for kind in OFFERS.get(tf2_class, ()) if kind in models]
+
+
+def naked(tf2_class: str, models: Collection[str]) -> bool:
+    """Есть ли на руках голая кожа, если снято `models`"""
+    return tf2_class in _BARE or bool(offered(tf2_class, models))
 
 
 def build(tf2_class: str) -> arm.Build:
@@ -189,21 +196,30 @@ def apart(bodies: Sequence[Body], keep: Sequence[np.ndarray], tf2_class: str,
     return bodies, keep
 
 
-def skin(bodies: Sequence[Body], off: Collection[str], tf2_class: str, material: str) -> List[np.ndarray]:
-    """Где у раздетых рук голая кожа. Часть со своим материалом остаётся за человеком"""
+def fine(bodies: Sequence[Body], tf2_class: str, pictures: charts.Pictures) -> List[Body]:
+    """Одетые руки, на коже которых можно рисовать: форма у них прежняя"""
+    out = [replace(b) for b in bodies]
+    for body in out if tf2_class in _PEELED else ():
+        peel.refine(body, _hands, lambda at: charts.Native([at], pictures).bare[0])
+    return out
+
+
+def _hands(body: Body) -> np.ndarray:
+    return np.array(["hand" in name.lower() for name in body.material], bool)
+
+
+def skin(bodies: Sequence[Body], off: Collection[str], tf2_class: str, material: str,
+         pictures: charts.Pictures) -> List[np.ndarray]:
+    """Где у рук голая кожа. Часть со своим материалом остаётся за человеком"""
     out = []
-    for body in bodies:
+    gloved = tf2_class in _PEELED and GLOVE not in off
+    native = charts.Native(bodies, pictures).bare if gloved else bodies
+    for body, own in zip(bodies, native):
         names = np.array(body.material)
         bare = np.isin(names, [*_NATIVE, material])
         if tf2_class in _PEELED:
-            rows = np.flatnonzero(["hand" in name.lower() for name in body.material])
-            if GLOVE not in off and len(rows):
-                corner = (3 * rows[:, None] + [0, 1, 2]).ravel()
-                chart = islands(np.column_stack([body.position[corner], body.uv[corner]]))[::3]
-                far = np.zeros(chart.max() + 1)
-                np.maximum.at(far, chart, _placed(body, rows).max(1))
-                rows = rows[far[chart] > _FOREARM[tf2_class]]
-            bare[rows] = True
+            rows = np.flatnonzero(_hands(body))
+            bare[rows[~peel.cloth(body, rows, own)] if gloved and len(rows) else rows] = True
         out.append(bare & ~np.isin([body.given[t] for t in body.origin], list(body.bases)))
     return out
 
@@ -228,8 +244,12 @@ def straighten(bodies: Sequence[Body], rows: Sequence[np.ndarray], off: Collecti
 
 def sides(body: Body) -> np.ndarray:
     """(T,) чьей руки треугольник: l, r или пусто"""
-    of = hand.sides(body.joints)
-    return np.array([of[max(links, key=lambda p: p[1])[0]] for links in body.links[::3]], "U1")
+    return sides_of(body.links[::3], body.joints)
+
+
+def sides_of(links: Sequence[Links], joints: Mapping[int, Joint]) -> np.ndarray:
+    of = hand.sides(joints)
+    return np.array([of[b] for b in main_bones(links)], "U1")
 
 
 def stumps(body: Body, keep: np.ndarray, tf2_class: str, material: str) -> np.ndarray:
@@ -248,8 +268,7 @@ def stumps(body: Body, keep: np.ndarray, tf2_class: str, material: str) -> np.nd
 
 def _placed(body: Body, rows: np.ndarray) -> np.ndarray:
     """(T, 3) места углов треугольников `rows`, каждого вдоль своей руки"""
-    of = hand.sides(body.joints)
-    side = np.array([of[max(body.links[3 * t], key=lambda p: p[1])[0]] for t in rows], "U1")
+    side = sides(body)[rows]
     corner, out = body.position.reshape(-1, 3, 3)[rows], np.zeros((len(rows), 3))
     for s in np.unique(side[side != ""]):
         mine = side == s
@@ -261,14 +280,12 @@ def _side(bodies: Sequence[Body], side: str, tf2_class: str) -> Optional[_Side]:
     joints = bodies[0].joints
     if f"bip_hand_{side}" not in {j.name.lower() for j in joints.values()}:
         return None
-    of = hand.sides(joints)
     fingers = {b for b, j in joints.items() if j.name.lower().split("_")[1:2] and j.name.lower().split("_")[1] in hand.FINGERS}
     at = hand.rest(joints, side)
     axis = arm.line(at)
     sleeve, palm, fore, count = [], [], [], []
     for body in bodies:
-        owner = np.array([max(own, key=lambda p: p[1])[0] for own in body.links[::3]])
-        mine = np.isin(owner, [b for b, s in of.items() if s == side]) & ~body.prop()
+        mine = (sides(body) == side) & ~body.prop()
         bent = np.array([bool(fingers.intersection(b for b, _w in own)) for own in body.links]).reshape(-1, 3).any(1)
         named = np.array(["hand" in name.lower() for name in body.material], bool)
         # Механическая кисть из десятков деталей, и пальцы держат не все
@@ -347,7 +364,7 @@ def _continued(bodies: Sequence[Body], own: _Side, shape: arm.Build, end: float,
     rows = np.flatnonzero(corner & short & (place > _BLEND[0]))
     spot = nearest(body.position[rows], native.position, 1)[0][:, 0]
     share = np.interp(place[rows], _BLEND, (0.0, 1.0))[:, None]
-    number = {j.name.lower(): b for b, j in body.joints.items()}
+    number = numbered(body.joints)
     links = sparse(made.weight[spot], [number[b] for b in made.bones])
     normal = unit(body.normal[rows] * (1 - share) + made.normal[spot] * share)
     for c, facing, where, own_links in zip(rows, normal, made.position[spot], links):
@@ -395,11 +412,9 @@ def _extended(bodies: Sequence[Body], own: _Side, shape: arm.Build, end: float) 
 def _peeled(body: Body, own: _Side, donor: Tuple[Mesh, hand.Rest], material: str,
             pictures: charts.Pictures, elbow: bool) -> peel.Print:
     """Рука без одной перчатки, см. peel"""
-    of = hand.sides(body.joints)
-
     def mine(at: Body) -> np.ndarray:
         named = np.array([name == material or "hand" in name.lower() for name in at.material], bool)
-        return named & [of[max(links, key=lambda p: p[1])[0]] == own.at.side for links in at.links[::3]]
+        return named & (sides(at) == own.at.side)
 
     printed = peel.peel(body, mine, lambda at: charts.Native([at], pictures).bare[0], own.axis,
                         lambda glove: _fitted(glove, own, donor), material)
@@ -442,7 +457,7 @@ def _turned(body: Body, mine: np.ndarray, own: _Side, wrist: Optional[Tuple[floa
     mesh = _rolled(mesh, own.axis, own.at.side, False, elbow)
     rows = np.flatnonzero(np.repeat(mine, 3))
     spot = nearest(body.position[rows], mesh.position, 1)[0][:, 0]
-    number = {j.name.lower(): b for b, j in body.joints.items()}
+    number = numbered(body.joints)
     links = sparse(mesh.weight, [number[b] for b in mesh.bones])
     for c, v in zip(rows, spot):
         body.move(int(c), body.position[c], links[v])
@@ -459,8 +474,7 @@ def _softened(mesh: Mesh, axis: arm.Line, side: str, span: Tuple[float, float]) 
     """Сгиб запястья, растянутый на `span`"""
     wrist = [mesh.bones.index(f"bip_{name}_{side}") for name in ("hand", "lowerarm")]
     place = axis.place(mesh.position)
-    share = np.interp(place, span, (0.0, 1.0))
-    share = share * share * (3 - 2 * share)
+    share = eased(np.interp(place, span, (0.0, 1.0)))
     weight, near = mesh.weight.copy(), place > span[0]
     weight[np.ix_(near, wrist)] = (weight[:, wrist].sum(1)[:, None] * np.stack([1 - share, share], 1))[near]
     return replace(mesh, weight=weight)
@@ -543,12 +557,12 @@ def _lining(body: Body, mine: np.ndarray, axis: arm.Line) -> Body:
     turn = np.arange(len(inner.position)).reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
     position, normal, uv, links = inner.position[turn], -inner.normal[turn], inner.uv[turn], [inner.links[c] for c in turn]
     return replace(inner, position=position, normal=normal, uv=uv, links=links,
-                   rows=[row(*own) for own in zip(position, normal, uv, links)])
+                   rows=[""] * len(links))
 
 
 def _body(like: Body, mesh: Mesh, material: str) -> Body:
     """Меш голой руки в виде Body на костях модели рук"""
-    number = {j.name.lower(): b for b, j in like.joints.items()}
+    number = numbered(like.joints)
     known = [i for i, n in enumerate(mesh.bones) if n in number]
     corner = mesh.tri.reshape(-1)
     links = sparse(mesh.weight[:, known], [number[mesh.bones[i]] for i in known])
@@ -556,7 +570,7 @@ def _body(like: Body, mesh: Mesh, material: str) -> Body:
     links = [links[v] for v in corner]
     count = len(mesh.tri)
     return replace(like, material=[material] * count, position=position, normal=normal, uv=uv, links=links,
-                   rows=[row(*own) for own in zip(position, normal, uv, links)],
+                   rows=[""] * len(links),
                    part=np.full(count, like.part.max(initial=0) + 1), origin=np.zeros(count, int), alike={})
 
 

@@ -15,7 +15,7 @@ from src.services.charms import library, model
 RECENT = 6
 RECENT_KEY = "charm_recent"
 #: Относится к месту на оружии, а не к виду брелка
-_PLACE = ("anchor", "visible")
+_PLACE = ("anchor", "visible", "id")
 
 
 def items() -> List[Dict[str, Any]]:

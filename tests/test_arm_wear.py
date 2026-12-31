@@ -46,10 +46,11 @@ def _arm(path, *tubes):
              "triangles"]
     for radius, start, end, material, owner in tubes or [(2.0, 0.0, 30.0, "hands", _owner)]:
         position, normal = _tube(radius, start, end, rings=31)
+        mesh = SimpleNamespace(position=position, normal=normal, uv=np.zeros((len(position), 2)),
+                               links=[[(owner(x), 1.0)] for x in position[:, 0]])
         for c in range(0, len(position), 3):
             lines.append(material)
-            lines += [arms.row(position[k], normal[k], (0, 0), [(owner(position[k][0]), 1.0)])
-                      for k in range(c, c + 3)]
+            lines += arms.lines(mesh, np.arange(c, c + 3))
     path.write_text("\n".join([*lines, "end", ""]), encoding="utf-8")
     return arms.read(str(path))
 
@@ -160,7 +161,7 @@ def test_untouched_arm_is_written_back_as_it_was(tmp_path):
     path = tmp_path / "arm.smd"
     body = _arm(path)
     was = path.read_text(encoding="utf-8")
-    arms.write(body, np.ones(len(body.material), bool))
+    arms.write(body, str(path), np.ones(len(body.material), bool))
     assert path.read_text(encoding="utf-8").split() == was.split()
 
 
@@ -644,7 +645,7 @@ def test_team_rows_get_their_own_materials():
 
 
 def test_own_blue_picture_splits_a_neutral_material():
-    from src.services.arm_wear import cards
+    from src.services import baked_cards as cards
 
     reader = SimpleNamespace(read=lambda _p: _VMT.encode())
     resolver = lambda *_a: SimpleNamespace(describe=lambda name, _cds: SimpleNamespace(vmt_path=name))  # noqa: E731
@@ -660,7 +661,7 @@ def test_own_blue_picture_splits_a_neutral_material():
 def test_card_edits_reach_the_mod(tmp_path):
     """Своя картинка без краски игры, правка VMT у обеих команд, свои настройки"""
     from src.domain.preview.vmt_edits import VmtEdits
-    from src.services.arm_wear import cards
+    from src.services import baked_cards as cards
     from src.services.build_request import BuildRequest
     from src.services.edited_vmt_service import EditedVMTService
 
@@ -672,11 +673,11 @@ def test_card_edits_reach_the_mod(tmp_path):
     painted = _VMT.replace('"$colortint_base"', '"$blendtintbybasealpha" "1"\n\t"$colortint_base"')
     edits = VmtEdits({coat: painted.replace("{", '{\n\t"$phongboost" "7"', 1)}, {coat: painted})
     request = BuildRequest(mode="medic_hands", size=(16, 16), format_type="DXT1", flags=[], vtf_options={},
-                           arm_cards={coat: {"red": str(tmp_path / "own.png")}})
+                           side_cards={coat: {"red": str(tmp_path / "own.png")}})
     with EditedVMTService.use(edits):
-        for name in (coat, f"{coat}_blue"):
-            (out / f"{name}.vmt").write_text(cards.edited(coat, painted, painted), encoding="utf-8")
-        cards.finish(request, [(coat, f"{coat}_blue")], cards.Place(out, folder, tmp_path, "", ""))
+        pairs = [(coat, f"{coat}_blue")]
+        cards.write(out, pairs, {name: painted for name in pairs[0]}, request.side_cards)
+        cards.finish(request, pairs, cards.Place(out, folder, tmp_path, "", ""))
     red, blue = ((out / f"{name}.vmt").read_text(encoding="utf-8") for name in (coat, f"{coat}_blue"))
     assert '"$phongboost" "7"' in red and '"$phongboost" "7"' in blue
     assert f'"{folder}/{coat}"' in red and (out / f"{coat}.vtf").is_file() and "colortint_base" not in red
@@ -903,7 +904,10 @@ def test_strokes_follow_a_cloth_between_shared_and_team():
     """Командная краска делает общую вещь командной: у синих свои мазки, а не
     старая красная склейка. Без краски снова одна"""
     from src.domain.preview.session import PreviewSession
-    from src.domain.preview.side_cards import restock
+    from src.domain.preview import side_cards
+
+    def restock(p, red, blu):
+        side_cards.restock(p, side_cards.is_wear, red, red, blu)
 
     p, card = PreviewSession(), "tf2sg_arm_1_0_coat"
     restock(p, {card: "game"}, {card: "game"})

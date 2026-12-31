@@ -1,6 +1,7 @@
-"""Правки карточек вещей в моде: своя картинка, VMT, карты, рельеф
+"""Правки карточек того, что вшито в модель (косметика на руках, брелки): своя
+картинка, VMT, карты, рельеф
 
-Материалы вещей лежат в своей папке, и общий конвейер рук их не видит
+Эти материалы лежат в своей папке, и общий конвейер предмета их не видит
 """
 
 from __future__ import annotations
@@ -8,8 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
-from src.domain.preview.side_cards import is_wear
+from src.domain.preview.side_cards import is_baked
 from src.services.edited_vmt_service import EditedVMTService
+from src.services.item_paint import unpainted
 from src.services.part_materials import overlay_vmt
 from src.services.vmt_spread import set_key
 from src.shared.constants import Team
@@ -19,7 +21,7 @@ Pictures = Mapping[str, Mapping[str, str]]
 
 
 class Place(NamedTuple):
-    out: Path               # папка материалов вещей в моде
+    out: Path               # папка материалов в моде
     folder: str             # она же для VMT
     root: Path              # корень мода
     misc_vpk: str
@@ -31,8 +33,14 @@ def split(pictures: Pictures) -> Set[str]:
     return {card for card, own in pictures.items() if own.get(Team.RED) != own.get(Team.BLU)}
 
 
+def sides(card: str, blue: str, pictures: Pictures) -> List[Tuple[str, bool]]:
+    """[(материал, своя ли на нём картинка)]: красный и, если он отдельный, синий"""
+    own = pictures.get(card) or {}
+    return [(card, bool(own.get(Team.RED))), (blue, bool(own.get(Team.BLU)))][:1 + (blue != card)]
+
+
 def own_only(store: Optional[Mapping]) -> Dict:
-    return {card: value for card, value in (store or {}).items() if is_wear(card)}
+    return {card: value for card, value in (store or {}).items() if is_baked(card)}
 
 
 def edited(card: str, text: str, game: str) -> str:
@@ -41,13 +49,22 @@ def edited(card: str, text: str, game: str) -> str:
     return overlay_vmt(text, EditedVMTService.read_original_backup(card) or game, mine) if mine else text
 
 
+def write(out: Path, pairs: List[Tuple[str, str]], vmts: Mapping[str, str], pictures: Pictures) -> None:
+    """VMT игровых вещей с правками человека, под своей картинкой - без краски игры"""
+    for card, blue in pairs:
+        for name, pictured in sides(card, blue, pictures):
+            if name in vmts:
+                text = unpainted(vmts[name]) if pictured else vmts[name]
+                (out / f"{name}.vmt").write_text(edited(card, text, vmts[card]), encoding="utf-8")
+
+
 def finish(r, pairs: List[Tuple[str, str]], place: Place) -> None:
     """Поверх уже записанных VMT. `pairs` - (карточка, её синий материал)"""
     from src.services.build_context import MaterialSlots
     from src.services.texture_build import game_source, material_maps
     from src.services.texture_build.relief import Relief
 
-    pictures = r.arm_cards or {}
+    pictures = r.side_cards or {}
     blues = dict(pairs)
     for card, blue in pairs:
         own = pictures.get(card) or {}
@@ -74,14 +91,9 @@ def finish(r, pairs: List[Tuple[str, str]], place: Place) -> None:
 
 
 def _picture(r, card: str, name: str, image: str, place: Place) -> None:
-    from src.services import vmt_tint
     from src.services.texture_build.panel_extras import render_extra_texture
-    from src.services.vmt_service import VMTService
 
     vmt = place.out / f"{name}.vmt"
-    # Картинку человек видит как есть, краска игры легла бы на неё целиком
-    if vmt_tint.parse_tint(vmt.read_text(encoding="utf-8")):
-        VMTService.remove_paint_proxies(str(vmt))
     vmt.write_text(set_key(vmt.read_text(encoding="utf-8"), "$basetexture", f'"{place.folder}/{name}"'),
                    encoding="utf-8")
     size, fmt, flags, options = r.vtf_for(card)

@@ -43,11 +43,14 @@ class BuildRequest:
     # сборкой, увидев, что игра перекрасит его картинку целиком
     strip_game_tint: bool = False
     hat_class_models: Optional[Dict[str, str]] = None
+    # Игровая модель класса, по которой ставили свою (class_place)
+    own_model_home: Optional[str] = None
     # Доп. изменённые СТИЛИ-модели шапки: список словарей по каждому стилю
     # (кроме активного - он собирается основным пайплайном). Каждый со своей
     # моделью и своей текстурой -> все в один мод. Ключи элемента:
     #   mdl_paths: List[str]      - MDL-пути стиля (по выбранным классам);
     #   replace_smd: Optional[str]- кастомная геометрия стиля (или None);
+    #   home_model: str           - по модели какого класса её ставили;
     #   keep_materials: bool      - «готовая» модель (свои материалы);
     #   image_path: Optional[str] - текстура стиля (главная/RED);
     #   vtf_path: Optional[str]   - готовый VTF стиля (приоритетнее image_path)
@@ -71,11 +74,14 @@ class BuildRequest:
     part_models: Optional[Dict[str, str]] = None
     # Брелки на оружии: словари charms.model.Charm, вшиваются в меш оружия
     charms: Optional[List[dict]] = None
+    #: Под каким именем лежит правка VMT оружия, которую они перенимают
+    charms_like: str = ''
     # Косметика на руках от первого лица: словари arm_wear.model.Wear, вшивается
     # в модель рук класса
     arm_wear: Optional[List[dict]] = None
-    #: Свои картинки её карточек: {карточка: {команда: картинка}}
-    arm_cards: Optional[Dict[str, Dict[str, str]]] = None
+    #: Свои картинки того, что вшивается в модель (одежда, брелки):
+    #: {карточка: {команда: картинка}}
+    side_cards: Optional[Dict[str, Dict[str, str]]] = None
     panel_extra_textures: Optional[Dict[str, Any]] = None
     # Материалы «Прочего» на странице: убер/зомби-варианты из $texturegroup, у
     # которых нашлась игровая текстура. Что человек видел карточкой - про то

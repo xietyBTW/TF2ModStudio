@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from src.services import vmt_tint
 from src.services.vmt_service import VMTService
 
 
@@ -62,6 +63,20 @@ class VMTServiceTests(unittest.TestCase):
             VMTService.remove_paint_proxies(str(vmt_path))
             self.assertIn("parrot", vmt_path.read_text(encoding="utf-8"))
 
+    def test_paint_goes_whole_whatever_the_layout(self):
+        """Значения без кавычек (халат медика), два блока подряд, чужой Equals
+        (Мушанка: цвет VMT оставался на всей картинке)"""
+        select = ('\t\t"SelectFirstIfNonZero"\n\t\t{\n\t\t\t"srcVar1" "$colortint_tmp"\n'
+                  '\t\t\t"srcVar2" "$colortint_base"\n\t\t\t"resultVar" "$color2"\n\t\t}\n')
+        vmt = ('"VertexLitGeneric"\n{\n\t$blendTintByBaseAlpha 1\n\t$blendTintColorOverBase 0.6 // лён\n'
+               '\t"$color2" "{ 85 67 52 }"\n\t"$yellow" "0"\n\t"Proxies"\n\t{\n' + select + select
+               + '\t\t"Equals"\n\t\t{\n\t\t\t"srcVar1" "$color2"\n\t\t\t"resultVar" "$phongtint"\n\t\t}\n\t}\n}\n')
+        clean = VMTService.without_paint(vmt)
+        self.assertNotIn('blendtint', clean.lower())
+        self.assertNotIn('selectfirst', clean.lower())
+        self.assertIsNone(vmt_tint.preview_tint(clean))
+        self.assertEqual(clean.count('{'), clean.count('}'))
+
     def test_update_vmt_basetexture_insert_when_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -100,6 +115,22 @@ class VMTServiceTests(unittest.TestCase):
             self.assertEqual(content.count('"animatedtexture"'), 2)
             # Оба прокси на одном fps, иначе бамп уедет по фазе от картинки
             self.assertEqual(content.count('"animatedtextureframerate" "12"'), 2)
+
+    def test_animation_joins_the_block_the_game_reads(self):
+        """У игровых VMT переводы строк CRLF: анимация уходила во второй
+        "Proxies", которого игра не читает. Частота блеска своя"""
+        sheen = ('\t\t"AnimatedTexture"\r\n\t\t{\r\n\t\t\t"animatedtexturevar" "$detail"\r\n'
+                 '\t\t\t"animatedtextureframerate" "40"\r\n\t\t}\r\n')
+        for head in ('"Proxies"', '"Proxies" {', 'proxies // мои'):
+            brace = '' if '{' in head else '\r\n\t{'
+            text = ('"VertexLitGeneric"\r\n{\r\n\t"$basetexture" "a"\r\n\t'
+                    + head + brace + '\r\n' + sheen + '\t}\r\n}\r\n')
+            for _ in range(2):
+                text = VMTService.add_animated_texture_proxy(text, 12)
+            self.assertEqual(text.lower().count('proxies'), 1, head)
+            self.assertEqual(text.count('"animatedtexturevar" "$basetexture"'), 1, head)
+            self.assertEqual(text.count('"animatedtextureframerate" "40"'), 1, head)
+            self.assertEqual(text.count('"animatedtextureframerate" "12"'), 1, head)
 
     def test_animated_bumpmap_idempotent(self):
         """Повторный вызов не дублирует прокси, только обновляет fps"""

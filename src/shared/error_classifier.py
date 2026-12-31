@@ -3,6 +3,7 @@
 для обычных пользователей
 """
 
+import re
 from typing import Callable, List, Optional, Tuple
 
 
@@ -188,6 +189,25 @@ _RULES: List[Tuple[Callable, str, str, str, str]] = [
             "This weapon is not in the program's database - "
             "it has no configured model path.\n\n"
             "Try selecting a different weapon or update the program to the latest version."
+        ),
+    ),
+
+    # Компилятор споткнулся на строке QC, обычно это правка самого человека
+    (
+        lambda m: re.search(r"\.qc\(\d+\)", m) and "too many materials" not in m,
+        "Ошибка в QC модели",
+        (
+            "Компилятор не принял строку QC. Её номер и текст - в журнале, в "
+            "строке «ERROR: ….qc(номер)».\n\n"
+            "Если вы правили QC, исправьте строку или верните авто-QC: меню "
+            "«Модель» > «Редактировать QC»."
+        ),
+        "Error in the model's QC",
+        (
+            "The compiler rejected a QC line. Its number and text are in the log, "
+            "in the line \"ERROR: ….qc(number)\".\n\n"
+            "If you edited the QC, fix the line or restore the auto QC: "
+            "the Model menu > Edit QC."
         ),
     ),
 
@@ -414,6 +434,19 @@ _RULES: List[Tuple[Callable, str, str, str, str]] = [
             "The selected VTF file was moved or deleted.\n\n"
             "Please select the file again."
         ),
+    ),
+
+    # Папка модов из настроек: диск отключён, нет прав или негодное имя
+    (
+        lambda m: any(x in m for x in [
+            "папка для модов недоступна", "mods folder is unavailable",
+        ]),
+        "Папка для модов недоступна",
+        "Приложение не смогло создать папку, куда складывает моды. Проверьте, "
+        "подключён ли диск, или выберите другую: «Настройки» > «Игра и файлы».",
+        "The mods folder is unavailable",
+        "The app couldn't create the folder it puts mods into. Check that the "
+        "drive is connected or pick another one: Settings > Game and files.",
     ),
 
     # Отказано в доступе

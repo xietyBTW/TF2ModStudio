@@ -7,6 +7,7 @@
 import os
 from pathlib import Path
 
+from src.services import build_notes
 from src.services.texture_service import TextureService
 from src.services.vmt_service import VMTService
 from src.shared.constants import EXTRA_TEX_USE_GAME_ORIGINAL
@@ -62,11 +63,11 @@ def build_extra_material_textures(
             # Пользователь предоставил отдельное изображение для этого материала
             logger.info(f"Используем отдельное изображение для {name}: {img}")
             fps = _render_own_image(name, img, slots, tex)
-        elif not slots.vtf(name).exists():
+        elif not slots.vtf(name).exists() and not game_source.texture_chosen(name, orig_vmt):
             # В мод попадает ТОЛЬКО то, что пользователь явно загрузил
             # или выбрал «использовать из игры». Всё остальное движок
             # найдёт через другие $cdmaterials пути - не добавляем
-            logger.debug(f"Доп. материал пропускается (нет изображения): {name}")
+            build_notes.warn(f"У материала {name} нет картинки: в игре он будет фиолетовым")
             continue
 
         vtf_paths[name] = slots.vtf(name)
@@ -179,6 +180,32 @@ def write_variant_original(vmt_path, orig_vmt, name, slots=None, ctx=None,
             name, vmt_path, orig_vmt, slots, False, strip_paints)
 
 
+def follow_sheen_twins(ctx, slots) -> None:
+    """
+    Кулаки хэви рисует `<материал>_sheen`: копия материала рук ради сияния
+    серий убийств. Карточки у него нет, поэтому правка VMT, карты и анимация
+    основного материала переносятся и на него, иначе она кончается у запястья
+    """
+    from src.services.part_materials import overlay_vmt
+    from src.services.vmt_effects import _add_proxies, split_proxies
+
+    for twin in sorted(slots.vtf_output_path.glob('*_sheen.vmt')):
+        main = twin.with_name(twin.name.replace('_sheen.vmt', '.vmt'))
+        game = main.exists() and game_source.find_original_vmt(main.stem, ctx, slots)
+        if not game or game_source.edited_vmt(twin.stem) or slots.vtf(twin.stem).exists():
+            continue
+        text = twin.read_text(encoding='utf-8', errors='replace')
+        out = overlay_vmt(text, *(Path(p).read_text(encoding='utf-8', errors='replace')
+                                  for p in (game, main)))
+        kept = {name for name, _ in split_proxies(out)[1]}
+        lost = ''.join(chunk for name, chunk in split_proxies(text)[1] if name and name not in kept)
+        if lost:
+            out = _add_proxies(out, '', lost)
+        if out != text:
+            twin.write_text(out, encoding='utf-8')
+            logger.info(f"{twin.stem}: правки {main.stem}")
+
+
 def follow_shared_textures(ctx, slots) -> None:
     """
     Служебный материал, который в игре рисуется ТОЙ ЖЕ текстурой, что и
@@ -285,6 +312,8 @@ def write_shoulder_iso_materials(shoulder_iso, ctx, slots, tex) -> None:
                     TextureService.create_vtf(str(_sh_png), str(slots.vtf_output_path), _mt.format_type, _vf, _vo)
                     if _sh_png.exists():
                         _sh_png.unlink()
+            elif _sh_src and slots.vtf(_sh_src).exists():
+                copy_file_safe(slots.vtf(_sh_src), _sh_vtf)
             else:
                 # По умолчанию - оригинальная текстура тела из игры
                 # (по ОРИГИНАЛЬНОМУ имени), чтобы плечи не стали фиолетовыми

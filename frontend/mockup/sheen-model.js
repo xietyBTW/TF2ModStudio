@@ -29,6 +29,13 @@ export function refreshSheen(delay = 120) {
   timer = setTimeout(run, delay);
 }
 
+/** Предмета в кадре больше нет: и кнопки, и ответа на прошлый запрос */
+export function dropSheen() {
+  clearTimeout(timer);
+  seq += 1;
+  bar.hidden = true;
+}
+
 async function run() {
   const mine = ++seq;
   const bought = shown === 'own' || shown === 'off' ? '' : shown;

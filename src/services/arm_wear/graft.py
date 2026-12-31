@@ -14,7 +14,7 @@ import numpy as np
 
 from src.services.arm_wear.arms import Body, Links, blend_links
 from src.services.arm_wear.fit import Piece
-from src.services.arm_wear.surface import BELL, along, around, border, halve, islands, nearest, samples, unit
+from src.services.arm_wear.surface import BELL, along, around, border, eased, halve, islands, nearest, samples, unit
 
 _REACH = 2.5                # до родной кожи дальше - край кончается не у неё
 _WRIST = 5.0                # от кисти до края, который с ней встречается
@@ -59,7 +59,7 @@ def rim(position: np.ndarray, rows: np.ndarray) -> np.ndarray:
 
 def shade(point: np.ndarray, edge: np.ndarray) -> np.ndarray:
     """1 у края `edge`, дальше ничего"""
-    return _ease(1.0 - nearest(point, edge, 1)[1][:, 0] / _SHADE) if len(edge) else np.zeros(len(point))
+    return eased(1.0 - nearest(point, edge, 1)[1][:, 0] / _SHADE) if len(edge) else np.zeros(len(point))
 
 
 def meeting(piece: Piece, rows: np.ndarray, skin: Ground, hands: np.ndarray) -> np.ndarray:
@@ -106,7 +106,7 @@ def weld(piece: Piece, rows: np.ndarray, skin: Ground, edge: np.ndarray) -> Tupl
     share = 1.0 / (gap + 0.05) ** 2
     share /= share.sum(1, keepdims=True)
     closest = gap.min(1)
-    pull = _ease(1.0 - closest / _TAPER)[:, None]
+    pull = eased(1.0 - closest / _TAPER)[:, None]
     move = np.einsum("nk,nkc->nc", share, (joined - edge)[near])
     # Где кожа есть и под копией, та сходит на неё сама, а не вслед за краем
     height = along(point, -way, skin.tri, -skin.tri_way, _ON_SKIN, _REACH, nearest_layer=True).height
@@ -117,7 +117,7 @@ def weld(piece: Piece, rows: np.ndarray, skin: Ground, edge: np.ndarray) -> Tupl
     for part, close, gap2 in around(point, BELL * _EVEN):
         weight = np.exp(-gap2 / _EVEN ** 2)
         even[part] = weight @ move[close] / weight.sum(1, keepdims=True)
-    move = even + (move - even) * _ease(1.0 - closest / _EVEN)[:, None]
+    move = even + (move - even) * eased(1.0 - closest / _EVEN)[:, None]
     # По шву нормали у одной точки разные, и он расходился бы щелью
     _own, same, count = np.unique(point.round(3), axis=0, return_inverse=True, return_counts=True)
     move = np.stack([np.bincount(same.ravel(), move[:, k]) for k in range(3)], 1)[same.ravel()] / count[same.ravel(), None]
@@ -130,7 +130,7 @@ def weld(piece: Piece, rows: np.ndarray, skin: Ground, edge: np.ndarray) -> Tupl
     for c, n, part in zip(corner.tolist(), native.tolist(), pull[:, 0].tolist()):
         if part > 0:
             piece.links[c] = blend_links([(piece.links[c], 1.0 - part), (skin.links[n], part)])
-    near_hand[rows] = _ease(1.0 - closest / _FADE).reshape(-1, 3)
+    near_hand[rows] = eased(1.0 - closest / _FADE).reshape(-1, 3)
     return piece, near_hand
 
 
@@ -160,8 +160,3 @@ def settle(piece: Piece, drawn: np.ndarray, bodies: Sequence[Body]) -> Tuple[Pie
         else:
             position[own] += (inward[known] * hit[known, None]).mean(0)
     return replace(piece, position=position), stays
-
-
-def _ease(part: np.ndarray) -> np.ndarray:
-    part = np.clip(part, 0.0, 1.0)
-    return part * part * (3.0 - 2.0 * part)

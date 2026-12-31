@@ -1,5 +1,7 @@
 """Чья картинка достаётся материалу сборки"""
 
+from pathlib import Path
+
 import pytest
 
 from src.services import material_plan
@@ -22,6 +24,7 @@ def test_main_image(image, cards, expected):
 
 @pytest.mark.parametrize('blu_panel, blu_main, main, expected', [
     ({'Sleeves_Red': 'own'}, None, 'hands', 'own'),
+    ({'Sleeves_Red': material_plan.EXTRA_TEX_USE_MAIN}, None, 'hands', 'vm_sleeves_red'),
     (None, 'main', 'sleeves_red', 'main'),
     (None, 'main', 'hands', None),
 ])
@@ -39,9 +42,24 @@ def test_blue_sleeves_take_their_own_card(monkeypatch, tmp_path, blu_panel, blu_
     iso, _ = material_plan.apply_shoulder_isolation(
         None, 'soldier_hands', 'x.qc', 'soldier_hands', {}, main, None,
         files.get(blu_main), {'sleeves_red': files['red']},
-        {k: files[v] for k, v in (blu_panel or {}).items()}, False)
+        {k: files.get(v, v) for k, v in (blu_panel or {}).items()}, False)
     assert iso == [('vm_sleeves_red', 'sleeves_red', files['red']),
-                   ('vm_sleeves_blue', 'sleeves_blue', files.get(expected))]
+                   ('vm_sleeves_blue', 'sleeves_blue', files.get(expected, expected))]
+
+
+def test_blue_sleeves_alone_leave_the_red_ones_in_the_game(monkeypatch, tmp_path):
+    blue = tmp_path / 'blue.png'
+    blue.write_bytes(b'')
+    monkeypatch.setattr(material_plan, '_shoulder_candidates',
+                        lambda *a: (None, ['sleeves_red']))
+    monkeypatch.setattr(material_plan, '_rename_in_qc_and_smds', lambda *a: None)
+    monkeypatch.setattr(material_plan, '_team_promotions', lambda *a: ({}, []))
+    iso, _ = material_plan.apply_shoulder_isolation(
+        None, 'soldier_hands', 'x.qc', 'soldier_hands', {}, 'hands', None, None,
+        {}, {'sleeves_red': str(blue)}, False)
+    assert iso == [('vm_sleeves_red', 'sleeves_red', None),
+                   ('vm_sleeves_blue', 'sleeves_blue', str(blue))]
+
 
 def test_untouched_sleeves_keep_the_game_material(monkeypatch):
     """Правка одних кистей оставляла рукава без VMT - фиолетовыми"""
@@ -67,3 +85,26 @@ def test_meshes_left_next_to_an_own_model_keep_their_materials(tmp_path):
                   '$bodygroup "shell"\n{\n\tblank\n\tstudio "shell.smd"\n}\n', encoding="utf-8")
     ctx = type("Ctx", (), {"decompile_dir": tmp_path})
     assert material_plan._other_meshes(ctx, str(qc), "gun") == ["c_shell"]
+
+
+def test_blue_robot_hand_is_paired_with_the_red_hand_not_the_sleeve(monkeypatch):
+    """Строка рук сужена до кисти: по номеру столбца ей доставался рукав, и
+    правка VMT с выбором «Как красная» до синей кисти не доходили"""
+    from types import SimpleNamespace
+    from src.services.texture_build import blu_rows
+    rows = {'red_row': ['engineer_red', 'engineer_handL', 'engineer_mech_hand'],
+            'blu_row': ['engineer_blue', 'engineer_handL', 'engineer_mech_hand_blue']}
+    seen = []
+    monkeypatch.setattr(blu_rows, '_team_column', lambda blu, red, *a: seen.append((blu, red)))
+    monkeypatch.setattr(blu_rows, '_shared_column', lambda *a: None)
+    slots = SimpleNamespace(vtf_output_path=Path('.'))
+
+    def build(blu_row):
+        seen.clear()
+        blu_rows.build_blu_row_textures(blu_row, rows, 'engineer_mech_hand', 'engineer_mech_hand.vtf',
+                                        None, slots, None, None, 'k', None, {})
+        return list(seen)
+
+    hand = ('engineer_mech_hand_blue', 'engineer_mech_hand')
+    assert build(['engineer_mech_hand_blue']) == [hand]
+    assert build(rows['blu_row']) == [('engineer_blue', 'engineer_red'), hand]

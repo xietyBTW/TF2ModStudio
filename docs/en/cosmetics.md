@@ -51,7 +51,7 @@ To control exactly where the paint goes, draw the mask yourself: save your image
 
 ### Previewing game paints
 
-The **Paint** button next to the team buttons opens the list of the game's 29 paints. Picking one repaints the preview, the cards and the model. Team paints show their RED or BLU color depending on the active team, and a colored dot on the button reminds you a paint is on. **No paint** returns the unpainted look.
+The **Paint** button next to the team buttons opens the list of the game's 29 paints. Picking one repaints the preview, the cards and the model. Team paints show their RED or BLU color depending on the active team, and a colored dot on the button reminds you a paint is on. **No paint** returns the unpainted look. If the button is inactive, the game doesn't paint this item.
 
 The paint is only a preview and doesn't go into the mod. The game blends the color by multiplying it with the texture, so a painted item looks a bit muted. The preview does the same, and that's how it will look in game.
 
@@ -78,7 +78,9 @@ This is the quickest way to check that a texture sits right on the head, and how
 
 ## Choosing classes when building
 
-When the cosmetic has separate models for several classes, **Build VPK** first asks **Which classes to build the hat for**. Each class has its own model, so a mod for all nine classes carries nine models. Click the class tiles you need (**All** and **None** help with long lists), and only those classes go into the mod. **Build** stays disabled until at least one class is ticked. The next build of a multi-class cosmetic in this session starts from your last choice.
+When the cosmetic has separate models for several classes, **Build VPK** first asks **Which classes to build the hat for**. Each class has its own model, so a mod for all nine classes carries nine models. Click the class tiles you need (**All** and **None** help with long lists), and only those classes go into the mod. **Build** stays disabled until at least one class is ticked. The next build of the same item starts from your last choice.
+
+You place a [custom model](custom-models.md) once, on the class that is in the frame. The app moves it to the other classes' models itself, to the same spot where the game's model sits on them.
 
 ## See also
 

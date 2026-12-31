@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from src.data.skyboxes import SKY_FACES, STOCK_SKY_NAMES
+from src.services import fast_png, gif_fit
 from src.services.vpk_cache import open_vpk_cached
 from src.shared.logging_config import get_logger
 
@@ -58,7 +59,7 @@ _SKY_VMT_ANIMATED_TEMPLATE = (
     '\t\t{{\n'
     '\t\t\t"animatedTextureVar" "$basetexture"\n'
     '\t\t\t"animatedTextureFrameNumVar" "$frame"\n'
-    '\t\t\t"animatedTextureFrameRate" "{fps}"\n'
+    '\t\t\t"animatedTextureFrameRate" "{fps:g}"\n'
     '\t\t}}\n'
     '\t}}\n'
     '}}\n'
@@ -312,8 +313,9 @@ class SkyboxService:
         from PIL import Image, ImageSequence
 
         os.makedirs(out_dir, exist_ok=True)
+        fit = SkyboxService.fit_panorama(equirect_path, face_size)
+        face_size = fit.size[0]
         per_face: Dict[str, list] = {f: [] for f in SKY_FACES}
-        durations: List[int] = []
         # with: панорама нужна открытой на весь обход ImageSequence, но после
         # него дескриптор должен уйти - иначе исходник (и временная папка, где
         # он лежит) остаётся занят до сборки мусора
@@ -321,26 +323,38 @@ class SkyboxService:
             w, h = im.size
             smaps = {f: SkyboxService._face_sample_map(f, w, h, face_size)
                      for f in SKY_FACES}
-            for frame in ImageSequence.Iterator(im):
+            for index, frame in enumerate(ImageSequence.Iterator(im)):
                 if cancel_callback and cancel_callback():
                     return {}
-                durations.append(int(frame.info.get("duration", 0)
-                                     or im.info.get("duration", 0) or 100))
+                if index not in fit.picks:
+                    continue
                 arr = SkyboxService._srgb_to_linear(
                     np.asarray(frame.convert("RGB")))
                 for f in SKY_FACES:
-                    per_face[f].append(Image.fromarray(
+                    face = Image.fromarray(
                         SkyboxService._linear_to_srgb_u8(
-                            SkyboxService._gather_face(arr, smaps[f]))))
+                            SkyboxService._gather_face(arr, smaps[f])))
+                    per_face[f] += [face] * fit.picks.count(index)
 
         result: Dict[str, str] = {}
         for f in SKY_FACES:
             frames = per_face[f]
             path = os.path.join(out_dir, f"{f}.png")   # APNG (full-colour)
-            frames[0].save(path, save_all=True, append_images=frames[1:],
-                           duration=durations, loop=0, format="PNG")
+            first = frames[0].tobytes()
+            if all(frame.tobytes() == first for frame in frames[1:]):
+                # Неподвижной грани кадры ни к чему: мод легче
+                fast_png.save(frames[0], path)
+            else:
+                fast_png.save_animation(frames, path, fit.delays)
             result[f] = path
         return result
+
+    @staticmethod
+    def fit_panorama(path: str, face_size: int) -> gif_fit.Fit:
+        """Анимированная панорама под предел игры. На грань приходится четверть
+        её ширины, больше деталей в грани не бывает"""
+        delays, (width, _) = gif_fit.read(path)
+        return gif_fit.fit(delays, (width // 4, width // 4), (face_size, face_size))
 
     # Сборка VPK
 
@@ -384,6 +398,7 @@ class SkyboxService:
         from src.data.translations import TRANSLATIONS
         from src.services.build_context import BuildContext
         from src.services.packaging_service import PackagingService
+        from src.services.texture_build import ready_frames
         from src.services.texture_service import TextureService
         from src.shared.file_utils import copy_file_safe, ensure_directory_exists
 
@@ -450,7 +465,7 @@ class SkyboxService:
             # 6 VTF (общие для всех небес)
             # animated_faces: {грань: fps} - только реально анимированные грани.
             # Пустой словарь ⇒ ни одной анимации ⇒ все VMT остаются на шейдере sky
-            animated_faces: Dict[str, int] = {}
+            animated_faces: Dict[str, float] = {}
             # CLAMPS/CLAMPT обязательны (иначе видны швы на стыках граней),
             # мипы гране неба не нужны. Из пользовательских флагов осмысленен
             # один: POINTSAMPLE - без сглаживания звёзды остаются точками, а не
@@ -473,6 +488,8 @@ class SkyboxService:
                 if src.lower().endswith('.vtf'):
                     # Готовый VTF пользователя - как есть (флаги/формат его)
                     copy_file_safe(src, out_vtf)
+                    if ready_frames.frames(out_vtf) > 1:
+                        animated_faces[face] = ready_frames.FPS
                     continue
                 if TextureService.is_animated_image(src):
                     # Многокадровый VTF. create_animated_vtf возвращает fps
@@ -481,7 +498,7 @@ class SkyboxService:
                     fps = TextureService.create_animated_vtf(
                         src, str(out_vtf), (face_size, face_size),
                         format_type, _vtf_flags, _vtf_opts)
-                    animated_faces[face] = int(fps or 24)
+                    animated_faces[face] = fps or 24
                     continue
                 png = sky_dir / f"{stem}{face}.png"
                 SkyboxService._normalize_face_to_square(

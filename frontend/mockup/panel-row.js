@@ -12,6 +12,8 @@ const ICONS = {
   drop: '<path d="M4 4l8 8M12 4l-8 8"/>',
 };
 
+export const iconOf = (name) => `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
+
 /** Кнопка-значок в конце строки */
 export function act(icon, title, run) {
   const b = document.createElement('button');
@@ -20,7 +22,7 @@ export function act(icon, title, run) {
   b.dataset.act = icon;
   b.title = title;
   b.setAttribute('aria-label', title);
-  b.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[icon]}</svg>`;
+  b.innerHTML = iconOf(icon);
   b.addEventListener('click', run);
   return b;
 }

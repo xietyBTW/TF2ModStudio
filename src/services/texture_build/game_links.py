@@ -60,6 +60,19 @@ def link_to_game(materials_root: Path, game_textures: Dict[str, str]) -> int:
     return removed
 
 
+def unseen_pictures(materials_root: Path) -> list:
+    """Материалы, чья картинка в мод легла, а VMT направлен на другую текстуру
+    (редактор VMT это разрешает): в кадре картинка есть, в игре её не видно.
+    Белая основа - готовый эффект, его видно и в кадре"""
+    from src.services.vmt_effects import WHITE
+
+    refs = {vmt: _refs(vmt) for vmt in sorted(materials_root.rglob("*.vmt"))}
+    used = set().union(*refs.values())
+    return [vmt.stem for vmt, mine in refs.items()
+            if vmt.with_suffix(".vtf").exists() and WHITE not in mine
+            and vmt.relative_to(materials_root).with_suffix("").as_posix().lower() not in used]
+
+
 def _game_copies(root: Path, game_textures: Dict[str, str]) -> Dict[str, Tuple[str, Path]]:
     """{путь VTF в моде без .vtf: (путь в игре, файл)} для копий игры"""
     out: Dict[str, Tuple[str, Path]] = {}

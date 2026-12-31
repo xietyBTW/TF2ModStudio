@@ -13,6 +13,7 @@ import struct
 import tempfile
 import unittest
 import wave
+from pathlib import Path
 from types import SimpleNamespace
 
 from src.data import sound_catalog as sc
@@ -893,14 +894,50 @@ class BuildTests(unittest.TestCase):
 def test_chosen_sounds_survive_a_restart(tmp_path):
     from src.app import sounds_editor
 
+    # Как в приложении: свой файл приходит из %TEMP%, и на старте его там уже нет
     mine, gone = tmp_path / 'mine.wav', tmp_path / 'gone.wav'
     mine.write_bytes(b'x')
     editor = sounds_editor.SoundsEditor(None)
     editor._wave_picks = {'a.wav': str(mine), 'b.wav': str(gone)}
     editor._keep_picks()
-    assert sounds_editor.SoundsEditor(None)._wave_picks == {'a.wav': str(mine)}
+    mine.unlink()
+    kept = sounds_editor.SoundsEditor(None)._wave_picks
+    assert list(kept) == ['a.wav']
+    assert Path(kept['a.wav']).read_bytes() == b'x'
     editor.clear_sounds()
     assert sounds_editor.SoundsEditor(None)._wave_picks == {}
+    assert not Path(kept['a.wav']).exists()
+
+
+def test_many_sounds_dropped_at_once_all_stay(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src.app import sounds_editor
+
+    editor = sounds_editor.SoundsEditor(None)
+    rows = [{'name': f'A{i}', 'waves': [f'x/{i}.mp3']} for i in range(40)]
+    monkeypatch.setattr(editor, '_rows_any', lambda: rows)
+    for i in range(40):
+        (tmp_path / f'{i}.mp3').write_bytes(b'ID3' + bytes([i]))
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda i: editor.set_sound(f'A{i}', str(tmp_path / f'{i}.mp3')), range(40)))
+    assert len(sounds_editor.SoundsEditor(None)._wave_picks) == 40
+    editor.clear_sounds()
+
+
+def test_download_keeps_the_edited_file(tmp_path, monkeypatch):
+    from src.app import sounds_editor
+
+    host = type('Host', (), {'_export_settings': lambda self: (str(tmp_path), 'PNG')})()
+    editor = sounds_editor.SoundsEditor(host)
+    row = {'name': 'A', 'waves': ['x/fire.wav']}
+    monkeypatch.setattr(editor, '_row', lambda name: row)
+    monkeypatch.setattr(editor, 'sound_bytes', lambda wave: b'game')
+    for _ in range(2):
+        assert editor.save_sound('A')['name'] == 'fire.wav'
+    (tmp_path / 'fire.wav').write_bytes(b'edited')
+    assert editor.save_sound('A')['name'] == 'fire_2.wav'
+    assert (tmp_path / 'fire.wav').read_bytes() == b'edited'
 
 
 if __name__ == '__main__':

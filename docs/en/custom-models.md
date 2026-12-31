@@ -33,8 +33,8 @@ The status line reports what the app did on its own, for example how many textur
 
 | Choice | What happens | When to use |
 |---|---|---|
-| **With its own materials and bones** | Every material of your model gets its own texture card. Bones named like the game's bones keep moving in the weapon's animations, and bones of your own stay in the model after the build. The QC can be edited. | Models made for this item: rigged to its skeleton, with your own material setup. |
-| **Shape only - weapon materials** | All materials of your model collapse into the weapon's own material: one texture for everything, and the game's texture cards. The whole model is bound to a single bone. On a weapon the model takes the place of the game model's main part: the state switch, the projectile in the weapon and first person work as with the game model, and the build asks nothing. | Downloaded models and quick swaps, when you only need the shape. |
+| **With its own materials and bones** | Every material of your model gets its own texture card. Bones named like the game's bones keep moving in the weapon's animations, and bones of your own stay in the model after the build. The card of a material named like the game's shows the game texture until you put your own. The QC can be edited. | Models made for this item: rigged to its skeleton, with your own material setup. |
+| **Shape only - item materials** | All materials of your model collapse into the weapon's own material: one texture for everything, and the game's texture cards. The whole model is bound to a single bone. On a weapon the model takes the place of the game model's main part: the state switch, the projectile in the weapon and first person work as with the game model, and the build asks nothing. | Downloaded models and quick swaps, when you only need the shape. |
 
 The price of **Shape only** is that the model moves as one solid piece. A magazine that used to drop out during the reload animation now stays fused to the gun, because it no longer has a bone of its own. If parts need to keep moving, rig your model to the weapon's skeleton and load it **With its own materials and bones**.
 
@@ -97,6 +97,14 @@ A model without a UV layout can't carry a texture. Unwrap it in a 3D editor firs
 In the **Shape only** mode the model wears the weapon's materials, so styles and the **Australium** switch work as on the game model.
 
 In the **With its own materials and bones** mode your model's materials have no game counterparts for styles or gold, so the build assembles the model's skin table itself. Pick a style in the style bar, for example Bloody on the Flying Guillotine. If the weapon has an Australium version, it shows up in that bar too. Then press **+**, choose a material that should look different in this style, and put your own image on its card. Materials you don't add keep the base texture in every skin, which is how the game works. The skin number is the game's own, so the gold turns on wherever the regular Australium would.
+
+## A separate look for BLU
+
+With **Shape only** the weapon's own teams work: if it has **RED** and **BLU** in the game, your model has them too.
+
+With **With its own materials and bones** your model starts out the same for both teams. Press **Make team-colored** under the model, switch to **BLU** and drop the images for the blue team onto the cards. A material without its own blue image looks the same as on RED, and for a material named like the game's you can pick **Game** or **Same as RED**. A style's image stays the same for both teams. **Remove team colors** brings back one look for everyone.
+
+The button isn't there for weapons where the game uses the blue team's place for a style: on the Hot Hand, for example, that place holds its levels.
 
 ## Editing the QC
 
@@ -171,7 +179,7 @@ Only one set of lights can be built in, so instead of the version choice the row
 | `studiomdl.exe` not found | The game folder in the settings is wrong or the game isn't fully installed. The file must exist at `<TF2>\bin\studiomdl.exe`. |
 | The model is invisible or huge in game | Fit it with **Fit the model**, comparing with the ghost of the original. |
 | Parts that should move are frozen | The model was loaded as **Shape only**, or its bones aren't named like the game's. |
-| Purple and black checkerboard in game | A material of the model has no texture in the mod. Check that every card has an image, or answer the build's question about it. |
+| Purple and black checkerboard in game | A material of the model has no texture in the mod. Check that every card has an image: the build names the materials without one in its warnings, click the result to see them in the log. |
 | The model became too simple | It was over the triangle or vertex limit and got simplified. Reduce it yourself in a 3D editor to keep control over the result. |
 | FBX doesn't load | FBX isn't supported. Export to GLB or OBJ. |
 | A glTF doesn't load | Its `.bin` file must be selected together with it. Saving the model as GLB (a single file) avoids the problem. |

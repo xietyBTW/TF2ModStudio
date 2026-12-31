@@ -126,7 +126,11 @@ export function useDict(map) {
   watching = true;
   dict = new Map(Object.entries(map || {}));
   patterns = compile(dict);
-  if (dict.size) walk(document.body, dict, patterns);
+  if (dict.size) {
+    // Чтецы экрана выбирают голос по языку страницы
+    document.documentElement.lang = 'en';
+    walk(document.body, dict, patterns);
+  }
   // Текст смотрим только у ДОБАВЛЕННЫХ узлов: правку, которую делает сам
   // обход, наблюдатель не видит, и зацикливания нет. Подсказку меняют и на
   // живом узле, её перевод словарь уже не узнает и второй раз не тронет

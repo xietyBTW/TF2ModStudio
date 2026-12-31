@@ -1,8 +1,8 @@
 /*
  * Альбом текстур: вкладки, стрелки и прокрутка - три входа в одно
  *
- * Какой кадр перед глазами, определяется ОДИН раз по положению прокрутки,
- * остальное его отражает. Содержимое приходит от воркера и пересобирается на
+ * Текущий кадр - отмеченный, остальное его отражает. Прокрутка переносит
+ * отметку, когда он уходит из вида. Содержимое приходит от воркера и пересобирается на
  * каждой модели, поэтому список кадров перечитывается в bindAlbum, а не
  * берётся один раз
  *
@@ -16,10 +16,6 @@ import { toggleTextureEdit, syncTextureEdit } from './controls.js';
 import { bindDrop, applyView, wearCard } from './preview.js';
 
 // Альбом текстур
-// Вкладки, стрелки и прокрутка - три входа в одно: какой кадр перед глазами.
-// Текущий кадр определяется ОДИН раз по положению прокрутки, остальное его
-// отражает
-//
 // Содержимое приходит от воркера и пересобирается на каждой модели, поэтому
 // списки кадров и вкладок перечитываются в bindAlbum, а не берутся один раз
 
@@ -54,14 +50,21 @@ export function currentIndex() {
 }
 
 /**
- * Кадр, ОТ которого шагают стрелка и колесо
+ * Отмеченный кадр: от него шагают стрелка и колесо, его правят VMT и карты
  *
  * По отметке, а не по прокрутке: пока идёт плавная прокрутка, положение ещё
- * старое, и второй щелчок подряд возвращал бы на тот же кадр.
+ * старое, а крайний кадр широкого альбома к середине не подвести вовсе
  */
-function stepFrom() {
+function markedIndex() {
   const at = frames.findIndex((f) => f.classList.contains('is-current'));
   return at < 0 ? currentIndex() : at;
+}
+
+/** Виден ли кадр целиком (точка запаса - дробная прокрутка) */
+function inView(i) {
+  const a = axis();
+  const from = frames[i][a.off] - album[a.pos];
+  return from >= -1 && from + frames[i][a.size] <= album[a.view] + 1;
 }
 
 export function sync(index) {
@@ -152,7 +155,9 @@ export function bindAlbum() {
 
 album.addEventListener('scroll', () => {
   clearTimeout(album._t);
-  album._t = setTimeout(sync, 60);
+  album._t = setTimeout(() => {
+    if (frames.length && !inView(markedIndex())) sync();
+  }, 60);
 });
 
 //: Когда колесу можно листать снова. Трекпад шлёт события пачкой по два
@@ -170,11 +175,11 @@ album.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (e.timeStamp < wheelAfter) return;
   wheelAfter = e.timeStamp + 220;
-  goTo(stepFrom() + Math.sign(e.deltaY));
+  goTo(markedIndex() + Math.sign(e.deltaY));
 }, { passive: false });
 
-stepPrev.addEventListener('click', () => goTo(stepFrom() - 1));
-stepNext.addEventListener('click', () => goTo(stepFrom() + 1));
+stepPrev.addEventListener('click', () => goTo(markedIndex() - 1));
+stepNext.addEventListener('click', () => goTo(markedIndex() + 1));
 bindAlbum();
 
 export //: Служебный ключ одноматериальной модели (SINGLE_TEX_KEY в домене). Именем
@@ -196,7 +201,7 @@ export function showMaterial(material) {
 }
 
 export function currentMaterial() {
-  const frame = frames[currentIndex()];
+  const frame = frames[markedIndex()];
   const mat = frame && frame.dataset.mat;
   // Служебный ключ одноматериальной модели наружу не отдаём: пустая строка
   // означает «главный материал», и Python сам его подставит

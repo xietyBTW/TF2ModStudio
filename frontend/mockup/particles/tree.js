@@ -9,7 +9,7 @@
 import * as api from '../api.js';
 import { t } from '../i18n.js';
 import { stage, say, sayInfo, sayError, sayBusy, withParticles } from '../stage.js';
-import { closeCat } from '../layout.js';
+import { closeCat, freshStatus } from '../layout.js';
 import { els, sel, fillFilters, applyToolsMenu } from '../catalog.js';
 import { refreshDrops } from '../catalog-fold.js';
 import { plural } from '../util.js';
@@ -19,7 +19,7 @@ import { flipList, staggerIn } from '../motion.js';
 import { pcfNodes, pcfTree, pcfCollapsed, pSystem, setSystem, setTree, pcfDiff, setDiff } from './state.js';
 import { systemMenu, applyStructure } from './actions.js';
 import { showParams } from './params.js';
-import { syncHistory, editorKey } from './playback.js';
+import { syncHistory, editorKey, resumePlay } from './playback.js';
 import { showParticleMaterials, loadEffectMaterials } from './materials.js';
 import { cpBox, cpFillIndexes } from './points.js';
 
@@ -32,7 +32,6 @@ let loadedShort = '';
 let loadedInstalled = false;
 //: Файлы, которые человек выбрал править в установленном виде, - до конца сеанса
 const installedFiles = new Set();
-let keepListShown = false;
 //: Что сейчас в списке слева: дерево открытого файла или эффекты игры. Эффект,
 //: выбранный в «Все эффекты игры», открывает свой файл, но список остаётся
 //: списком: человек смотрит эффекты подряд, и прыжок в дерево файла это
@@ -53,6 +52,9 @@ function markEffect(system) {
 /** Показывает дерево открытого файла (а не список эффектов игры) */
 export function showTree(selected = pSystem) {
   treeShown = true;
+  // Дерево файла запросом не сужается, оставшийся над ним текст обманывал бы
+  sel.query = '';
+  document.querySelector('.catalog__search').value = '';
   fillTree(pcfNodes, selected);
 }
 
@@ -67,8 +69,9 @@ export function setTitle(system) {
   const status = pcfDiff.get(system);
   document.querySelector('.title__name').textContent = known || system;
   document.querySelector('.title__meta').textContent =
-    (known ? system + ' · ' : '') + loadedShort + ' · ' + pcfTree.length
-    + t(' систем, корней ') + pcfNodes.length
+    (known ? system + ' · ' : '') + loadedShort + ' · ' + pcfTree.length + ' '
+    + plural(pcfTree.length, 'система', 'системы', 'систем')
+    + t(', корней ') + pcfNodes.length
     + (status === 'changed' ? t(' · изменена относительно игры')
        : status === 'added' ? t(' · нет в игре') : '');
 }
@@ -527,12 +530,19 @@ sourceBox.addEventListener('click', async (e) => {
   if (!want || !loadedFile || (want === 'installed') === loadedInstalled) return;
   const file = loadedFile;
   if (want === 'installed') installedFiles.add(file); else installedFiles.delete(file);
-  await loadPcf(file, '', pSystem, { keepList: keepListShown });
+  await loadPcf(file, '', pSystem, { keepList: !treeShown });
   // Отказался в «Открыть другой файл?» - выбор остаётся прежним
   if (loadedInstalled !== (want === 'installed')) {
     if (want === 'installed') installedFiles.delete(file); else installedFiles.add(file);
   }
 });
+
+/** Выпадашка называет файл, чьё дерево на экране. У списка эффектов игры это
+ *  «Все эффекты», даже если открытый эффект лежит в известном файле */
+function showFileName() {
+  els.cat.value = treeShown ? loadedFile : '';
+  refreshDrops();
+}
 
 /**
  * Загружает PCF и показывает эффект `system` (пусто - первый). `keepList` -
@@ -548,33 +558,45 @@ export async function loadPcf(source, label = '', system = '', { keepList = fals
       text: t(`Правки в ${loadedShort} не сохранены и пропадут.`),
       ok: t('Открыть'),
     });
-    if (!go) return;
+    if (!go) { showFileName(); return; }
   }
   const mine = ++loadTurn;
   pickTurn += 1;                 // выбор системы в старом файле уже не нужен
-  const short = label || source.replace(/^particles\//, '');
+  const short = label || source.split(/[\\/]/).pop();
   say(`Разбор ${short}…`);
   if (!keepList) els.grid.innerHTML = '';
   const data = await api.loadParticles(source, system, installed);
   if (mine !== loadTurn || data.cancelled) return;
-  if (data.error) { sayError(data.error); return; }
+  if (data.error) {
+    // Открытым остаётся прежний файл: возвращаем и его список
+    if (!keepList) {
+      if (treeShown) fillTree(pcfNodes, pSystem);
+      else showEffects(lastQuery);
+      showFileName();
+    }
+    sayError(data.error);
+    return;
+  }
 
+  freshStatus();
   setTree(data.tree || []);
   setDiff(data.diff || {});
   loadedFile = data.source || source;
   loadedInstalled = !!data.installed;
-  keepListShown = keepList;
   showSource(data);
   applyToolsMenu();            // «Сохранить PCF» - теперь есть что
-  // Выпадашка показывает открытый файл, если дерево - его, из списка эффектов
-  // игры она остаётся на «Все эффекты», как и сам список
-  if (!keepList && [...els.cat.options].some((o) => o.value === loadedFile)) els.cat.value = loadedFile;
-  refreshDrops();
+  if (!keepList) treeShown = true;
+  // Файла с диска в выпадашке нет: без своей строки она называла прежний
+  if (treeShown && ![...els.cat.options].some((o) => o.value === loadedFile)) {
+    els.cat.add(new Option(short, loadedFile), 1);
+  }
+  showFileName();
   // Новый файл - свои узлы, старое состояние свёрнутости к ним не относится
   pcfCollapsed.clear();
   // Дочерние сворачиваем сразу: сверху видно корни эффектов, а не всё подряд
   for (const n of pcfNodes) if (n.kids.length) pcfCollapsed.add(n.key);
 
+  resumePlay();
   withParticles((w) => {
     w.setLanguage && w.setLanguage(api.lang());
     // Клавиши принадлежат странице, а фокус после щелчка по кадру - движку:
@@ -636,6 +658,7 @@ export async function pickSystem(button, item, { keepOpen = false } = {}) {
   const mine = ++pickTurn;
   await loadEffectMaterials(item.key);
   if (mine !== pickTurn || !inSection()) return;
+  resumePlay();
   withParticles((w) => w.setRootSystem(item.key));
   await panels(item.key);
   if (mine !== pickTurn) return;

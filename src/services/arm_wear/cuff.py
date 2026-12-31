@@ -11,7 +11,7 @@ from typing import Mapping, Optional, Sequence
 
 import numpy as np
 
-from src.services.arm_wear.arms import Body, Joint
+from src.services.arm_wear.arms import Body, Joint, main_bones
 from src.services.arm_wear.layers import Cloth
 from src.services.arm_wear.limb import Limb
 from src.services.arm_wear.surface import below, border, rims, samples, unit
@@ -76,7 +76,7 @@ def _glove(bodies: Sequence[Body], bones, limb: Limb) -> Optional[np.ndarray]:
     или это голая кожа до самого плеча"""
     cloud = []
     for body in bodies:
-        mine = np.array([max(own, key=lambda p: p[1])[0] in bones for own in body.links]).reshape(-1, 3).all(1)
+        mine = np.isin(main_bones(body.links), list(bones)).reshape(-1, 3).all(1)
         mine &= np.array(["hand" in name.lower() for name in body.material], bool)
         if mine.any():
             tri = body.position.reshape(-1, 3, 3)[mine]

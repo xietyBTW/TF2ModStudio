@@ -6,15 +6,20 @@
 
 from __future__ import annotations
 
-from typing import Dict, Tuple
+import os
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Dict, Tuple
 
 import numpy as np
 from PIL import Image
+
+from src.services.arm_wear.surface import eased
 
 _CELLS = (4, 10, 22)                # клеток кожи на ширину картинки, от крупных к мелким
 _ROUNDS = 5
 _FLAT, _SURE = 0.07, 0.18           # слабее - тень на коже, сильнее - уже рисунок
 _GLOW = 0.45                        # светлее кожи рисунок не больше чем на столько
+BESIDE = ((0, 1), (0, -1), (1, 0), (-1, 0))
 _MARGIN = 3                         # пикселей за краем: иначе у шва подмешивается пустое
 _BEYOND = 6
 _ROUGH = 256                        # на такой картинке видно, есть ли рисунок
@@ -23,6 +28,17 @@ _PORES = 8
 _LARGEST = 2048
 _DENSE = 1.2                        # точек на пиксель
 _OUTSIDE = 0.5                      # край продолжается не дальше стольких длин треугольника
+_PIECE = 1 << 16                    # строк в куске: столько помещается в кэш процессора
+_pool = ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 1)), thread_name_prefix="ink")
+
+
+def pieces(make: Callable[..., np.ndarray], *rows: np.ndarray, size: int = _PIECE) -> np.ndarray:
+    """`make(*rows)` по кускам в `size` строк в нескольких потоках: numpy отпускает GIL.
+    Каждая строка ответа зависит только от своей строки"""
+    if len(rows[0]) <= size:
+        return make(*rows)
+    cuts = [slice(at, at + size) for at in range(0, len(rows[0]), size)]
+    return np.concatenate(list(_pool.map(lambda cut: make(*(a[cut] for a in rows)), cuts)))
 
 
 def sample(picture: np.ndarray, uv: np.ndarray) -> np.ndarray:
@@ -33,6 +49,10 @@ def sample(picture: np.ndarray, uv: np.ndarray) -> np.ndarray:
 
 def smooth(picture: np.ndarray, uv: np.ndarray) -> np.ndarray:
     """То же, но между пикселями цвет переходит плавно"""
+    return pieces(lambda part: _smooth(picture, part), uv)
+
+
+def _smooth(picture: np.ndarray, uv: np.ndarray) -> np.ndarray:
     high, wide = picture.shape[:2]
     x, y = uv[..., 0] * wide - 0.5, (1.0 - uv[..., 1]) * high - 0.5
     left, top = np.floor(x), np.floor(y)
@@ -62,11 +82,15 @@ class Layout:
 
     def spread(self, values: np.ndarray, size: Tuple[int, int], empty) -> np.ndarray:
         """(H, W, C) значения (T, 3, C) углов, плавно по треугольникам. Где их нет - `empty`"""
-        at, face, where = self._pixels(size)
         out = np.empty((size[1] * size[0], values.shape[2]), np.float32)
         out[:] = empty
-        out[at] = np.einsum("nk,nkc->nc", where, values[face])
+        out[self._pixels(size)[0]] = self.on(values, size)
         return out.reshape(size[1], size[0], -1)
+
+    def on(self, values: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
+        """(N, C) то же, но только по пикселям `worn`"""
+        _at, face, where = self._pixels(size)
+        return pieces(lambda face, where: np.einsum("nk,nkc->nc", where, values[face]).astype(np.float32), face, where)
 
     def worn(self, size: Tuple[int, int]) -> np.ndarray:
         out = np.zeros(size[0] * size[1], bool)
@@ -76,9 +100,9 @@ class Layout:
     def carried(self, hand: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
         """Кожа рук `hand` на развёртке вещи"""
         at, face, where = self._pixels(size)
-        skin = smooth(hand, np.einsum("nk,nkc->nc", where, self._own[face]))
+        skin = pieces(lambda face, where: _smooth(hand, np.einsum("nk,nkc->nc", where, self._own[face])), face, where)
         out = np.empty((size[1] * size[0], hand.shape[2]), np.float32)
-        out[:] = np.median(skin, 0)
+        out[:] = pieces(lambda channel: np.median(channel, 1), skin.T, size=1)
         out[at] = skin
         return out.reshape(size[1], size[0], -1)
 
@@ -87,7 +111,8 @@ class Layout:
         if size not in self._ready:
             every = _widened(_faces(self._item, size)).ravel()
             at = np.flatnonzero(every >= 0)
-            self._ready[size] = at, every[at], self._shares(at, self._item[every[at]], size)
+            face = every[at]
+            self._ready[size] = at, face, pieces(lambda at, face: self._shares(at, self._item[face], size), at, face)
         return self._ready[size]
 
     @staticmethod
@@ -144,12 +169,9 @@ def lift(picture: np.ndarray, layout: Layout, sheet: np.ndarray, fade: np.ndarra
         marks = look - _blur(look, np.maximum(sure, 1e-4 * worn).astype(np.float32))
         strong = np.abs(marks).max(-1)
         sure = np.exp(-(strong / 0.10) ** 2) * worn
-    part = np.clip((strong - _FLAT) / (_SURE - _FLAT), 0.0, 1.0) * worn
-    part = part * part * (3.0 - 2.0 * part)
-    marks = np.minimum(marks, _GLOW) * part[..., None]
+    part = eased((strong - _FLAT) / (_SURE - _FLAT)) * worn
     # За краем родная кожа ещё есть: рисунок доходит туда, где кончается она
-    near = _widened(np.where(worn, np.arange(worn.size).reshape(worn.shape), -1), _BEYOND)
-    marks = np.where(near[..., None] < 0, 0.0, marks.reshape(-1, 3)[near])
+    marks = bled(np.minimum(marks, _GLOW) * part[..., None], worn, _BEYOND)
     return np.exp(marks * (1.0 - layout.spread(fade[..., None], size, 0.0).clip(0, 1)))
 
 
@@ -196,21 +218,44 @@ def _area(uv: np.ndarray) -> np.ndarray:
 def _faces(uv: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
     """(H, W) какой треугольник на пикселе, -1 - никакой"""
     wide, high = size
-    out = np.full(wide * high, -1)
+    out = np.full(wide * high, -1, np.int32)
     longest = (np.abs(uv - np.roll(uv, 1, 1)) * size).max((1, 2))
     steps = np.ceil(longest * _DENSE).clip(1, _LARGEST).astype(int)
-    for count in np.unique(steps):
+
+    def places(count: int) -> Tuple[np.ndarray, np.ndarray]:
         rows = np.flatnonzero(steps == count)
         u, v = np.mgrid[:count + 1, :count + 1].reshape(2, -1)
         where = np.stack([count - u - v, u, v])[:, u + v <= count] / count
         x, y = (uv[rows].transpose(2, 0, 1) @ where)
-        at = ((1.0 - y) % 1.0 * high).astype(int) % high * wide + (x % 1.0 * wide).astype(int) % wide
+        return rows, _cell(1.0 - y, high) * wide + _cell(x, wide)
+
+    # Кладутся по порядку: на общем пикселе остаётся последний
+    for rows, at in _pool.map(places, np.unique(steps)):
         out[at] = rows[:, None]
     return out.reshape(high, wide)
 
 
+def _cell(place: np.ndarray, count: int) -> np.ndarray:
+    """Пиксель из `count`, картинка повторяется"""
+    cell = ((place - np.floor(place)) * count).astype(np.int32)
+    # Чуть меньше нуля округляется до целой картинки
+    return np.where(cell == count, 0, cell)
+
+
+def bled(picture: np.ndarray, known: np.ndarray, margin: int) -> np.ndarray:
+    """Картинка, где цвет мест `known` заходит за их край на `margin` пикселей"""
+    near = _widened(np.where(known, np.arange(known.size, dtype=np.int32).reshape(known.shape), np.int32(-1)), margin)
+    return np.where(near[..., None] < 0, picture, picture.reshape(-1, picture.shape[-1])[near])
+
+
 def _widened(face: np.ndarray, margin: int = _MARGIN) -> np.ndarray:
-    for _ in range(margin):
-        for step in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-            face = np.where(face < 0, np.roll(face, step, (0, 1)), face)
-    return face
+    high, wide = face.shape
+    known = near = face >= 0
+    for axis in (0, 1) * margin:
+        near = near | np.roll(near, 1, axis) | np.roll(near, -1, axis)
+    y, x = np.nonzero(near & ~known)
+    at, out = y * wide + x, face.flatten()
+    beside = [(y - dy) % high * wide + (x - dx) % wide for dy, dx in BESIDE]
+    for place in beside * margin:
+        out[at] = np.where(out[at] < 0, out[place], out[at])
+    return out.reshape(high, wide)

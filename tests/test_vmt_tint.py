@@ -163,6 +163,41 @@ def test_with_mask_empty_and_from_original(tmp_path):
     assert alpha.getpixel((0, 0)) > 128 and alpha.getpixel((7, 7)) < 16
 
 
+def test_with_mask_keeps_the_animation(tmp_path):
+    """GIF с ответом «Покраска как в игре» собирался неподвижным"""
+    from PIL import Image
+    gif = tmp_path / "a.gif"
+    frames = [Image.new("RGB", (8, 8), c) for c in ("red", "lime", "blue")]
+    frames[0].save(gif, save_all=True, append_images=frames[1:], duration=[50, 100, 50], loop=0)
+    game = tmp_path / "game.png"
+    Image.new("RGBA", (4, 4), (0, 0, 0, 90)).save(game)
+
+    out = tmp_path / "out.png"
+    assert vmt_tint.with_mask(str(gif), str(out), str(game))
+    with Image.open(out) as img:
+        seen = []
+        for i in range(img.n_frames):
+            img.seek(i)
+            seen.append((img.convert("RGBA").getpixel((3, 3)), img.info["duration"]))
+    assert seen == [((255, 0, 0, 90), 50), ((0, 255, 0, 90), 100), ((0, 0, 255, 90), 50)]
+
+
+def test_same_named_pictures_get_their_own_masked_copies(tmp_path):
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from src.app.session import AppSession
+    risks = {}
+    for team, color in (("red", (200, 0, 0)), ("blu", (0, 0, 200))):
+        (tmp_path / team).mkdir()
+        Image.new("RGB", (4, 4), color).save(tmp_path / team / "hat.png")
+        risks[str(tmp_path / team / "hat.png")] = (None, "")
+    fixed = AppSession._fix_tint(SimpleNamespace(_work_dir=lambda: str(tmp_path)), risks, "mask")
+    assert sorted(Image.open(p).getpixel((0, 0))[:3] for p in fixed.values()) == [
+        (0, 0, 200), (200, 0, 0)]
+
+
 PROXY = CRLF.join(['"VertexLitGeneric"', "{", '\t"$color2"\t\t"{255 0 0}"',
                    '\t"$colortint_base"\t\t"{39 161 255}"',
                    '\t"Proxies"', "\t{", '\t\t"ItemTintColor"', "\t\t{",

@@ -299,9 +299,9 @@ def check_systems(systems: dict, root_name: str = "",
                     fix_value=1.0))
 
         # Материал не удалось прочитать: в игре текстуры не будет.
-        # Пустой словарь = резолв материалов не выполнялся (нет пути к TF2) -
+        # None = резолв материалов не выполнялся (нет пути к TF2) -
         # тогда молчим, иначе получим предупреждение на каждую систему
-        if materials:
+        if materials is not None:
             mat = val("material")
             info = materials.get(mat) if mat else None
             if mat and info is None:

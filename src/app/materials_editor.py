@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.data.item_kinds import kind_of
 from src.domain.preview import style_build
-from src.domain.preview.side_cards import is_wear
+from src.domain.preview.side_cards import is_charm, is_wear
 from src.services import picture_check
 from src.shared.logging_config import get_logger
 
@@ -28,6 +28,12 @@ logger = get_logger(__name__)
 #: Имя файла перекраски в золото: по нему видно, что на карточке австралия
 #: лежит прошлый результат, а не картинка человека
 _GILD_PREFIX = 'tf2sg_gold_'
+
+
+def _on_watch_screen(weapon_key: str, card: str) -> bool:
+    """Вставку циферблата рисует интерфейс игры: ни VMT, ни карт у неё нет"""
+    from src.data.weapon_quirks import WEAPON_EXTRA_TEXTURES
+    return any(ex['name'] == card for ex in WEAPON_EXTRA_TEXTURES.get(weapon_key, ()))
 
 
 class MaterialsEditor:
@@ -44,6 +50,8 @@ class MaterialsEditor:
         важнее: снятая (``off``) не показывается, оставленная - с превью мода
         """
         key = self._host._card_key(material)
+        if _on_watch_screen(self._host.preview.weapon_key, key):
+            return {'error': 'У картинки на экране часов нет материала, карты к ней не подключить'}
         mod = self._host.preview.mod_maps.get(key) or {}
         out = {map_id: dict(entry) for map_id, entry in mod.items()}
         for map_id, entry in (self._host.preview.texture_maps.get(key) or {}).items():
@@ -155,10 +163,11 @@ class MaterialsEditor:
 
         from PIL import Image
 
-        from src.services.texture_service import TextureService
+        from src.domain.preview.texture_state import SINGLE_TEX_KEY
+        from src.services.texture_service import TextureService, resize_straight
 
         key = self._host._card_key(material)
-        tex = self._host.preview.textures.resolve_base(key)
+        tex = self._host.preview.textures.resolve_base(key or SINGLE_TEX_KEY)
         if not tex or not os.path.isfile(tex):
             # Без текстуры шар отражения и обводки всё равно показываем
             tex = None
@@ -175,8 +184,9 @@ class MaterialsEditor:
         if tex:
             with Image.open(tex) as img:
                 rgba = img.convert('RGBA')
-            rgba.thumbnail((256, 256), Image.LANCZOS)
-            size = rgba.size
+            k = 256 / max(256, *rgba.size)
+            size = tuple(max(1, round(side * k)) for side in rgba.size)
+            rgba = resize_straight(rgba, size, Image.LANCZOS)
             texture = out / f'tex_{stamp}.png'
             alpha = out / f'alpha_{stamp}.png'
             rgba.convert('RGB').save(texture)
@@ -207,7 +217,7 @@ class MaterialsEditor:
             source = spec['image']
         elif spec.get('mod'):
             source = ((self._host.preview.mod_maps.get(key) or {}).get(map_id) or {}).get('preview')
-        if source and os.path.isfile(source):
+        if source and not picture_check.trouble(source):
             with Image.open(source) as img:
                 pic = img.convert('RGBA' if colour else 'L')
             if map_id == 'detail' or not size:
@@ -412,7 +422,6 @@ class MaterialsEditor:
         """(ключ правки, ключ модели, имя материала) либо словарь с ошибкой.
         `team` - на синей команде ключ синего материала (редактор); без него
         всегда красный (War Paint, копия правки к материалу части)"""
-        from src.data.weapon_quirks import WEAPON_EXTRA_TEXTURES
         from src.data.weapons import SPECIAL_MODES
         from src.services import vmt_source_service
 
@@ -422,12 +431,13 @@ class MaterialsEditor:
         if kind_of(mode).is_mod:
             # Мод из VPK: правится VMT самого мода (путь в архиве вместо
             # ключа оружия), правка - под ключом этого мода
-            from src.services.edited_vmt_service import EditedVMTService
+            vmts = self._host.preview.mod_vmts
             card = self._host._card_key(material)
-            vmt = self._host.preview.mod_vmts.get(card)
-            if not (vmt and self._host._vpk_mod_path):
+            side = self._team_key(card) if team else card
+            card = side if side in vmts else card
+            if not (vmts.get(card) and self._host._vpk_mod_path):
                 return {'error': 'У этой текстуры в моде нет VMT'}
-            return vmt, EditedVMTService.mod_key(self._host._vpk_mod_path, card)
+            return vmts[card], self._stored(card)
         if mode in SPECIAL_MODES:
             return {'error': 'Для этого режима редактор VMT недоступен'}
 
@@ -441,8 +451,7 @@ class MaterialsEditor:
         # команде - синий материал, как у картинки на карточке
         self.name_vmt_edits(weapon_key)
         card = self._host._card_key(material) or vmt_source_service.main_material(weapon_key)
-        # Вставку циферблата рисует интерфейс игры, а не модель
-        if any(ex['name'] == card for ex in WEAPON_EXTRA_TEXTURES.get(weapon_key, ())):
+        if _on_watch_screen(weapon_key, card):
             return {'error': 'У картинки на экране часов нет материала, её VMT не правится'}
         # У строки скина шапки свой материал, а карточка названа базовым
         red = style_build.shown_material(self._host.preview, mode, card) or card or weapon_key
@@ -474,20 +483,63 @@ class MaterialsEditor:
         blue = next((b for r, b in self._team_pairs() if r.lower() == red.lower()), '')
         return blue or red
 
+    def _leader(self, key: str) -> Optional[str]:
+        """Материал, чью правку VMT `key` берёт, пока нет своей: красный у синего,
+        главный оружия у брелка"""
+        return self._host.charms.leader() if is_charm(key) else self._red_of(key)
+
     def _red_of(self, key: str) -> Optional[str]:
         """Красный материал синего `key` или None - `key` не синий"""
-        return next((r for r, b in self._team_pairs() if b.lower() == key.lower()), None)
+        return next((self._stored(r) for r, b in self._team_pairs()
+                     if self._stored(b).lower() == key.lower()), None)
+
+    def _stored(self, card: str) -> str:
+        """Ключ, под которым лежит правка карточки: у мода из VPK свой"""
+        from src.services.edited_vmt_service import EditedVMTService
+
+        if not kind_of(getattr(self._host, '_mode', '')).is_mod:
+            return card
+        return EditedVMTService.mod_key(self._host._vpk_mod_path or '', card)
+
+    def _added_gold(self, vmt_rel: str) -> Optional[dict]:
+        """Сторона австралия с этим VMT, если в самом моде его нет: сборка
+        допишет игровой (src/services/mod_variant.py)"""
+        info = self._host.preview.custom_vpk_variant or {}
+        return next((s for s in (info, info.get('blue') or {})
+                     if s.get('vmt') == vmt_rel and not s.get('own_vmt')), None)
 
     def _team_pairs(self) -> List[tuple]:
         """(красный, синий) командных материалов: из карты имён модели, а у
         одноматериальной (её карта пуста) - из командной строки таблицы скинов"""
         t = self._host.preview.textures
-        pairs = list(t.blu_name_map.items())
+        pairs = [*t.blu_name_map.items(), (t.australium_mat_name, t.australium_blu_mat)]
         tab = t.table
         team = next((r for r in range(1, len(tab)) if tab.is_team_row(r)), 0)
         if team:
             pairs += [(tab.name_at(0, c), tab.name_at(team, c)) for c in range(len(tab.rows[0]))]
+        pairs += self._made_blue()
         return [(r, b) for r, b in pairs if r and b and r.lower() != b.lower()]
+
+    def _made_blue(self) -> List[tuple]:
+        """(красный, синий) карточек под «сделать командным»: синий материал
+        синтезирует сборка (material_plan), и правка у него своя"""
+        from src.domain.preview.texture_state import SINGLE_TEX_KEY
+        from src.services import vmt_source_service
+
+        t = self._host.preview.textures
+        if not t.force_team:
+            return []
+        reds = [vmt_source_service.main_material(self._host.preview.weapon_key)
+                if m == SINGLE_TEX_KEY else m
+                for m in t.material_names
+                if m not in t.part_cards and t.blue_card(m, 0) and not t.is_team_material(m)]
+        return [(r, f'{r}_blue') for r in reds if r]
+
+    def drop_made_blue(self) -> None:
+        """Команду убирают - вместе с картинками синей уходят и её правки VMT"""
+        for _red, blue in self._made_blue():
+            for store in (self._host.preview.vmt.texts, self._host.preview.vmt.origs):
+                store.pop(blue, None)
 
     def adopt_legacy_vmt(self) -> None:
         """Старые общие правки VMT (лежали по имени материала и всплывали у
@@ -516,7 +568,8 @@ class MaterialsEditor:
         У мода из VPK ключ хранения свой (EditedVMTService.mod_key), и
         вернувшись, он не находил карточку: «нет VMT»"""
         if kind_of(getattr(self._host, '_mode', '')).is_mod:
-            return self._host._card_key(material)
+            return next((c for c in self._host.preview.mod_vmts
+                         if self._stored(c) == edit_key), None) or self._host._card_key(material)
         return edit_key
 
     def open_vmt(self, material: str = '', lang: str = 'ru') -> Dict[str, Any]:
@@ -533,6 +586,7 @@ class MaterialsEditor:
             return target
         weapon_key, edit_key = target
         mode = getattr(self._host, '_mode', '')
+        from_mod = kind_of(mode).is_mod and not self._added_gold(weapon_key)
         self.adopt_legacy_vmt()
 
         paths = self._host.tf2_paths()
@@ -546,7 +600,7 @@ class MaterialsEditor:
                 original = self._vmt_original(mode, weapon_key, tf2_root, edit_key, lang)
             return {'material': self._vmt_label(edit_key, material), 'content': content,
                     'original': original if original is not None else content,
-                    'edited': True}
+                    'edited': True, 'mod': from_mod}
 
         if not tf2_root:
             return paths
@@ -556,20 +610,23 @@ class MaterialsEditor:
         like = self._like_red(edit_key, mode, weapon_key, tf2_root, original, lang)
         return {'material': self._vmt_label(edit_key, material),
                 'content': like or original, 'original': original, 'edited': False,
-                **({'like_red': True} if like else {})}
+                'mod': from_mod,
+                **({'like': 'weapon' if is_charm(edit_key) else 'red'} if like else {})}
 
     def _like_red(self, key: str, mode: str, weapon_key: str, tf2_root: str,
                   game: str, lang: str) -> Optional[str]:
         """Синий без своей правки берёт правку красного: её разница с игровым
         красным поверх игрового синего - тот же текст, что запишет сборка
-        (texture_build/team_look). None - красный не правлен или `key` не синий"""
+        (texture_build/team_look), брелок - правку оружия. None - брать нечего"""
         from src.services.edited_vmt_service import EditedVMTService
         from src.services.part_materials import overlay_vmt
 
-        red = self._red_of(key)
+        red = self._leader(key)
         mine = red and EditedVMTService.get_text(red)
         if not mine:
             return None
+        if is_charm(key):
+            return self._host.charms.vmt_text(key, follow=True)
         red_game = (EditedVMTService.read_original_backup(red)
                     or self._vmt_original(mode, weapon_key, tf2_root, red, lang))
         return overlay_vmt(game, red_game, mine) if red_game else None
@@ -602,7 +659,7 @@ class MaterialsEditor:
             if isinstance(target, dict):
                 continue
             key = target[1]
-            if EditedVMTService.get_text(key) or EditedVMTService.get_text(self._red_of(key) or ''):
+            if EditedVMTService.get_text(key) or EditedVMTService.get_text(self._leader(key) or ''):
                 out.append(material)
         return out
 
@@ -619,9 +676,14 @@ class MaterialsEditor:
         from src.services import vmt_source_service
 
         if kind_of(mode).is_mod:
-            return self._mod_vmt_text(weapon_key)
+            return self._mod_vmt_text(next(
+                (rel for card, rel in self._host.preview.mod_vmts.items()
+                 if self._stored(card).lower() == edit_key.lower()), weapon_key))
         if is_wear(edit_key):
             return self._host.arms.vmt_text(edit_key)
+        if is_charm(edit_key):
+            return self._host.charms.vmt_text(edit_key)
+        edit_key = next((r for r, b in self._made_blue() if b.lower() == edit_key.lower()), edit_key)
         base = self._host.preview.textures.part_cards.get(edit_key)
         if base is not None:
             edit_key = self._host._card_key(base) or weapon_key
@@ -634,6 +696,9 @@ class MaterialsEditor:
     def _mod_vmt_text(self, vmt_rel: str) -> Optional[str]:
         """VMT из архива показанного мода - оригинал для его редактора"""
         import vpk as vpklib
+        gold = self._added_gold(vmt_rel)
+        if gold:
+            return (gold.get('game_vmt') or '').replace('\r\n', '\n') or None
         try:
             # Как у файлов игры, читаемых текстом: поле редактора CRLF не
             # держит, и материал числился бы изменённым сразу
@@ -662,7 +727,7 @@ class MaterialsEditor:
         # Всё снято - правки нет. Синему со своей правкой красного такой текст
         # нужен: без него он снова взял бы правку красной
         if (original and content.replace('\r\n', '\n') == original.replace('\r\n', '\n')
-                and not EditedVMTService.get_text(self._red_of(edit_key) or '')):
+                and not EditedVMTService.get_text(self._leader(edit_key) or '')):
             return {**self.reset_vmt(material, autosave, team), 'content': original}
 
         with self._host._lock:
@@ -684,6 +749,7 @@ class MaterialsEditor:
         (src/services/vmt_spread.py)
         """
         from src.services import vmt_spread
+        from src.services.edited_vmt_service import EditedVMTService
 
         main = self.save_vmt(material, content, original, lang, autosave=False)
         if 'error' in main:
@@ -694,6 +760,9 @@ class MaterialsEditor:
         for other in dict.fromkeys(materials):
             target = self.vmt_target(other)
             if plan.empty or isinstance(target, dict) or target == here:
+                continue
+            # Брелок без своей правки берёт её у оружия сам
+            if is_charm(other) and not EditedVMTService.get_text(other):
                 continue
             cur = self.open_vmt(other, lang)
             if 'error' in cur:

@@ -11,7 +11,7 @@ from typing import List, Mapping, Sequence
 
 import numpy as np
 
-from src.services.arm_wear.arms import Body, Joint
+from src.services.arm_wear.arms import Body, Joint, main_bones
 from src.services.arm_wear.layers import Cloth
 from src.services.arm_wear.limb import Limb
 from src.services.arm_wear.surface import below
@@ -47,7 +47,7 @@ class Sleeve:
         return replace(cloth, position=position)
 
     def _native(self, body: Body) -> np.ndarray:
-        mine = np.array([max(own, key=lambda p: p[1])[0] in self._bones for own in body.links], bool)
+        mine = np.isin(main_bones(body.links), list(self._bones))
         return self._on_arm(body.position, body.part, mine & np.repeat(~body.prop(), 3))
 
     def _on_arm(self, position: np.ndarray, piece: np.ndarray, mine: np.ndarray) -> np.ndarray:

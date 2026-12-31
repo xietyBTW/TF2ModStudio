@@ -9,7 +9,7 @@ import numpy as np
 from src.services.arm_wear import graft
 from src.services.arm_wear.arms import Body
 from src.services.arm_wear.skin import Skin
-from src.services.arm_wear.surface import along, unit
+from src.services.arm_wear.surface import along, corners, unit
 
 _FAR = 6.0
 _JUMP = 0.05                        # углы треугольника так далеко на развёртке - между ними шов
@@ -66,7 +66,7 @@ def _split_seams(body: Body, free: np.ndarray, tri: np.ndarray, normal: np.ndarr
 def _under(body: Body, rows: np.ndarray, tri: np.ndarray, normal: np.ndarray,
            uv: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """(R, 3, 2) развёртка вещи над треугольниками `rows` и есть ли она там"""
-    corner = (3 * rows[:, None] + np.arange(3)).ravel()
+    corner = corners(rows).ravel()
     point, way = body.position[corner].reshape(-1, 3, 3), body.normal[corner].reshape(-1, 3, 3)
     middle = along(point.mean(1), unit(way.mean(1)), tri, normal, _FAR, _FAR, nearest_layer=True)
     # Углы на плоскости одного куска, а где шва рядом нет - точно по своему месту

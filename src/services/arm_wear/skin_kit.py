@@ -15,9 +15,10 @@ import numpy as np
 from PIL import Image
 
 from src.services import fast_png
-from src.services.arm_bare.looks import own, sketches
+from src.services.arm_bare.looks import brush, own, sketches
 from src.services.arm_bare.looks.layers import DRAWN, WHOLE
 from src.services.arm_bare.sheet import Sheet
+from src.services.arm_wear.skin_art import DOTS
 
 _KEEP = 3
 _PLACE = slice(3, 8)                    # вдоль руки, косинус и синус обхода, от оси, левая ли: looks.spot.marks
@@ -39,7 +40,7 @@ def kit(coat: Coat, seed: int, have: str = "") -> Dict[str, object]:
     чьи места у страницы уже есть: они большие"""
     sheet = coat.sheet
     folder = _folder(sheet)
-    out: Dict[str, object] = {"key": folder.name, "size": sheet.size, "whole": WHOLE, "faded": _faded(sheet, folder)}
+    out: Dict[str, object] = {"key": folder.name, "size": sheet.size, "whole": WHOLE, "faded": _faded(sheet, folder), "room": sheet.room}
     for team in ("red", "blue"):
         skin = getattr(coat, team)
         name = f"{hash(skin.tobytes()) & 0xffffffffffff:x}"
@@ -50,16 +51,30 @@ def kit(coat: Coat, seed: int, have: str = "") -> Dict[str, object]:
         # У зеркальных кистей развёртка бывает и за краем картинки
         out["uv"] = _packed(sheet.laid - np.floor(sheet.laid.mean(1, keepdims=True)))
         out["place"] = _packed(sheet.spot[..., _PLACE])
+        out["facing"] = _packed(brush.facing(sheet.spot))
     return out
 
 
+def pens(coat: Coat) -> Dict[str, object]:
+    """Чем рисует кисть: шум на каждом пикселе двумя картинками, перья и цвета, см. looks.brush"""
+    sheet = coat.sheet
+
+    def make(first: int) -> np.ndarray:
+        out = np.zeros((*sheet.worn.shape, 3), np.uint8)
+        out[sheet.worn] = sheet.grain[:, first:first + 3]
+        return out
+    return {"grain": [_saved(_folder(sheet) / f"grain_{first}.png", lambda: make(first)) for first in (0, 3)],
+            "pens": {name: pen._asdict() for name, pen in brush.PENS.items()},
+            "much": brush.MUCH, "ages": brush.AGES, "reds": brush.REDS, "most": DOTS}
+
+
 def layer(coat: Coat, name: str, shuffle: int) -> str:
-    """Картинка слоя: во сколько раз он меняет кожу"""
+    """Картинка слоя: во сколько раз он меняет кожу, а у крови - сколько её"""
     if name not in DRAWN:
         return ""
 
     def make() -> np.ndarray:
-        out = np.full((*coat.sheet.worn.shape, 3), WHOLE, np.uint8)
+        out = np.full((*coat.sheet.worn.shape, 3), 0 if name == "blood" else WHOLE, np.uint8)
         out[coat.sheet.worn] = coat.sheet.layer(name, shuffle)[:, :3]
         return out
     return _saved(_folder(coat.sheet) / f"{name}_{int(shuffle)}.png", make)
